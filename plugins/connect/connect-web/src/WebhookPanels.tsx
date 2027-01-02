@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Button, ConfirmDialog, Input, Alert } from '@fasrun/ui';
+import { PageHeader, Button, ConfirmDialog, Input, Alert } from '@fasrun/ui';
 import {
   CreateWebhookSubscriptionInputSchema,
   type WebhookSubscriptionRecord,
@@ -98,21 +98,27 @@ export function WebhookPanels({ request, inbound }: { request: WebhookRequest; i
   }
   return (
     <section className="org-settings fr-panel-stack">
-      <div className="fr-view-actions">
-        <h2>{inbound ? '入站死信重放（DLQ）' : '外发 Webhook 订阅'}</h2>
-        <Button onClick={() => reload((n) => n + 1)}>刷新</Button>
-        {!inbound && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              fail('');
-              create(true);
-            }}
-          >
-            新建订阅
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        level={2}
+        density="compact"
+        title={inbound ? '入站死信重放（DLQ）' : '外发 Webhook 订阅'}
+        actions={
+          <>
+            <Button onClick={() => reload((n) => n + 1)}>刷新</Button>
+            {!inbound && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  fail('');
+                  create(true);
+                }}
+              >
+                新建订阅
+              </Button>
+            )}
+          </>
+        }
+      />
       {notice && <p role="status">{notice}</p>}
       {error && !creating && <Alert tone="danger">{error}</Alert>}
       {inbound ? (

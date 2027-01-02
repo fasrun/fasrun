@@ -1,6 +1,7 @@
 import { PluginSync } from './PluginSync.js';
 import { useEffect, useState } from 'react';
 import {
+  FormError,
   AlertTriangle,
   Bell,
   ListChecks,
@@ -315,12 +316,12 @@ export function PluginTable({
         </div>
       </div>
       {failed && (
-        <p role="alert">
+        <FormError as="p">
           部分插件配置读取失败，无法确认启动条件。
           <Button variant="rimless" embedded className="ext-link" onClick={() => reload((n) => n + 1)}>
             重试
           </Button>
-        </p>
+        </FormError>
       )}
       <div className={grid ? 'ext-rows ext-grid' : 'ext-rows'}>
         {!result.length && (

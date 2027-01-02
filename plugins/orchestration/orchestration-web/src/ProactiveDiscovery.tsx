@@ -1,4 +1,4 @@
-import { DataTable, Button, Eye, PanelLeft, RefreshCw, Select, Settings, X } from '@fasrun/ui';
+import { PageHeader, TabBar, DataTable, Button, Eye, PanelLeft, RefreshCw, Select, Settings, X } from '@fasrun/ui';
 import proactive from './Proactive.module.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { proactiveMetrics, type ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
@@ -226,19 +226,13 @@ export function ProactiveDiscovery({
   return (
     <section className={['pw-discovery', proactive['discovery']].join(' ')} aria-label="主动发现">
       <div className="wl-left" data-testid="work-list-left-pane">
-        <header className="wl-header">
+        <PageHeader layout="toolbar" className="wl-header" title={null}>
           <div className="wl-flex wl-views">
-            <div className="wl-tabs" data-fasrun-page-tabs="">
-              <Button
-                variant="rimless"
-                embedded
-                type="button"
-                aria-pressed="true"
-                onClick={() => table.current?.focus()}
-              >
+            <TabBar label="主动发现" className="wl-tabs" variant="page" selectionMode="toggle">
+              <TabBar.Item selected={true} onClick={() => table.current?.focus()}>
                 观察记录<span>{observations.length}</span>
-              </Button>
-            </div>
+              </TabBar.Item>
+            </TabBar>
             {(!expanded || onRefresh || (canManageProactive && onOpenProactiveRules)) && (
               <div className="wl-tools">
                 {onRefresh && (
@@ -282,7 +276,7 @@ export function ProactiveDiscovery({
               <option value="confidence">置信度降序</option>
             </WorkListOptions>
           </div>
-        </header>
+        </PageHeader>
         {popup && (
           <div
             className="wl-box wl-pop"

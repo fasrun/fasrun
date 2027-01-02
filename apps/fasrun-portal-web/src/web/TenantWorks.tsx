@@ -1,4 +1,14 @@
-import { Textarea, SectionCard, Button, Dialog, ConfirmDialog, Loading, Drawer } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  Textarea,
+  SectionCard,
+  Button,
+  Dialog,
+  ConfirmDialog,
+  Loading,
+  Drawer,
+} from '@fasrun/ui';
 import workStyles from './TenantWorks.module.css';
 import { SafeFilterBar } from '@fasrun/frontend-app';
 import { governanceShortcuts } from './config-window.js';
@@ -859,7 +869,7 @@ export function TenantWorks({
     if (!canCreate || !props.repos.length)
       return (
         <SectionCard className={workStyles['unavailable']}>
-          <h1>新建工作</h1>
+          <PageHeader.Title>新建工作</PageHeader.Title>
           {canCreate ? (
             <>
               <p>还没有接入仓库</p>
@@ -1036,10 +1046,10 @@ export function TenantWorks({
             <>
               {scope.filter}
               {exec.error && (
-                <span role="alert">
+                <FormError as="span">
                   {exec.error}
                   <Button onClick={exec.refresh}>重试</Button>
-                </span>
+                </FormError>
               )}
             </>
           }
@@ -1210,7 +1220,7 @@ export function TenantWorks({
       {path === '/works/detail' && !work && (
         <Drawer mask footer={null} size="md" title="工作详情" onClose={() => navigate('/works')}>
           {!detailId || !canView || lookup?.id === detailId ? (
-            <p role="alert">找不到该工作或无权查看。</p>
+            <FormError as="p">找不到该工作或无权查看。</FormError>
           ) : (
             <Loading direction="vertical" size={32} label="正在加载工作详情…" />
           )}

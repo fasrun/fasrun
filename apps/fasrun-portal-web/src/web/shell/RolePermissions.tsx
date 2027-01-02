@@ -1,4 +1,16 @@
-import { Checkbox, Input, Button, Check, Copy, Dialog, Search, Shield, useFasrunLocale } from '@fasrun/ui';
+import {
+  Alert,
+  FormError,
+  Checkbox,
+  Input,
+  Button,
+  Check,
+  Copy,
+  Dialog,
+  Search,
+  Shield,
+  useFasrunLocale,
+} from '@fasrun/ui';
 import { PERMISSION_POINTS, type PermissionPoint } from '@fasrun/plugin-identity-common';
 import { Fragment, useState } from 'react';
 
@@ -127,7 +139,7 @@ export function RolePermissions({
         </>
       }
     >
-      <div className="prm-banner">
+      <Alert className="prm-banner" density="compact" tone="info">
         <div>
           <strong>{summary}</strong>
           <span>
@@ -137,7 +149,7 @@ export function RolePermissions({
         {en
           ? 'Permissions are synced from your organization. Contact an administrator to request changes.'
           : '权限由组织身份（飞书 + Keycloak）同步，如需变更请联系组织管理员'}
-      </div>
+      </Alert>
       <div className="prm-toolbar">
         <div className="field-frame field-search">
           <Search size={15} aria-hidden="true" />
@@ -192,7 +204,7 @@ export function RolePermissions({
         {copied && (en ? 'Copied' : '已复制')}
       </span>
       {copied === false && (
-        <p role="alert">{en ? 'Copy failed. Check clipboard access.' : '复制失败，请检查剪贴板权限。'}</p>
+        <FormError as="p">{en ? 'Copy failed. Check clipboard access.' : '复制失败，请检查剪贴板权限。'}</FormError>
       )}
       {!(raw ? matches.length : sections.length) ? (
         <div className="prm-empty">

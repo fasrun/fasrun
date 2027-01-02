@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { InvitationPreview } from '@fasrun/plugin-identity-common';
-import { Input, Button } from '@fasrun/ui';
+import { PageHeader, FormError, Input, Button } from '@fasrun/ui';
 import styles from './Members.module.css';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 const methods: Record<string, string> = {
@@ -68,16 +68,16 @@ export function InviteAcceptPage({ token }: { token: string }) {
   return (
     <main className={'mi invite ' + styles['invite']}>
       <strong>Fasrun 帆驭</strong>
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       {result ? (
         result.verificationRequired ? (
           <>
-            <h1>请前往邮箱完成验证</h1>
+            <PageHeader.Title>请前往邮箱完成验证</PageHeader.Title>
             <p>请查收验证邮件，在 30 分钟内点击邮件中的链接完成加入。原邀请提前失效时，验证链接也将失效。</p>
           </>
         ) : (
           <>
-            <h1>已加入 {info?.organizationName}</h1>
+            <PageHeader.Title>已加入 {info?.organizationName}</PageHeader.Title>
             {result.setupSent && <p>已发送设密邮件，请先完成验证并设置密码。</p>}
             {result.setupEmailFailed ? (
               <p>初始设密邮件发送失败，请使用企业 SSO 或联系管理员重置密码。</p>
@@ -93,13 +93,15 @@ export function InviteAcceptPage({ token }: { token: string }) {
       ) : info ? (
         info.status !== 'pending' ? (
           <>
-            <h1>邀请{info.status === 'revoked' ? '已撤销' : info.status === 'expired' ? '已过期' : '已使用'}</h1>
+            <PageHeader.Title>
+              邀请{info.status === 'revoked' ? '已撤销' : info.status === 'expired' ? '已过期' : '已使用'}
+            </PageHeader.Title>
             <p>请联系邀请人重新发送邀请，或使用已有账号登录。</p>
             <a href={hint ? '/auth/login?' + hint.slice(1) : '/auth/login'}>返回登录</a>
           </>
         ) : (
           <>
-            <h1>邀请你加入 {info.organizationName}</h1>
+            <PageHeader.Title>邀请你加入 {info.organizationName}</PageHeader.Title>
             <div>
               {[
                 info.teamNames.join('、'),

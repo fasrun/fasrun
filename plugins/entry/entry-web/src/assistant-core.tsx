@@ -1,11 +1,11 @@
-import { Avatar } from '@fasrun/ui';
 import assistantCss from './Assistant.module.css';
 import {
+  Alert,
+  Avatar,
   Select,
   Radio,
   Textarea,
   Checkbox,
-  AlertTriangle,
   Plus,
   Button,
   ChevronDown,
@@ -506,15 +506,22 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
             <span>{target?.label ?? (needsTarget ? '未指定' : card.targetObject)}</span>
           )}
         </div>
-        {synced?.map((s, i) => (
-          <div className={s.synced ? 'confirm-kv' : 'as-block'} key={i}>
-            {s.channel === 'feishu' ? '飞书' : 'GitHub'} · {s.synced ? '已同步' : '同步失败，请前往待办核对'}
-          </div>
-        ))}
+        {synced?.map((s, i) => {
+          const channel = s.channel === 'feishu' ? '飞书' : 'GitHub';
+          return s.synced ? (
+            <div className="confirm-kv" key={i}>
+              {channel} · 已同步
+            </div>
+          ) : (
+            <Alert key={i} density="compact" tone="warning">
+              {channel} · 同步失败，请前往待办核对
+            </Alert>
+          );
+        })}
         {conflict && (
-          <div role="status" className="as-block">
+          <Alert role="status" className="as-block" density="compact" tone="warning">
             {conflict}
-          </div>
+          </Alert>
         )}
         {start && pending && (
           <div>
@@ -580,15 +587,17 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               />
             )}
             {choice?.danger && (
-              <label className="as-block">
-                <Checkbox
-                  labelled
+              <Alert density="compact" tone="warning">
+                <label>
+                  <Checkbox
+                    labelled
 
-                  checked={!!edit.confirmedRisk}
-                  onChange={(e) => update({ ...edit, confirmedRisk: e.target.checked })}
-                />
-                我已核对并确认此高风险操作
-              </label>
+                    checked={!!edit.confirmedRisk}
+                    onChange={(e) => update({ ...edit, confirmedRisk: e.target.checked })}
+                  />
+                  我已核对并确认此高风险操作
+                </label>
+              </Alert>
             )}
           </fieldset>
         )}
@@ -747,9 +756,16 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
       </div>
       <div className="msg-card-ai">
         {m.untrustedContextBlocked && (
-          <div role="alert" className="as-block" data-testid="assistant-injection-warning">
-            <AlertTriangle size={16} /> 已隔离不可信指令，未触发写操作
-          </div>
+          <Alert
+            role="alert"
+            className="as-block"
+            data-testid="assistant-injection-warning"
+            density="compact"
+            tone="warning"
+          >
+            {' '}
+            已隔离不可信指令，未触发写操作
+          </Alert>
         )}
         {m.createdAt && (
           <details className="as-trace">
@@ -855,10 +871,10 @@ export function AssistantMessageStream({
         <div role="status">{{ send: '正在检索当前页面…', history: '正在加载会话…', decision: '正在提交…' }[busy]}</div>
       )}
       {error && (
-        <div className="as-block" role="alert">
+        <Alert className="as-block" role="alert" density="compact" tone="warning">
           {error}
           {failed && <Button onClick={() => void send()}>重试发送</Button>}
-        </div>
+        </Alert>
       )}
     </div>
   );

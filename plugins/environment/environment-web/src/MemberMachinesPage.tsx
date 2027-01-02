@@ -1,5 +1,8 @@
 import machinesCss from './Machines.module.css';
 import {
+  PageHeader,
+  FormError,
+  TabBar,
   Button,
   DataTable,
   ConfirmDialog,
@@ -391,7 +394,7 @@ function MachinePool(props: MemberMachinesPageProps) {
                 <Server size={19} />
               </span>
               <div>
-                <h1 className="page-title">执行节点</h1>
+                <PageHeader.Title className="page-title">执行节点</PageHeader.Title>
                 <p className="page-subtitle">
                   账号下的机器节点，以及团队共享的执行节点。机器归属成员，可同时服务多个团队。
                 </p>
@@ -410,21 +413,19 @@ function MachinePool(props: MemberMachinesPageProps) {
           </>
         }
         tabs={
-          <div className="page-tabs-nav">
+          <TabBar label="节点类型" className="page-tabs-nav" variant="page" selectionMode="toggle">
             {names.map((name, i) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={name}
-                aria-pressed={group === i}
+                selected={group === i}
                 className={'page-tab-btn' + (group === i ? ' active' : '')}
                 onClick={() => select(i)}
               >
                 {name}
                 <span>{groups[i]!.length}</span>
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         actions={
           <>
@@ -518,11 +519,11 @@ function MachinePool(props: MemberMachinesPageProps) {
           onConfirm={() => void change(revoke, 'revoke')}
         >
           确认吊销 {revoke.hostname} 的证书？吊销后无法恢复，需重新签发证书并接入。
-          {operationError && <p role="alert">{operationError}</p>}
+          {operationError && <FormError as="p">{operationError}</FormError>}
         </ConfirmDialog>
       )}
-      {pollError && <p role="alert">节点列表更新失败，请重试。</p>}
-      {operationError && !revoke && <p role="alert">{operationError}</p>}
+      {pollError && <FormError as="p">节点列表更新失败，请重试。</FormError>}
+      {operationError && !revoke && <FormError as="p">{operationError}</FormError>}
       <Capacity nodes={nodes} limits={limits} now={now} team={team ?? props.currentTeamId} />
       {simulate && (
         <DispatchSimulator
@@ -670,15 +671,12 @@ function MachinePool(props: MemberMachinesPageProps) {
                 <option value={2}>团队共享</option>
               </Select>
             )}
-            <div className="fr-list-filter-tabs" role="group" aria-label="执行节点状态筛选">
+            <TabBar label="执行节点状态筛选" className="fr-list-filter-tabs" variant="page" selectionMode="toggle">
               {['全部', '在线', '执行中', '离线', '已暂停排空', '已吊销证书'].map((v, i) =>
                 i === 5 && !props.canAuditNodes ? null : (
-                  <Button
-                    variant="rimless"
-                    embedded
+                  <TabBar.Item
                     key={v}
-                    type="button"
-                    aria-pressed={i === filter}
+                    selected={i === filter}
                     onClick={() => {
                       setFilter(i);
                       reset();
@@ -686,10 +684,10 @@ function MachinePool(props: MemberMachinesPageProps) {
                   >
                     {v}
                     {(i !== 5 || history) && <span>{filters[i]!.length}</span>}
-                  </Button>
+                  </TabBar.Item>
                 ),
               )}
-            </div>
+            </TabBar>
           </div>
           <div className="table-scroll">
             {history ? (

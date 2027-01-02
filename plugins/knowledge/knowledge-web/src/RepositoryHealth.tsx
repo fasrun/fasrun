@@ -1,4 +1,4 @@
-import { Input, WorkDetailLink, Button, Dialog } from '@fasrun/ui';
+import { FormError, Input, WorkDetailLink, Button, Dialog } from '@fasrun/ui';
 import { useState } from 'react';
 import type { RepoSettingView, FasfileCacheView, RepositoryTools } from './types.js';
 
@@ -153,9 +153,9 @@ export function RepositoryDialog({
           </>
         )}
         {error && (
-          <p role="alert" className="rp-bad">
+          <FormError className="rp-bad" as="p">
             {error}
-          </p>
+          </FormError>
         )}
       </div>
     </Dialog>

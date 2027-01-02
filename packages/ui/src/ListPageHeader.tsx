@@ -1,3 +1,4 @@
+import { PageHeader } from './Primitives.js';
 import type { ReactNode } from 'react';
 
 interface ListPageHeaderProps {
@@ -21,12 +22,7 @@ export function ListPageHeader({
   className = 'page-header',
 }: ListPageHeaderProps) {
   return (
-    <header className={'fr-list-head ' + className}>
-      <div className="fr-list-caption">{caption}</div>
-      <div className="fr-list-top">
-        {tabs}
-        <div className="fr-list-tools page-header-right">{actions}</div>
-      </div>
+    <PageHeader layout="list" title={caption} tabs={tabs} actions={actions} className={className}>
       <div className="fr-list-bottom">
         <div className="fr-list-create page-header-right" data-fasrun-page-actions="">
           {create}
@@ -34,6 +30,6 @@ export function ListPageHeader({
         <span className="fr-list-total">{total}</span>
         {children && <div className="fr-list-options toolbar-right">{children}</div>}
       </div>
-    </header>
+    </PageHeader>
   );
 }

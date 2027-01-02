@@ -1,4 +1,7 @@
 import {
+  PageHeader,
+  FormError,
+  Alert,
   Checkbox,
   ConfigSkeleton,
   Button,
@@ -202,9 +205,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
   );
   if (!saved)
     return error ? (
-      <p role="alert">
+      <FormError as="p">
         {error} {retry}
-      </p>
+      </FormError>
     ) : (
       <ConfigSkeleton variant="form" />
     );
@@ -285,9 +288,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     saved.mailService.portalUrlConfigured &&
     organizationMailReady(last, saved.mailSmtpPasswordConfigured, saved.mailHttpSecretConfigured);
   const warning = error && (
-    <p role="alert">
+    <FormError as="p">
       {error} {retry}
-    </p>
+    </FormError>
   );
 
   const switching = !!last && mailCredentialTargetChanged(last, config);
@@ -359,8 +362,10 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
   );
   return (
     <div className="org-settings org-preferences os-form org-mail">
-      <h2>邮件设置</h2>
-      <div className="org-hint">开启邮件通知服务后，可通过邮件发送工作项、页面动态等通知。</div>
+      <PageHeader level={2} title="邮件设置" />
+      <Alert className="org-hint" density="compact" tone="info">
+        开启邮件通知服务后，可通过邮件发送工作项、页面动态等通知。
+      </Alert>
       <SettingSwitch
         title="邮件通知服务"
         value={saved.notificationMailEnabled}
@@ -568,7 +573,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                             onChange={(e) => update({ endpointUrl: e.target.value })}
                           />
                           {endpointError && (
-                            <small role="alert">请输入有效的 HTTPS 端点，不可包含用户名、密码、查询参数或片段</small>
+                            <FormError as="small">
+                              请输入有效的 HTTPS 端点，不可包含用户名、密码、查询参数或片段
+                            </FormError>
                           )}
                         </label>
                         <label>
@@ -583,9 +590,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                             onChange={(e) => update({ httpAuthHeader: e.target.value })}
                           />
                           {headerError && (
-                            <small role="alert">
+                            <FormError as="small">
                               认证头须为 Authorization、api-key 或 X- 开头并跟随 1 至 80 个字母、数字或连字符
-                            </small>
+                            </FormError>
                           )}
                         </label>
                       </>
@@ -709,7 +716,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                       />
                     </label>
                   </div>
-                  {credentialError && <p role="alert">{credentialError}</p>}
+                  {credentialError && <FormError as="p">{credentialError}</FormError>}
                   {anonymous && <p>匿名中继不使用账号密码认证</p>}
                   {portMismatch && (
                     <p className="omail-port-warning">

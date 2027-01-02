@@ -1,5 +1,8 @@
 import knowledgeCss from './Knowledge.module.css';
 import {
+  PageHeader,
+  Alert,
+  TabBar,
   Button,
   Textarea,
   ListPageHeader,
@@ -108,7 +111,9 @@ function ProposalDiff({ item, flows }: { item: Proposal; flows: Flow[] }) {
             </span>
           ))}
         </pre>
-        <div className="info-banner">采纳仅生成待审 PR 草案，不直接改写主分支。</div>
+        <Alert className="info-banner" density="compact" tone="info">
+          采纳仅生成待审 PR 草案，不直接改写主分支。
+        </Alert>
       </>
     );
   }
@@ -469,7 +474,9 @@ export function KnowledgeAndProcessesPage({
               <Workflow size={19} />
             </span>
             <div>
-              <h1 className="page-title">{section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}</h1>
+              <PageHeader.Title className="page-title">
+                {section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}
+              </PageHeader.Title>
               <p className="page-subtitle">
                 {section === 'library' ? '查看项目约束、组织规范与规格模板' : '管理流程、适用条件和执行步骤'}
               </p>
@@ -477,39 +484,25 @@ export function KnowledgeAndProcessesPage({
           </div>
         }
         tabs={
-          <div
+          <TabBar
+            label={section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}
             className="page-tabs-nav"
-            role="tablist"
-            aria-label={section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}
+            variant="page"
           >
-            {tabs.map(({ id, name, count }, i) => (
-              <Button
-                variant="rimless"
-                embedded
+            {tabs.map(({ id, name, count }) => (
+              <TabBar.Item
                 key={id}
                 className={'page-tab-btn' + (active === id ? ' active' : '')}
-                role="tab"
                 id={'tab-' + id}
                 aria-controls={'panel-' + id}
-                aria-selected={active === id}
-                tabIndex={active === id ? 0 : -1}
+                selected={active === id}
                 onClick={() => tab(id)}
-                onKeyDown={(e) => {
-                  const j = (
-                    { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>
-                  )[e.key];
-                  if (j === undefined) return;
-                  e.preventDefault();
-                  const next = tabs[(j + tabs.length) % tabs.length]!.id;
-                  tab(next);
-                  document.getElementById('tab-' + next)?.focus();
-                }}
               >
                 {name}
                 <span>{count}</span>
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         actions={
           section !== 'library' && (

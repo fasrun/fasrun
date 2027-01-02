@@ -1,4 +1,16 @@
-import { Button, Textarea, Checkbox, Input, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
+import {
+  FormError,
+  TabBar,
+  Button,
+  Textarea,
+  Checkbox,
+  Input,
+  ShieldCheck,
+  Layers,
+  List,
+  Search,
+  Select,
+} from '@fasrun/ui';
 // B15 Personal Workbench Activity Timeline Page: personal & own-team recent work, PR merge, handoff, and feedback activity feed (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { sampleInputs } from './insight-dates.js';
 import type { DateRange } from '@fasrun/ui';
@@ -233,11 +245,9 @@ export function PersonalActivityPage({
       title="活动日志"
       subtitle="我与我团队的工作动态，点击任意一条在抽屉查看详情或直接处理"
       tabs={tabs.map((t) => (
-        <Button
-          variant="rimless"
-          embedded
+        <TabBar.Item
           key={t.id}
-          aria-pressed={view === t.label}
+          selected={view === t.label}
           data-testid={'b15-filter-' + t.id}
           onClick={() => setView(t.label)}
         >
@@ -245,7 +255,7 @@ export function PersonalActivityPage({
           <span className="ip-count" data-pending={t.id === 'pending' && pending.length > 0}>
             {t.rows.length}
           </span>
-        </Button>
+        </TabBar.Item>
       ))}
       controls={
         <>
@@ -502,7 +512,7 @@ function Action({
           </Button>
         )}
       </div>
-      {error && <div role="alert">{error}</div>}
+      {error && <FormError as="div">{error}</FormError>}
     </div>
   );
 }

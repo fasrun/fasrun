@@ -1,4 +1,4 @@
-import { Select, Input, Checkbox, Button, Textarea, Loading, Drawer } from '@fasrun/ui';
+import { FormError, Select, Input, Checkbox, Button, Textarea, Loading, Drawer } from '@fasrun/ui';
 import { PluginSync, syncPlugin } from './PluginSync.js';
 import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
@@ -231,7 +231,7 @@ export function PluginConfigDrawer({
           </label>
         )}
         {warning && <small>{warning}</small>}
-        {error && <div role="alert">{error}</div>}
+        {error && <FormError as="div">{error}</FormError>}
         {!ref ? (
           <p>请先选择团队或输入项目 ID。</p>
         ) : !config && api && !error ? (

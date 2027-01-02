@@ -3,20 +3,6 @@
     display: grid;
     gap: var(--fasrun-space-4);
   }
-  :global(.merge-rule-banner)[data-error='false'] {
-    background: var(--fasrun-color-info-bg);
-    color: var(--fasrun-color-info-text);
-  }
-  :global(.merge-rule-banner)[data-error='true'] {
-    background: var(--fasrun-color-danger-bg);
-    color: var(--fasrun-color-danger-text);
-  }
-  :global(.merge-rule-banner) {
-    padding: 10px 14px;
-    border-radius: var(--fasrun-radius);
-    border: 1px solid var(--fasrun-color-border);
-    font-size: var(--fasrun-font-size-sm);
-  }
   :global(.merge-rule-guard) {
     padding: var(--fasrun-space-1) 10px;
     border-radius: var(--fasrun-radius-full);

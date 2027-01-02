@@ -1,6 +1,8 @@
-import { Progress } from '@fasrun/ui';
 import homeCss from './Home.module.css';
 import {
+  PageHeader,
+  FormError,
+  Progress,
   ExecutionSpinner,
   overflowTooltip,
   useFasrunLocale,
@@ -1015,10 +1017,12 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const greeting = useLocalGreeting(memberName);
   return (
     <div className={['hb-home', homeCss['page']].join(' ')} data-testid="page-workbench-home">
-      <header className="hb-row hb-heading">
-        <div>
-          <div className="hb-row hb-greeting">
-            <h1 className="hb-title">{memberName === undefined ? msg('工作台') : greeting}</h1>
+      <PageHeader
+        className="hb-heading hb-greeting"
+        level={1}
+        title={<span className="hb-title">{memberName === undefined ? msg('工作台') : greeting}</span>}
+        badge={
+          <>
             <Button
               variant="rimless"
               embedded
@@ -1030,116 +1034,124 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               {online.online}/{online.total}
               {msg(' 节点在线')}
             </Button>
-          </div>
-          <div className="hb-row" data-testid="workbench-count-definition">
-            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
-            {state.teamName && ' · ' + state.teamName}
-            {props.refreshedAt && (
-              <span className="hb-refresh">
-                {msg('最近刷新')}{' '}
-                <time dateTime={new Date(props.refreshedAt).toISOString()}>
-                  {new Date(props.refreshedAt).toLocaleString(locale, { hour12: false })}
-                </time>{' '}
-                {!props.executionControls && ' · ' + msg('每 60 秒自动刷新')}
-              </span>
-            )}
-            {props.onRefresh && (
-              <Button
-                variant="rimless"
-                embedded
-                className="hb-link"
-                type="button"
-                onClick={props.onRefresh}
-                aria-keyshortcuts="R"
-              >
-                <RefreshCw size={13} />
-                {msg('刷新')}
-              </Button>
-            )}
-          </div>
-        </div>
-        <div className="hb-end hb-row" data-fasrun-page-actions="">
-          {props.executionControls}
-          {editing && (
-            <>
-              <Button
-                size="lg"
-                iconOnly
-                data-icon-only=""
-                aria-label={msg('取消')}
-                data-shell-tip={msg('取消')}
-                onClick={() => finish(false)}
-              >
-                <X size={16} aria-hidden="true" />
-                <span hidden>{msg('取消')}</span>
-              </Button>
-              <Button
-                size="lg"
-                iconOnly
-                data-icon-only=""
-                aria-label={msg('恢复默认')}
-                data-shell-tip={msg('恢复默认')}
-                onClick={() => update(defaults)}
-              >
-                <History size={16} aria-hidden="true" />
-                <span hidden>{msg('恢复默认')}</span>
-              </Button>
-              <Button
-                size="lg"
-                iconOnly
-                data-icon-only=""
-                aria-label={msg('添加卡片')}
-                data-shell-tip={msg('添加卡片')}
-                onClick={() => setCatalog(true)}
-              >
-                <Plus size={16} aria-hidden="true" />
-                <span hidden>{msg('添加卡片')}</span>
-              </Button>
-            </>
-          )}
-          <Button
-            type="button"
-            size="lg"
-            variant={editing ? 'primary' : 'secondary'}
-            data-testid="workbench-edit-toggle"
-            aria-keyshortcuts="E"
-            onClick={toggleEditing}
-          >
-            <LayoutDashboard size={14} />
-            {editing ? msg('完成编辑') : msg('编辑卡片')}
-          </Button>
-          {!editing && (
-            <>
-              <Button
-                variant="secondary"
-                data-testid="home-open-agent"
-                onClick={props.openAssistant ?? (() => onNavigate('/agent'))}
-              >
-                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">
-                  <path
-                    fillRule="evenodd"
-                    d="M10 1a9 9 0 1 1-4.9 16.55L1 19l1.3-4.35A9 9 0 0 1 10 1ZM5.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM10 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM14.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"
-                  />
-                </svg>
-                {props.openAssistant ? msg('问助手') : msg('进入对话')}
-              </Button>
-              {props.onOpenQuickCreate && (
-                <Button variant="primary" data-testid="home-quick-create" onClick={props.onOpenQuickCreate}>
-                  <Plus size={14} />
-                  {msg('发起工作')}
-                  <kbd>C</kbd>
+          </>
+        }
+        meta={
+          <>
+            <div className="hb-row" data-testid="workbench-count-definition">
+              {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+              {state.teamName && ' · ' + state.teamName}
+              {props.refreshedAt && (
+                <span className="hb-refresh">
+                  {msg('最近刷新')}{' '}
+                  <time dateTime={new Date(props.refreshedAt).toISOString()}>
+                    {new Date(props.refreshedAt).toLocaleString(locale, { hour12: false })}
+                  </time>{' '}
+                  {!props.executionControls && ' · ' + msg('每 60 秒自动刷新')}
+                </span>
+              )}
+              {props.onRefresh && (
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="hb-link"
+                  type="button"
+                  onClick={props.onRefresh}
+                  aria-keyshortcuts="R"
+                >
+                  <RefreshCw size={13} />
+                  {msg('刷新')}
                 </Button>
               )}
-            </>
-          )}
-        </div>
-      </header>
+            </div>
+          </>
+        }
+        actions={
+          <>
+            <div className="hb-end hb-row" data-fasrun-page-actions="">
+              {props.executionControls}
+              {editing && (
+                <>
+                  <Button
+                    size="lg"
+                    iconOnly
+                    data-icon-only=""
+                    aria-label={msg('取消')}
+                    data-shell-tip={msg('取消')}
+                    onClick={() => finish(false)}
+                  >
+                    <X size={16} aria-hidden="true" />
+                    <span hidden>{msg('取消')}</span>
+                  </Button>
+                  <Button
+                    size="lg"
+                    iconOnly
+                    data-icon-only=""
+                    aria-label={msg('恢复默认')}
+                    data-shell-tip={msg('恢复默认')}
+                    onClick={() => update(defaults)}
+                  >
+                    <History size={16} aria-hidden="true" />
+                    <span hidden>{msg('恢复默认')}</span>
+                  </Button>
+                  <Button
+                    size="lg"
+                    iconOnly
+                    data-icon-only=""
+                    aria-label={msg('添加卡片')}
+                    data-shell-tip={msg('添加卡片')}
+                    onClick={() => setCatalog(true)}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    <span hidden>{msg('添加卡片')}</span>
+                  </Button>
+                </>
+              )}
+              <Button
+                type="button"
+                size="lg"
+                variant={editing ? 'primary' : 'secondary'}
+                data-testid="workbench-edit-toggle"
+                aria-keyshortcuts="E"
+                onClick={toggleEditing}
+              >
+                <LayoutDashboard size={14} />
+                {editing ? msg('完成编辑') : msg('编辑卡片')}
+              </Button>
+              {!editing && (
+                <>
+                  <Button
+                    variant="secondary"
+                    data-testid="home-open-agent"
+                    onClick={props.openAssistant ?? (() => onNavigate('/agent'))}
+                  >
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">
+                      <path
+                        fillRule="evenodd"
+                        d="M10 1a9 9 0 1 1-4.9 16.55L1 19l1.3-4.35A9 9 0 0 1 10 1ZM5.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM10 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM14.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"
+                      />
+                    </svg>
+                    {props.openAssistant ? msg('问助手') : msg('进入对话')}
+                  </Button>
+                  {props.onOpenQuickCreate && (
+                    <Button variant="primary" data-testid="home-quick-create" onClick={props.onOpenQuickCreate}>
+                      <Plus size={14} />
+                      {msg('发起工作')}
+                      <kbd>C</kbd>
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        }
+      />
       {editing && (
         <div data-fasrun-form="" data-testid="workbench-edit-panel">
           <small className="hint-muted">{msg('拖动卡片或用左右方向键排序。可调整宽度或移除卡片。')}</small>
         </div>
       )}
-      {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
+      {saveError && <FormError as="div">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</FormError>}
 
       {props.executionOverview ?? <Metrics {...props} />}
       <HomeInbox key={state.orgId} {...props} editing={editing} />
@@ -1470,7 +1482,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 </Button>
               )}
               {teamStatus === 'saved' && <span role="status">团队默认布局已更新</span>}
-              {teamStatus === 'error' && <span role="alert">团队默认布局保存失败，请重试。</span>}
+              {teamStatus === 'error' && <FormError as="span">团队默认布局保存失败，请重试。</FormError>}
               <Button variant="secondary" onClick={() => setCatalog(false)}>
                 {msg('返回排序')}
               </Button>
@@ -1478,7 +1490,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 {msg('保存布局')}
               </Button>
             </div>
-            {saveError && <p role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</p>}
+            {saveError && <FormError as="p">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</FormError>}
           </div>
         </Drawer>
       )}

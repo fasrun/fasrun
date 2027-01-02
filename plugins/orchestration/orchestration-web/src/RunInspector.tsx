@@ -1,5 +1,6 @@
-import { Progress } from '@fasrun/ui';
 import {
+  FormError,
+  Progress,
   Button,
   Input,
   ExecutionSpinner,
@@ -263,7 +264,7 @@ export function RunInstructions({ run, steer }: { run: Execution; steer: Inspect
           </Button>
         </form>
       )}
-      {error && <small role="alert">发送未确认，请刷新核对回执及当前执行权限。</small>}
+      {error && <FormError as="small">发送未确认，请刷新核对回执及当前执行权限。</FormError>}
     </>
   );
 }
@@ -551,7 +552,7 @@ export function RunBody(
               </div>
             )}
             <div className="wr-lines" data-streaming={showStream}>
-              {!chat && logError && !!logs?.length && <span role="alert">刷新失败，已保留上次日志</span>}
+              {!chat && logError && !!logs?.length && <FormError as="span">刷新失败，已保留上次日志</FormError>}
               {props.error ||
                 (!context ? (
                   '正在读取执行记录…'
@@ -626,7 +627,7 @@ export function RunBody(
                       state === 'queued' ? (
                         <small>等待调度…</small>
                       ) : logError && !logs?.length ? (
-                        <span role="alert">日志读取失败</span>
+                        <FormError as="span">日志读取失败</FormError>
                       ) : (
                         <RunTerminal
                           executor={executor}

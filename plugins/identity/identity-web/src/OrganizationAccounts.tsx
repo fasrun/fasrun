@@ -1,4 +1,7 @@
 import {
+  PageHeader,
+  FormError,
+  Alert,
   Radio,
   Checkbox,
   ConfigSkeleton,
@@ -12,7 +15,6 @@ import {
   ChevronRight,
   ConfirmDialog,
   Dialog,
-  Info,
   OverlayPortal,
   ProviderLogo,
   Input,
@@ -356,9 +358,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   const bound = item?.bound ?? !!(detail && profile.accountBindings?.includes(detail));
   const editorTitle = detail ? (adding && !item?.integrationId ? '添加' : '编辑') + labels[detail] : '';
   const alert = error && (
-    <span role="alert" ref={feedback} className="oa-feedback">
+    <FormError ref={feedback} className="oa-feedback" as="span">
       {error}
-    </span>
+    </FormError>
   );
   function enter(provider?: Provider, create = false, discard = false) {
     if (dirty && !discard) return show('放弃未保存的修改');
@@ -534,14 +536,13 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         </Button>
       </div>
       <fieldset key={formVersion} className="oa-form" disabled={busy || !api}>
-        <div className="org-hint">
-          <Info size={17} />
+        <Alert className="org-hint" density="compact" tone="info">
           请完成「{labels[detail]}」基础信息配置。
           <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
             前往应用管理
           </a>
           {item?.integrationId && <Health item={item} />}
-        </div>
+        </Alert>
         {verified && (
           <span role="status" ref={feedback} className="oa-feedback">
             {labels[detail]}集成已保存并连接正常。
@@ -810,14 +811,13 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 <ChevronRight size={16} /> Slack
               </h2>
             )}
-            <div className="org-hint">
-              <Info size={17} />
+            <Alert className="org-hint" density="compact" tone="info">
               <span>
                 配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知、卡片回调与群线索监听' : ' Slack 通讯录同步'}
                 ，详细配置说明可查看
                 {help}
               </span>
-            </div>
+            </Alert>
             <section>
               <h3>
                 基础信息
@@ -991,11 +991,10 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           </div>
         ) : (
           <>
-            <h2>账号集成</h2>
-            <div className="org-hint">
-              <Info size={17} />
+            <PageHeader level={2} title="账号集成" />
+            <Alert className="org-hint" density="compact" tone="info">
               集成企业服务平台，配置应用凭据、消息通知与卡片回调。
-            </div>
+            </Alert>
             <div className="oa-integrations">
               {installed.length ? (
                 <div className="oa-installed">
@@ -1121,7 +1120,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             onConfirm={() => void remove()}
           >
             {dependencyWarning}移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。
-            {error && <p role="alert">{error}</p>}
+            {error && <FormError as="p">{error}</FormError>}
           </ConfirmDialog>
         ) : null}
       </div>
@@ -1220,7 +1219,7 @@ export function DeliveryFailures({
         }))}
       />
       {status === 'failed' && <small>{media}投递失败记录 · 每批最多重试 50 条</small>}
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       {!rows && !error && <ConfigSkeleton variant="line" />}
       {rows && !rows.length && <p>{status === 'failed' ? '暂无失败的投递记录' : '暂无投递记录'}</p>}
       {rows?.map((row) => {

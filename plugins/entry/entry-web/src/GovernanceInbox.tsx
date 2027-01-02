@@ -1,4 +1,4 @@
-import { Textarea, Button } from '@fasrun/ui';
+import { PageHeader, Alert, Textarea, Button } from '@fasrun/ui';
 import { useState } from 'react';
 
 export interface GovernanceProposal {
@@ -97,7 +97,7 @@ export function ProposalDetail({
       </header>
       <div className="ib-scroll">
         <article>
-          <h1>{item.title}</h1>
+          <PageHeader.Title>{item.title}</PageHeader.Title>
           <div>作用域 · {item.scopeLabel}</div>
           <div>
             提出人 · {item.proposedBy} {Number.isFinite(date.getTime()) && <small> · {date.toLocaleString()}</small>}
@@ -127,16 +127,18 @@ export function ProposalDetail({
                 </p>
               )}
               {own && (
-                <div className="ib-notice">
+                <Alert className="ib-notice" density="compact" tone="info">
                   {item.plugin.review
                     ? '职责分离（SoD）：申请人不能自审，需另一位安全管理员完成独立安全审查'
                     : '职责分离（SoD）：安全审查人不能同时批准安装'}
-                </div>
+                </Alert>
               )}
             </section>
           )}
           {own && !item.plugin && (
-            <div className="ib-notice">职责分离（SoD）：提出人不能确认自己的策略提议，需另一位安全管理员审批</div>
+            <Alert className="ib-notice" density="compact" tone="info">
+              职责分离（SoD）：提出人不能确认自己的策略提议，需另一位安全管理员审批
+            </Alert>
           )}
           {decide && (
             <>
@@ -153,9 +155,9 @@ export function ProposalDetail({
                 />
               </label>
               {error && (
-                <div className="ib-danger" role="alert">
+                <Alert className="ib-danger" role="alert" density="compact" tone="danger">
                   {error}
-                </div>
+                </Alert>
               )}
               <div className="ib-line">
                 <Button variant="primary" disabled={own || busy} onClick={() => void submit('approve')}>

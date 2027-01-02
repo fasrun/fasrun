@@ -1,6 +1,7 @@
 // B19 Personal Settings 4-Tab Page (Profile, Roles & Permissions, Preferences, Connections & Notifications with <= 90d one-time PAT) (SF-8 T010, D-9, R-identity-008, TC-UI-005).
 import { useState, type FormEvent } from 'react';
 import {
+  FormError,
   PageHeader,
   Descriptions,
   Input,
@@ -315,9 +316,9 @@ export function PersonalSettingsPage({
                 </div>
 
                 {patError ? (
-                  <div role="alert" data-testid="pat-error" className={styles.error}>
+                  <FormError data-testid="pat-error" className={styles.error} as="div">
                     {patError}
-                  </div>
+                  </FormError>
                 ) : null}
               </form>
 

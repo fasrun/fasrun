@@ -1,11 +1,13 @@
 import {
+  Alert,
+  FormError,
+  TabBar,
   Textarea,
   Button,
   CircleAlert,
   ConfirmDialog,
   Copy,
   Dialog,
-  Info,
   RefreshCw,
   Select,
   overflowTooltip,
@@ -225,13 +227,12 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         }
       >
         {api?.data.mailReady === false && (
-          <div role="status" className="org-hint">
-            <Info size={16} />
+          <Alert role="status" className="org-hint" density="compact" tone="info">
             <span>
               当前组织尚未配置发信服务，邮箱邀请无法自动发送，可复制专属邀请链接手动分发。外部成员通过团队邀请链接加入时无法接收邮箱验证邮件。
               {api.data.canAdmin && <a href="/admin/mail">前往邮件设置</a>}
             </span>
-          </div>
+          </Alert>
         )}
         <div className="om-records-team">
           <strong>目标团队</strong>
@@ -258,35 +259,30 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
             ))}
           </Select>
         </div>
-        <div className="os-tabs" role="tablist" aria-label="邀请方式">
+        <TabBar label="邀请方式" className="os-tabs" variant="dialog">
           {['链接邀请', '邮箱邀请'].map((label, j) => (
-            <Button
-              variant="rimless"
-              embedded
+            <TabBar.Item
               key={label}
-              type="button"
-              role="tab"
               disabled={disabled}
-              aria-selected={email === (j === 1)}
+              selected={email === (j === 1)}
               onClick={() => {
                 tab(j === 1);
                 clear();
               }}
             >
               {label}
-            </Button>
+            </TabBar.Item>
           ))}
-        </div>
+        </TabBar>
         {!team ? (
           <p>{teams.length ? '请先选择目标团队。' : '暂无可邀请的团队，请先创建团队。'}</p>
         ) : email ? (
           <EmailInvite api={api} addresses={addresses} type={type} send={sendEmail} fail={fail} busy={disabled} />
         ) : (
           <div role="tabpanel" aria-label="链接邀请">
-            <div className="org-hint">
-              <Info size={16} />
+            <Alert className="org-hint" density="compact" tone="info">
               每条链接有效时长为 {expiresInHours} 小时，且最多可邀请 {maxUses} 人。
-            </div>
+            </Alert>
             <strong>邀请链接</strong>
             <dl className="om-link">
               <dt>链接</dt>
@@ -353,7 +349,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         )}
         {!api && <small>预览模式下不会生成链接或发送邀请。</small>}
         {notice && <p role="status">{notice}</p>}
-        {!receipts && error && <p role="alert">{error}</p>}
+        {!receipts && error && <FormError as="p">{error}</FormError>}
       </Dialog>
       {single?.delivery === 'failed' && single.email && single.acceptUrl ? (
         <InvitationFailureDialog email={single.email} acceptUrl={single.acceptUrl} onClose={dismissResults} />
@@ -417,7 +413,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
                 </div>
               ))
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <FormError as="p">{error}</FormError>}
           </Dialog>
         )
       )}

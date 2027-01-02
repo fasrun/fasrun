@@ -1,4 +1,4 @@
-import { Radio, DataTable, Alert, Button, Input } from '@fasrun/ui';
+import { PageHeader, Radio, DataTable, Alert, Button, Input } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import {
   buildLevel1TelemetryPayload,
@@ -123,15 +123,16 @@ export function PlatformTelemetryPage({
   }
   return (
     <div data-testid="page-platform-telemetry" className="pa-page">
-      <header className="pa-heading">
-        <div>
-          <h1>产品遥测</h1>
-          <p>
+      <PageHeader
+        level={1}
+        title="产品遥测"
+        subtitle={
+          <>
             当前生效 · <strong data-testid="c16-current-level">级别 {saved}</strong> ·{' '}
             {saved === 0 ? '零外连' : levels[saved][0]}
-          </p>
-        </div>
-      </header>
+          </>
+        }
+      />
       <section className="pa-panel">
         <h2>采集与上报</h2>
         <form className="pa-form" onSubmit={(e) => void save(e)}>
@@ -211,14 +212,20 @@ export function PlatformTelemetryPage({
       </section>
       {(reports || onRefreshReports) && (
         <section className="pa-panel">
-          <div className="pa-heading">
-            <h2>遥测上报与预览记录</h2>
-            {onRefreshReports && (
-              <Button disabled={busy} onClick={() => void run('refresh')}>
-                刷新记录
-              </Button>
-            )}
-          </div>
+          <PageHeader
+            level={2}
+            density="compact"
+            title="遥测上报与预览记录"
+            actions={
+              <>
+                {onRefreshReports && (
+                  <Button disabled={busy} onClick={() => void run('refresh')}>
+                    刷新记录
+                  </Button>
+                )}
+              </>
+            }
+          />
           {reports?.length ? (
             <div className="pa-scroll">
               <DataTable>

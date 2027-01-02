@@ -2,7 +2,6 @@
   [data-testid='profile-roles'] > footer > button:first-child {
     margin-right: auto;
   }
-  .prm-banner,
   .prm-raw {
     border: 1px solid var(--fasrun-border-default);
     background: var(--fasrun-bg-canvas);
@@ -11,7 +10,6 @@
     color: var(--fasrun-color-text-muted);
     font-size: var(--fasrun-font-size-xs);
   }
-  .prm-banner > div,
   .prm-raw > div,
   .prm-toolbar,
   .prm-toolbar > *,
@@ -21,23 +19,14 @@
     align-items: center;
     gap: 8px;
   }
-  .prm-banner > div,
   .prm-raw > div,
   .prm-toolbar {
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 10px;
   }
-  .prm-banner > div {
-    margin-bottom: 6px;
-  }
-  .prm-banner strong {
-    color: var(--fasrun-color-text-primary);
-    font-size: var(--fasrun-font-size-lg);
-  }
   .prm-group h3 span,
-  .prm-group small,
-  .prm-banner > div span {
+  .prm-group small {
     border-radius: 99px;
     padding: 1px 7px;
     font-size: 11px;
@@ -45,19 +34,6 @@
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-secondary);
     border: 1px solid var(--fasrun-border-default);
-  }
-  .prm-banner > div span {
-    color: var(--fasrun-color-accent);
-    background: var(--fasrun-brand-50);
-    border-color: var(--fasrun-brand-100);
-    padding: 2px 8px;
-    font-size: var(--fasrun-font-size-2xs);
-    line-height: 1.5;
-  }
-  .prm-banner > div span {
-    background: var(--fasrun-color-primary-weak);
-    color: var(--fasrun-color-primary);
-    border-color: var(--fasrun-brand-200);
   }
   .prm-toolbar {
     margin: 16px 0;

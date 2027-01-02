@@ -1,4 +1,6 @@
 import {
+  Alert,
+  FormError,
   Button,
   Textarea,
   Checkbox,
@@ -396,7 +398,11 @@ export function CredentialDrawer({
         }
       >
         <div className="form-section" hidden={tab !== '平台与接入凭据'}>
-          {preview && <div className="policy-banner">{msg('演示模式，请勿输入真实凭据。')}</div>}
+          {preview && (
+            <Alert className="policy-banner" density="compact" tone="info">
+              {msg('演示模式，请勿输入真实凭据。')}
+            </Alert>
+          )}
           <section className="cx-section cx-platforms">
             <div className="cx-between">
               <h3>{msg('选择接入平台')}</h3>
@@ -663,9 +669,9 @@ export function CredentialDrawer({
         )}
       </fieldset>
       {(issue || error) && (
-        <span role="alert" className="form-error">
+        <FormError className="form-error" as="span">
           {issue || error}
-        </span>
+        </FormError>
       )}
       <Footer
         probe={!!probe && !alert}
@@ -765,9 +771,9 @@ export function ClientForm({
           <small className="form-hint">{msg('授权范围')} · work.view</small>
         </div>
         {(issue || error) && (
-          <span data-testid="c9-mcp-error" role="alert" className="form-error">
+          <FormError data-testid="c9-mcp-error" className="form-error" as="span">
             {issue || error}
-          </span>
+          </FormError>
         )}
       </fieldset>
       <Footer close={close} busy={busy} seal="白名单强校验" label="加入白名单" />

@@ -1,6 +1,6 @@
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { LanguageSwitch } from './PortalLanguage.js';
-import { Progress as LinearProgress, Dialog, Button, Check, X } from '@fasrun/ui';
+import { FormError, Progress as LinearProgress, Dialog, Button, Check, X } from '@fasrun/ui';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { profileApi, platformApi } from '../api/portal-api.js';
 type Progress = NonNullable<MemberOptions['onboarding']>;
@@ -319,9 +319,9 @@ export function GettingStarted({
           ))}
         </ol>
         {g.error && (
-          <p role="alert">
+          <FormError as="p">
             向导进度未能同步。<Button onClick={g.retry}>重试</Button>
-          </p>
+          </FormError>
         )}
       </div>
       <footer>

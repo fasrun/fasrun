@@ -440,13 +440,6 @@
     flex-direction: column;
     gap: 12px;
   }
-  .page :global(.page-header) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
   .page :global(.page-header-left) {
     display: flex;
     align-items: center;
@@ -464,13 +457,6 @@
     justify-content: center;
     flex-shrink: 0;
   }
-  .page :global(.page-header) :global(.page-title) {
-    margin: 0;
-    font: var(--fasrun-type-page-title);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 1.25;
-  }
   .page :global(.page-subtitle) {
     margin: 2px 0 0;
     font-size: var(--fasrun-font-size-xs);
@@ -482,43 +468,11 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .page :global(.page-tabs-bar) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    border-bottom: 1px solid var(--fasrun-border-default);
-    flex-wrap: wrap;
-  }
   .page :global(.page-tabs-nav) {
     display: flex;
     align-items: center;
     gap: 4px;
     margin-bottom: -1px;
-  }
-  .page :global(.page-tab-btn) {
-    position: relative;
-    border: none;
-    background: transparent;
-    color: var(--fasrun-color-text-muted);
-    padding: 8px 14px 11px;
-    font-size: var(--fasrun-font-size-sm);
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    border-bottom: 2px solid transparent;
-    transition:
-      color 0.15s,
-      border-color 0.15s;
-  }
-  .page :global(.page-tab-btn):hover {
-    color: var(--fasrun-color-text-primary);
-  }
-  .page :global(.page-tab-btn):global(.active) {
-    color: var(--fasrun-color-primary-text);
-    font-weight: 600;
-    border-bottom-color: var(--fasrun-color-primary-text);
   }
   .page :global(.page-tab-count) {
     font-size: var(--fasrun-font-size-xs);
@@ -528,10 +482,6 @@
     border-radius: var(--fasrun-radius-pill);
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-muted);
-  }
-  .page :global(.page-tab-btn):global(.active) :global(.page-tab-count) {
-    background: var(--fasrun-color-primary-bg);
-    color: var(--fasrun-color-primary-text);
   }
   .page :global(.page-tabs-meta) {
     font-size: var(--fasrun-font-size-xs);
@@ -1435,23 +1385,6 @@
     gap: 10px;
     flex-shrink: 0;
   }
-  .page :global(.fail-callout) {
-    background: color-mix(in srgb, var(--fasrun-color-danger-bg) 55%, var(--fasrun-bg-surface));
-    border: 1px solid var(--fasrun-color-danger-border);
-    border-left: 3.5px solid var(--fasrun-color-danger);
-    border-radius: var(--fasrun-radius-overlay);
-    padding: 13px 15px;
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: 8px;
-    overflow-wrap: anywhere;
-  }
-  .page :global(.fail-callout):global(.warn-type) {
-    background: var(--fasrun-color-warning-bg);
-    border-color: var(--fasrun-color-warning-border);
-    border-left-color: var(--fasrun-color-warning);
-  }
   .page :global(.fail-callout-title) {
     display: flex;
     align-items: center;
@@ -1534,11 +1467,6 @@
     display: flex;
     align-items: center;
     gap: 7px;
-  }
-  .page :global(.drawer-tab) :global(.pill) {
-    height: 18px;
-    padding: 0 6px;
-    font-size: var(--fasrun-font-size-2xs);
   }
   .page :global(.drawer-sub-row) :global(.pill) {
     max-width: 100%;
@@ -1868,9 +1796,6 @@
     height: 100%;
     grid-template-rows: minmax(0, 1fr);
   }
-  :global(.fr-shell) :global(.fr-content) .page :global(.page-header) h1:global(.page-title) {
-    font: var(--fasrun-type-page-title);
-  }
   :global(.fr-content) > .page {
     min-height: 0;
     height: 100%;
@@ -1993,9 +1918,6 @@
     overflow: auto;
     scrollbar-width: none;
   }
-  .page :global(.page-tab-btn) {
-    flex-shrink: 0;
-  }
   .page :global(.drawer-body) {
     min-height: 0;
   }
@@ -2052,9 +1974,6 @@
   .page :global(.repo-progress) progress {
     width: min(240px, 50%);
     accent-color: var(--fasrun-color-accent);
-  }
-  .page :global(.repo-change) [role='alert'] {
-    color: var(--fasrun-color-danger-text);
   }
   .page :global(.change-card):hover {
     background: var(--fasrun-bg-hover);
@@ -2149,10 +2068,6 @@
     }
     .page :global(.table-footer) {
       padding: 8px 12px;
-      gap: 6px;
-    }
-    .page :global(.page-tabs-bar),
-    .page :global(.page-header) {
       gap: 6px;
     }
   }

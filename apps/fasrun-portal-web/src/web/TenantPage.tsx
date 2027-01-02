@@ -1,4 +1,4 @@
-import { Button, useFasrunLocale } from '@fasrun/ui';
+import { PageHeader, Button, useFasrunLocale } from '@fasrun/ui';
 import { managesOrg } from '../config-scope.js';
 import { useExecutionScope, useExecutionRuntime } from './ExecutionScope.js';
 import { governanceShortcuts, sameAdminAccess } from './config-window.js';
@@ -1414,7 +1414,7 @@ export function TenantPage(props: Props) {
   }
   return (
     <section className="tenant-page">
-      <h1>{titles[path]}</h1>
+      <PageHeader.Title>{titles[path]}</PageHeader.Title>
       <Button type="button" onClick={refresh}>
         {msg('重新加载')}
       </Button>

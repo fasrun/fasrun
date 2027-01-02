@@ -1,4 +1,5 @@
 import {
+  FormError,
   DataTable,
   ConfigSkeleton,
   Button,
@@ -170,7 +171,7 @@ export function OrgSyncLogs({
         </Button>
       </div>
       {error ? (
-        <p role="alert">无法读取同步日志，请刷新重试。</p>
+        <FormError as="p">无法读取同步日志，请刷新重试。</FormError>
       ) : !data ? (
         <ConfigSkeleton heading={false} />
       ) : !data.items.length ? (

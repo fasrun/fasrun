@@ -1,5 +1,7 @@
 import sheet from './AdminNodesPage.module.css';
 import {
+  PageHeader,
+  FormError,
   Stack,
   Button,
   Input,
@@ -71,25 +73,30 @@ export function AdminNodesPage({ onNavigate, state }: AdminNodesPageProps) {
 
   return (
     <div data-testid="page-admin-nodes" className={sheet['page-admin-nodes']}>
-      <header className={sheet['header']}>
-        <div className={sheet['heading']}>
-          <h1 className={sheet['title']}>机器与执行节点</h1>
-          {onNavigate && (
-            <Button variant="ghost" onClick={() => onNavigate('/machines')}>
-              前往工作台执行节点 →
-            </Button>
-          )}
-        </div>
-        <p className={sheet['description']}>
-          治理视角：版本准入基线、离线/不兼容告警与证书吊销核查；日常接入机器与实时运行请前往工作台执行节点
-        </p>
-        <p className={sheet['scope']}>
-          统计口径：当前范围（{state.orgName} · {state.teamName}）内已接入的成员机器与共享节点；支持版本范围{' '}
-          <TabularNumber
-            value={`${state.versionPolicy.minSupportedVersion} ~ ${state.versionPolicy.maxSupportedVersion}`}
-          />
-        </p>
-      </header>
+      <PageHeader
+        level={1}
+        title="机器与执行节点"
+        subtitle={
+          <>治理视角：版本准入基线、离线/不兼容告警与证书吊销核查；日常接入机器与实时运行请前往工作台执行节点</>
+        }
+        meta={
+          <>
+            统计口径：当前范围（{state.orgName} · {state.teamName}）内已接入的成员机器与共享节点；支持版本范围{' '}
+            <TabularNumber
+              value={`${state.versionPolicy.minSupportedVersion} ~ ${state.versionPolicy.maxSupportedVersion}`}
+            />
+          </>
+        }
+        actions={
+          <>
+            {onNavigate && (
+              <Button variant="ghost" onClick={() => onNavigate('/machines')}>
+                前往工作台执行节点 →
+              </Button>
+            )}
+          </>
+        }
+      />
 
       <StatStrip>
         <MetricCard
@@ -230,14 +237,14 @@ export function AdminNodesPage({ onNavigate, state }: AdminNodesPageProps) {
                   (node.upgradeHint ||
                     node.status === 'incompatible' ||
                     belowRecommended(node.version, state.versionPolicy.recommendedVersion)) ? (
-                    <div
-                      role="alert"
+                    <FormError
                       data-testid={`node-upgrade-hint-${node.hostname}`}
                       className={sheet['upgradeHint']}
+                      as="div"
                     >
                       {node.upgradeHint || '请升级节点到推荐版本'}
                       <UpgradeGuide address={state.controlPlane} />
-                    </div>
+                    </FormError>
                   ) : null}
                 </div>
               </SectionCard>

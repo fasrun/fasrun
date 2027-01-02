@@ -1,4 +1,6 @@
 import {
+  FormError,
+  TabBar,
   DataTable,
   ConfigSkeleton,
   Button,
@@ -145,16 +147,12 @@ export function OrgDirectorySyncDialog({
             </Button>
           </div>
           <p>统一管理 SCIM 2.0 自动化同步配置、第三方通讯录关联及同步执行审计日志</p>
-          <div role="tablist" aria-label="同步管理" className="os-tabs">
+          <TabBar label="同步管理" className="os-tabs" variant="dialog">
             {['同步配置详情', '同步日志'].map((label, n) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={label}
-                type="button"
-                role="tab"
                 aria-label={label}
-                aria-selected={logs === !!n}
+                selected={logs === !!n}
                 disabled={busy}
                 onClick={() => {
                   if (n && !logs) summary.refresh();
@@ -163,9 +161,9 @@ export function OrgDirectorySyncDialog({
               >
                 {label}
                 {n === 1 && summary.first.data && <span>{summary.first.data.total}</span>}
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         </header>
         {logs ? (
           <OrgSyncLogs read={read} summary={summary} configure={() => switchTab(false)} />
@@ -173,12 +171,12 @@ export function OrgDirectorySyncDialog({
           <div className="ods-body">
             <section className="ods-card">
               {error && (
-                <p role="alert">
+                <FormError as="p">
                   {error}{' '}
                   <Button disabled={busy} onClick={() => retry((n) => n + 1)}>
                     刷新
                   </Button>
-                </p>
+                </FormError>
               )}
               {status ? (
                 <>
@@ -379,10 +377,10 @@ export function OrgDirectorySyncDialog({
               </Button>
             }
           >
-            <div className="ods-warning" role="alert">
+            <FormError className="ods-warning" as="div">
               <AlertTriangle size={16} />
               请立即复制并妥善保管此令牌，关闭弹窗后将无法再次查看完整明文。
-            </div>
+            </FormError>
             <CopyField value={secret} token />
           </Dialog>
         )}

@@ -33,9 +33,6 @@
   :global(.wl) .discovery :global(.wl-tools) {
     width: auto;
   }
-  :global(.wl) .discovery :global(.wl-tabs) button {
-    height: 48px;
-  }
   :global(.wl) .discovery :global(.wl-tools) {
     border: 0;
     padding: 0;
@@ -315,7 +312,6 @@
     border-bottom: 1px solid var(--fasrun-border-default);
     gap: 16px;
   }
-  :global(.pw-tabs) button,
   :global(.pw-segment) button {
     font: inherit;
     color: inherit;
@@ -333,9 +329,6 @@
   }
   :global(.pw-segment) button:last-child {
     border-radius: 0 3px 3px 0;
-  }
-  :global(.pw-tabs) button {
-    padding: 10px 4px;
   }
   .page button[aria-pressed='true'],
   .page a {
@@ -434,9 +427,7 @@
     gap: 6px;
   }
   .page :global(.pw-danger),
-  .page [data-full='true'],
-  :global(.pw-form) [role='alert'],
-  .page [role='alert'] {
+  .page [data-full='true'] {
     color: var(--fasrun-color-danger-text);
   }
   :global(.pw-badge) {
@@ -488,10 +479,6 @@
     border-top: 1px solid var(--fasrun-border-default);
     border-radius: 0;
     padding: 12px 0 0;
-  }
-  :global(.pw-event-columns) > [role='alert'] {
-    color: var(--fasrun-color-danger-text);
-    grid-column: 1/-1;
   }
   :global(.pw-event-columns) :global(.pw-form) {
     gap: 12px;
@@ -807,13 +794,6 @@
     flex-wrap: nowrap;
     overflow: auto;
     border-color: var(--fasrun-border-subtle);
-  }
-  :global(.pw-team) :global(.pw-tabs) button {
-    padding: 0 10px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 48px;
   }
   :global(.pw-team) :global(.pw-tabs) button span {
     font-size: var(--fasrun-font-size-2xs);

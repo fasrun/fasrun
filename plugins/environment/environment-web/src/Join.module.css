@@ -475,35 +475,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  :global(.machines-page) .drawer :global(.callout-info) {
-    display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    padding: 10px 12px;
-    border-radius: var(--fasrun-radius-card);
-    background: var(--fasrun-bg-subtle);
-    border: 1px solid var(--fasrun-border-subtle);
-    font-size: var(--fasrun-font-size-xs);
-    color: var(--fasrun-color-text-secondary);
-    line-height: 1.5;
-  }
-  :global(.machines-page) .drawer :global(.callout-info) svg {
-    flex-shrink: 0;
-    margin-top: 2px;
-    color: var(--fasrun-color-text-muted);
-  }
-  :global(.machines-page) .drawer :global(.callout-success) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 14px;
-    border-radius: var(--fasrun-radius-overlay);
-    background: var(--fasrun-color-success-bg);
-    border: 1px solid var(--fasrun-color-success-border);
-    color: var(--fasrun-color-success-text);
-    font-size: var(--fasrun-font-size-sm);
-  }
   :global(.machines-page) .drawer :global(.join-body) :global(.btn) {
     display: inline-flex;
     align-items: center;
@@ -717,9 +688,7 @@
   :global(.machines-page) .drawer :global(.pulse-dot) {
     flex: none;
   }
-  :global(.machines-page) .drawer :global(.step-desc),
-  :global(.machines-page) .drawer :global(.callout-info),
-  :global(.machines-page) .drawer :global(.callout-success) {
+  :global(.machines-page) .drawer :global(.step-desc) {
     overflow-wrap: anywhere;
   }
   :global(.machines-page) .drawer :global(.join-connect) {
@@ -727,10 +696,6 @@
   }
   :global(.machines-page) .drawer :global(.toast) svg {
     color: var(--fasrun-color-success-text);
-  }
-  :global(.machines-page) .drawer [role='alert'] {
-    color: var(--fasrun-color-danger-text);
-    font-size: var(--fasrun-font-size-sm);
   }
   :global(.machines-page) .drawer :global(.toast) {
     max-width: calc(100vw - 32px);
@@ -753,9 +718,6 @@
     }
     :global(.machines-page) .drawer :global(.select-control):global(.join-team) {
       width: 100%;
-    }
-    :global(.machines-page) .drawer :is(:global(.code-box-header), :global(.callout-success)) {
-      flex-wrap: wrap;
     }
     :global(.machines-page) .drawer :global(.token-meta) {
       min-width: 0;

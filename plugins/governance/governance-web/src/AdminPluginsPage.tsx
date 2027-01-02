@@ -3,7 +3,7 @@ import type { SyncResult } from './PluginSync.js';
 import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
 import type { SecretActions } from './PluginSecretField.js';
 import { useEffect, useState, useMemo } from 'react';
-import { Button, Check, Inbox, ConfirmDialog, Alert, TabBar, Drawer } from '@fasrun/ui';
+import { PageHeader, FormError, Button, Check, Inbox, ConfirmDialog, Alert, TabBar, Drawer } from '@fasrun/ui';
 import type {
   PluginInstallationRecord as Installation,
   PluginReviewRequestRecord as Review,
@@ -173,12 +173,12 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       {!api ? (
         <p>连接组织后可查看插件目录。</p>
       ) : catalogError ? (
-        <p role="alert">
+        <FormError as="p">
           目录读取失败 · {catalogError}{' '}
           <Button variant="rimless" embedded className="ext-link" onClick={() => refetch((n) => n + 1)}>
             重试
           </Button>
-        </p>
+        </FormError>
       ) : !catalog ? (
         <p>正在读取目录…</p>
       ) : !catalog.length ? (
@@ -244,24 +244,29 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       badgeCount: props.live ? requests.length : XINGHE_PLUGIN_REVIEW_REQUESTS.length,
     },
   ];
-  const message = error && <div role="alert">{error}</div>;
+  const message = error && <FormError as="div">{error}</FormError>;
   return (
     <div data-testid="page-admin-plugins" className="ext-page">
-      <header>
-        <h1>扩展插件</h1>
-        {canRequest && !props.teamScope && (
-          <Button
-            className={sheet['button']}
-            variant="primary"
-            onClick={() => {
-              fail('');
-              open('upload');
-            }}
-          >
-            上传插件
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        level={1}
+        title="扩展插件"
+        actions={
+          <>
+            {canRequest && !props.teamScope && (
+              <Button
+                className={sheet['button']}
+                variant="primary"
+                onClick={() => {
+                  fail('');
+                  open('upload');
+                }}
+              >
+                上传插件
+              </Button>
+            )}
+          </>
+        }
+      />
       <Alert className="ep-note">
         <span>
           管理 WASM 沙箱、独立容器 gRPC
@@ -277,16 +282,15 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
         </p>
       )}
       {!drawer && !remove && message}
-      <div className="ext-tabs">
-        <TabBar
-          label="扩展插件视图"
-          tabs={props.teamScope ? tabs.slice(0, 1) : tabs}
-          activeKey={tab}
-          onSelect={(key) => {
-            if (key === 'catalog' || key === 'records' || key === 'installed') setTab(key);
-          }}
-        />
-      </div>
+      <TabBar
+        className="ext-tabs"
+        label="扩展插件视图"
+        tabs={props.teamScope ? tabs.slice(0, 1) : tabs}
+        activeKey={tab}
+        onSelect={(key) => {
+          if (key === 'catalog' || key === 'records' || key === 'installed') setTab(key);
+        }}
+      />
       <div className="ext-installed" hidden={tab !== 'installed'}>
         <PluginTable
           live={!!props.live}

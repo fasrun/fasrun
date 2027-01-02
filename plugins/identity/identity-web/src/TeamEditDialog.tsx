@@ -1,4 +1,4 @@
-import { Checkbox, Button, Dialog, Input, Select, Avatar } from '@fasrun/ui';
+import { FormError, Checkbox, Button, Dialog, Input, Select, Avatar } from '@fasrun/ui';
 import { useState } from 'react';
 type Change = { revokePreviousLead?: boolean; name?: string; leadMemberId?: string };
 export function TeamEditDialog({
@@ -130,7 +130,7 @@ export function TeamEditDialog({
             </Button>
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <FormError as="p">{error}</FormError>}
       </form>
     </Dialog>
   );

@@ -1,4 +1,5 @@
 import {
+  FormError,
   DataTable,
   PageHeader,
   Empty,
@@ -238,14 +239,15 @@ export function AdminMergeRulesPage({
       </Alert>
 
       {banner ? (
-        <div
+        <Alert
+          tone={banner.kind === 'error' ? 'danger' : 'info'}
           role={banner.kind === 'error' ? 'alert' : 'status'}
           data-testid="c12-status-banner"
           className="merge-rule-banner"
           data-error={banner.kind === 'error'}
         >
           {banner.text}
-        </div>
+        </Alert>
       ) : null}
 
       <div className="ep-groups merge-groups">
@@ -527,9 +529,9 @@ function RuleEditor({
         {rule ? '保存合并规则' : '初始化团队合并规则'}
       </Button>
       {error && (
-        <div role="alert" className="merge-rule-error">
+        <FormError className="merge-rule-error" as="div">
           {error}
-        </div>
+        </FormError>
       )}
     </form>
   );

@@ -1,5 +1,7 @@
 // C7 Audit Logs Page: Separate organization and platform chains, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
 import {
+  PageHeader,
+  FormError,
   TabBar,
   ConfigSkeleton,
   ChevronsDown,
@@ -558,68 +560,74 @@ function AuditChainPage({
   return (
     <div data-testid="page-admin-audit" className="org-settings audit-page">
       {tabs}{' '}
-      <header className="audit-head">
-        <div>
-          <h2>{platformOnly ? '平台审计日志' : lockedTeam ? '团队审计日志' : '审计日志'}</h2>
-          <p>
+      <PageHeader
+        level={2}
+        density="compact"
+        title={platformOnly ? '平台审计日志' : lockedTeam ? '团队审计日志' : '审计日志'}
+        subtitle={
+          <>
             {platformOnly
               ? '平台审计链 · 仅平台审计员只读查看、校验与脱敏导出。不包含租户业务内容。'
               : lockedTeam
                 ? '仅展示当前团队在组织审计链中的记录，导出内容已脱敏。'
                 : '记录组织内用户操作、执行事件、权限身份、配置插件与评审同步的不可篡改哈希链。'}
-          </p>
-        </div>
-        <div className="audit-tools">
-          <div className="audit-period">
-            <Select
-              aria-label="时间范围"
-              value={windowSize}
-              onValueChange={(v) => {
-                windowChange(v);
-                if (v !== 'custom') dates(recent(Number(v)));
-              }}
-            >
-              {['2', '7', '30'].map((n) => (
-                <option key={n} value={n}>
-                  最近 {n} 天
-                </option>
-              ))}
-              <option value="custom">自定义日期</option>
-            </Select>
-          </div>
-          {windowSize === 'custom' && <DateRangePicker value={range} onValueChange={dates} />}
-          {!lockedTeam && (
-            <Button
-              data-testid="c7-verify-chain-btn"
-              disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
-              onClick={handleVerifyHashChain}
-            >
-              {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
-            </Button>
-          )}
-          <Button
-            startIcon={<RefreshCw />}
-            onClick={() => {
-              if (windowSize !== 'custom') dates(recent(Number(windowSize)));
-              refresh((n) => n + 1);
-            }}
-          >
-            刷新
-          </Button>
-          <Dropdown
-            description="按当前筛选条件导出，最多 1000 条。导出操作会写入审计链。"
-            items={(['csv', 'json'] as const).map((format) => ({
-              key: format,
-              'data-testid': 'c7-export-' + format + '-btn',
-              label: '导出脱敏 ' + format.toUpperCase(),
-              disabled: !valid || downloading || conditions !== applied || search !== keyword,
-              onSelect: () => handleExport(format),
-            }))}
-          >
-            导出
-          </Dropdown>
-        </div>
-      </header>
+          </>
+        }
+        actions={
+          <>
+            <div className="audit-tools">
+              <div className="audit-period">
+                <Select
+                  aria-label="时间范围"
+                  value={windowSize}
+                  onValueChange={(v) => {
+                    windowChange(v);
+                    if (v !== 'custom') dates(recent(Number(v)));
+                  }}
+                >
+                  {['2', '7', '30'].map((n) => (
+                    <option key={n} value={n}>
+                      最近 {n} 天
+                    </option>
+                  ))}
+                  <option value="custom">自定义日期</option>
+                </Select>
+              </div>
+              {windowSize === 'custom' && <DateRangePicker value={range} onValueChange={dates} />}
+              {!lockedTeam && (
+                <Button
+                  data-testid="c7-verify-chain-btn"
+                  disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
+                  onClick={handleVerifyHashChain}
+                >
+                  {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
+                </Button>
+              )}
+              <Button
+                startIcon={<RefreshCw />}
+                onClick={() => {
+                  if (windowSize !== 'custom') dates(recent(Number(windowSize)));
+                  refresh((n) => n + 1);
+                }}
+              >
+                刷新
+              </Button>
+              <Dropdown
+                description="按当前筛选条件导出，最多 1000 条。导出操作会写入审计链。"
+                items={(['csv', 'json'] as const).map((format) => ({
+                  key: format,
+                  'data-testid': 'c7-export-' + format + '-btn',
+                  label: '导出脱敏 ' + format.toUpperCase(),
+                  disabled: !valid || downloading || conditions !== applied || search !== keyword,
+                  onSelect: () => handleExport(format),
+                }))}
+              >
+                导出
+              </Dropdown>
+            </div>
+          </>
+        }
+      />
       <section className="audit-kpis" aria-label="审计统计">
         {cards.map((key) => {
           const Icon = key === 'total' ? Shield : icons[key];
@@ -866,9 +874,9 @@ function AuditChainPage({
           <Button onClick={() => loadMore.current?.()}>已扫描一批数据，继续加载更多匹配</Button>
         )}{' '}
         {failure ? (
-          <div role="alert" className="audit-load">
+          <FormError className="audit-load" as="div">
             日志加载失败 <Button onClick={() => loadMore.current?.()}>重试</Button>
-          </div>
+          </FormError>
         ) : loading ? (
           <ConfigSkeleton variant={rows?.length ? 'line' : 'list'} heading={false} />
         ) : (

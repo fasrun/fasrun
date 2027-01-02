@@ -1,5 +1,15 @@
-import { Progress } from '@fasrun/ui';
-import { Button, DataTable, Input, ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
+import {
+  FormError,
+  TabBar,
+  Progress,
+  Button,
+  DataTable,
+  Input,
+  ListPageHeader,
+  ChevronDown,
+  Search,
+  Select,
+} from '@fasrun/ui';
 import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -223,23 +233,21 @@ function Overview({
       <ListPageHeader
         caption={heading}
         tabs={
-          <div className="page-tabs-nav">
+          <TabBar label="仓库视图" className="page-tabs-nav" variant="page" selectionMode="toggle">
             {checks.map((name, index) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={name}
                 className={'df-pill' + (filter === index ? ' active' : '')}
-                aria-pressed={filter === index}
+                selected={filter === index}
                 onClick={() => {
                   setPage(0);
                   setFilter(index);
                 }}
               >
                 {name}
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         actions={switcher}
         total={<>共 {filtered.length} 个仓库</>}
@@ -422,7 +430,7 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
       controller.abort();
     };
   }, [source, q, offset, size]);
-  if (error) return <div role="alert">{error}</div>;
+  if (error) return <FormError as="div">{error}</FormError>;
   if (!result) return <div role="status">正在检索全部仓库…</div>;
   return (
     <section className="repo-overview">
@@ -612,7 +620,7 @@ export function RepositoryExplorer({
         </ListPageHeader>
       )}
       {error && (
-        <div role="alert">
+        <FormError as="div">
           {error === unavailable ? (
             <>
               尚未采集完整测试追溯，请重新同步仓库后再核对。
@@ -636,7 +644,7 @@ export function RepositoryExplorer({
           >
             重新加载
           </Button>
-        </div>
+        </FormError>
       )}
       {notice && <div role="status">{notice}</div>}
       {busy && <div role="status">正在更新规格…</div>}

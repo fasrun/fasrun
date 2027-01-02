@@ -1,4 +1,4 @@
-import { Button, Select } from '@fasrun/ui';
+import { FormError, Button, Select } from '@fasrun/ui';
 import {
   StepExecutorsSchema,
   stepRoles,
@@ -124,9 +124,9 @@ export function StepAssignments({
           </Select>
         </label>
         {missing && (
-          <small role="alert" className="field-error">
+          <FormError className="field-error" as="small">
             {label}配置的模型 {selected?.modelId} 在可用节点中未找到，请检查登录状态或重新选择模型。
-          </small>
+          </FormError>
         )}
         {!!chosen?.supportedEfforts?.length && step && (
           <label className="field-block">

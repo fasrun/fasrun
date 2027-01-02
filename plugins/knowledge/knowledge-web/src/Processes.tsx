@@ -1,5 +1,6 @@
 import styles from './Knowledge.module.css';
 import {
+  TabBar,
   DataTable,
   Button,
   Textarea,
@@ -799,21 +800,18 @@ export function FlowEditor({
           </>
         }
         tabs={
-          <div className="drawer-tabs">
+          <TabBar label="流程编辑" className="drawer-tabs" variant="drawer" selectionMode="toggle">
             {['可视化编排', 'YAML 源码预览'].map((title, i) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={title}
-                type="button"
                 className={'drawer-tab' + (source === !!i ? ' active' : '')}
-                aria-pressed={source === !!i}
+                selected={source === !!i}
                 onClick={() => preview(!!i)}
               >
                 {title}
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         lint={
           <div className="flow-lint" aria-live="polite">

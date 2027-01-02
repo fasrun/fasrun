@@ -1575,10 +1575,6 @@
     gap: 2px;
     border-bottom: 1px solid var(--fasrun-border-default);
   }
-  .fr-shell .fr-notifications .notice-types button[role='tab'] {
-    padding-inline: 6px;
-    gap: 4px;
-  }
   .fr-shell .fr-notifications section {
     flex: 1;
     padding: 0 var(--fr-drawer-inset) 24px;
@@ -1746,19 +1742,6 @@
   }
   .fr-body > main:has(> .fr-content > .c9-connectors) {
     background: var(--fasrun-bg-canvas);
-  }
-  .fr-shell
-    .fr-content
-    h1:not(
-      .wc-page-title h1,
-      .hb-title,
-      .ip-heading h1,
-      .repo-title h1,
-      .agent-greeting h1,
-      .agent-skill-center h1,
-      .ib-blank h1
-    ) {
-    font: var(--fasrun-type-title);
   }
   /* Opt in on the right-hand title actions only. Direct children keep menus,
    inline filters, table actions and drawer controls outside this contract.
@@ -2046,8 +2029,7 @@
     font-size: 13px;
   }
 
-  .wc-dialog > .fr-overlay-content > .wc-message,
-  .wc-dialog > .fr-overlay-content > [role='alert'] {
+  .wc-dialog > .fr-overlay-content > .wc-message {
     padding: 18px;
     display: flex;
     align-items: center;
@@ -2085,10 +2067,6 @@
     .fr-shell .fr-notifications .notice-types {
       padding-inline: 6px;
       justify-content: safe space-between;
-    }
-    .fr-shell .fr-notifications .notice-types button[role='tab'] {
-      padding-inline: 3px;
-      gap: 3px;
     }
   }
 

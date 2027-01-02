@@ -1,5 +1,8 @@
 import livingSpecsCss from './LivingSpecs.module.css';
 import {
+  PageHeader,
+  FormError,
+  TabBar,
   Button,
   Radio,
   Textarea,
@@ -183,7 +186,7 @@ function DriftPrompt({
             ? '忽略将记录审计，后续可重新激活。'
             : '漂移仅作证据。确认后创建受控工作，Agent 不会自动改写规格或业务代码，变更须经 PR 审批。'}
         </small>
-        {error && <span role="alert">操作未完成，请核对权限与漂移状态。</span>}
+        {error && <FormError as="span">操作未完成，请核对权限与漂移状态。</FormError>}
       </div>
     </Dialog>
   );
@@ -400,7 +403,7 @@ function SpecCaption() {
         <BookOpen size={20} />
       </div>
       <div>
-        <h1 className="page-title">规格</h1>
+        <PageHeader.Title className="page-title">规格</PageHeader.Title>
         <p className="page-subtitle">
           规格目录 <span className="mono">fasrun/specs/</span> · 按仓库与能力管理需求基线、测试追溯与失败项核对
         </p>
@@ -700,38 +703,21 @@ function SpecsContent({
       <ListPageHeader
         caption={<SpecCaption />}
         tabs={
-          <div className="page-tabs-nav spec-tabs" role="tablist" aria-label="规格视图">
+          <TabBar label="规格视图" className="page-tabs-nav spec-tabs" variant="page">
             {labels.map((l, i) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={l}
                 className={'page-tab-btn ' + (view === i ? 'active' : '')}
                 id={tabs + i}
-                role="tab"
-                aria-selected={view === i}
+                selected={view === i}
                 aria-controls={tabs + 'panel'}
-                tabIndex={view === i ? 0 : -1}
-                onKeyDown={(e) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-                  e.preventDefault();
-                  const last = labels.length - 1;
-                  const to =
-                    e.key === 'Home'
-                      ? 0
-                      : e.key === 'End'
-                        ? last
-                        : (i + (e.key === 'ArrowLeft' ? last : 1)) % labels.length;
-                  setView(to);
-                  document.getElementById(tabs + to)?.focus();
-                }}
                 onClick={() => setView(i)}
               >
                 {l}
                 <span>{counts[i]}</span>
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         actions={
           <>
@@ -1082,14 +1068,11 @@ function SpecsContent({
               </aside>
               <section className="table-pane">
                 <div className="table-toolbar fr-list-filter-row">
-                  <div className="fr-list-filter-tabs" role="group" aria-label="规格状态筛选">
+                  <TabBar label="规格状态筛选" className="fr-list-filter-tabs" variant="page" selectionMode="toggle">
                     {filters.map((label, i) => (
-                      <Button
-                        variant="rimless"
-                        embedded
+                      <TabBar.Item
                         key={label}
-                        type="button"
-                        aria-pressed={filter === i}
+                        selected={filter === i}
                         onClick={() => {
                           setFilter(i);
                           setPage(0);
@@ -1097,9 +1080,9 @@ function SpecsContent({
                       >
                         {label}
                         <span>{visible.filter((v) => v.match[i]).length}</span>
-                      </Button>
+                      </TabBar.Item>
                     ))}
-                  </div>
+                  </TabBar>
                   <div className="page-tabs-meta kpi-grid">
                     <span className="tabular">
                       以能力划分 · 共 {repoCount} 个仓库、{capabilityCount} 个能力

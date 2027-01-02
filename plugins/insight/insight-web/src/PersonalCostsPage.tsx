@@ -222,19 +222,17 @@ export function PersonalCostsPage({
       subtitle="团队 API 按 Token 计费，个人订阅仅统计用量。"
       error={state.error}
       tabs={['本周', '上周'].map((v, i) => (
-        <Button
-          variant="rimless"
-          embedded
+        <TabBar.Item
           key={v}
           disabled={!state.available || state.busy}
-          aria-pressed={period === v}
+          selected={period === v}
           onClick={() => {
             reset();
             void state.refresh(-i);
           }}
         >
           {v} {!state.custom && <small>{period === v ? spanLabel(costs.scope) : adjacentWeek(i ? -1 : 1)}</small>}
-        </Button>
+        </TabBar.Item>
       ))}
       controls={
         <>

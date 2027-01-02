@@ -1,5 +1,5 @@
 import sheet from './InvitationRecords.module.css';
-import { DataTable, Button, Input, Select, Dialog } from '@fasrun/ui';
+import { TabBar, DataTable, Button, Input, Select, Dialog } from '@fasrun/ui';
 import { useEffect, useState } from 'react';
 import { SecretCopy, useSecretCopy } from './SecretCopy.js';
 import type { DirectoryData, MemberApi } from './MemberManagement.js';
@@ -173,24 +173,20 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
           ))}
         </Select>
       </div>
-      <div role="tablist" aria-label="邀请方式" className="os-tabs" data-fasrun-page-tabs="">
+      <TabBar label="邀请方式" className="os-tabs" variant="dialog">
         {['邮箱邀请记录', '链接邀请记录'].map((name, i) => (
-          <Button
-            variant="rimless"
-            embedded
-            type="button"
+          <TabBar.Item
             key={name}
-            role="tab"
-            aria-selected={links === (i === 1)}
+            selected={links === (i === 1)}
             onClick={() => {
               showLinks(i === 1);
               filter('');
             }}
           >
             {name}
-          </Button>
+          </TabBar.Item>
         ))}
-      </div>
+      </TabBar>
       <div className="om-records-tools">
         <strong>
           {links ? '邀请链接' : '邀请成员'} <span>({rows.length})</span>

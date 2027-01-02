@@ -1,4 +1,17 @@
-import { Button, Input, Drawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
+import {
+  TabBar,
+  Button,
+  Input,
+  Drawer,
+  Copy,
+  FileText,
+  Check,
+  Plus,
+  Eye,
+  ArrowRight,
+  X,
+  AlertTriangle,
+} from '@fasrun/ui';
 import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
@@ -250,20 +263,18 @@ export function SpecInspector({
         </div>
       }
     >
-      <div className="drawer-tabs">
+      <TabBar label="规格详情" className="drawer-tabs" variant="drawer" selectionMode="toggle">
         {(Object.keys(tabs) as InspectorTab[]).map((k) => (
-          <Button
-            variant="rimless"
-            embedded
+          <TabBar.Item
             key={k}
             className={'drawer-tab ' + (k === tab ? 'active' : '')}
-            aria-pressed={k === tab}
+            selected={k === tab}
             onClick={() => setTab(k)}
           >
             {tabs[k]}
-          </Button>
+          </TabBar.Item>
         ))}
-      </div>
+      </TabBar>
       <div className="drawer-body" key={tab}>
         {tab === 'source' && (
           <>

@@ -1,9 +1,16 @@
 export const PRIMITIVE_CSS = `
 .fr-page-header,.fr-page-title,.fr-page-actions,.fr-plugin-error>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--fasrun-space-2)}
 .fr-page-header{justify-content:space-between;gap:var(--fasrun-page-header-gap);margin-block-end:var(--fasrun-space-4);overflow-wrap:anywhere}
-.fr-page-title h1{margin:0;font:var(--fasrun-page-header-font);color:var(--fasrun-page-header-text)}
+.fr-page-toolbar{color:var(--fasrun-page-header-text)}
+.fr-page-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fr-page-intro{min-width:0}
+.fr-page-header[data-density=compact]{gap:var(--fasrun-space-2);margin-block-end:var(--fasrun-space-2)}
+.fr-page-header[data-density=compact] .fr-page-heading{font:var(--fasrun-page-header-compact-font)}
+.fr-page-tabs{flex:1 0 100%;min-width:0}
+.fr-page-meta{font:var(--fasrun-page-header-meta);color:var(--fasrun-color-text-secondary)}
+.fr-page-heading{margin:0;font:var(--fasrun-page-header-font);color:var(--fasrun-page-header-text)}
 .fr-page-subtitle,.fr-page-crumb,.fr-empty,.fr-descriptions dt{color:var(--fasrun-color-text-secondary);font:var(--fasrun-type-body)}
-.fr-page-subtitle{margin-block-start:var(--fasrun-space-1)}
+.fr-page-subtitle{font:var(--fasrun-page-header-subtitle);margin-block-start:var(--fasrun-space-1)}
 .fr-page-crumb{flex-basis:100%}
 .fr-empty{display:grid;justify-items:center;gap:var(--fasrun-space-2);padding:var(--fasrun-space-8);text-align:center}
 .fr-empty[data-compact=true]{padding:var(--fasrun-space-3)}

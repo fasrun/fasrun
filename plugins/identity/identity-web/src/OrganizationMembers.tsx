@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  FormError,
   DataTable,
   Checkbox,
   Input,
@@ -31,20 +33,27 @@ export function MemberHeader({
   invite: () => void;
 }) {
   return (
-    <header className="member-page-header">
-      <h2>{title}</h2>
-      <span>
-        已激活/激活上限 {count}/-{' '}
-        <i title="当前未提供激活上限">
-          <CircleHelp size={14} />
-        </i>
-      </span>
-      {title === '组织成员' && sync && <Button onClick={sync}>组织架构数据同步</Button>}
-      <Button onClick={records}>邀请记录</Button>
-      <Button variant="primary" onClick={invite}>
-        邀请成员
-      </Button>
-    </header>
+    <PageHeader
+      className="member-page-header"
+      level={2}
+      density="compact"
+      title={title}
+      actions={
+        <>
+          <span>
+            已激活/激活上限 {count}/-{' '}
+            <i title="当前未提供激活上限">
+              <CircleHelp size={14} />
+            </i>
+          </span>
+          {title === '组织成员' && sync && <Button onClick={sync}>组织架构数据同步</Button>}
+          <Button onClick={records}>邀请记录</Button>
+          <Button variant="primary" onClick={invite}>
+            邀请成员
+          </Button>
+        </>
+      }
+    />
   );
 }
 type Team = { id: string; name: string; memberCount?: number };
@@ -361,7 +370,7 @@ export function OrganizationMembers({
                   />
                 </>
               )}
-              {error && <p role="alert">{error}</p>}
+              {error && <FormError as="p">{error}</FormError>}
             </form>
           </Dialog>
         )

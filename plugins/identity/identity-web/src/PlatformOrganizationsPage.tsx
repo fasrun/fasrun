@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  FormError,
   DataTable,
   ConfigSkeleton,
   Input,
@@ -339,27 +341,30 @@ export function PlatformOrganizationsPage({
   if (initialLoad) return <ConfigSkeleton />;
   return (
     <div data-testid="page-platform-orgs" className="pa-page">
-      <header className="pa-heading">
-        <div>
-          <h1>组织与租户管理</h1>
-          <p>管理组织生命周期、配额和平台人员权限。租户规模仅展示汇总数量。</p>
-        </div>
-        <Button
-          data-testid="c14-open"
-          variant="primary"
-          startIcon={<Plus />}
-          disabled={busy || (rolesTab && !inviteMember)}
-          onClick={() => {
-            setError(null);
-            setNotice(null);
-            setInvite('');
-            selectRole('operator');
-            open(rolesTab ? 'invite' : 'organization');
-          }}
-        >
-          {rolesTab ? '邀请平台成员' : '开通新组织'}
-        </Button>
-      </header>
+      <PageHeader
+        level={1}
+        title="组织与租户管理"
+        subtitle="管理组织生命周期、配额和平台人员权限。租户规模仅展示汇总数量。"
+        actions={
+          <>
+            <Button
+              data-testid="c14-open"
+              variant="primary"
+              startIcon={<Plus />}
+              disabled={busy || (rolesTab && !inviteMember)}
+              onClick={() => {
+                setError(null);
+                setNotice(null);
+                setInvite('');
+                selectRole('operator');
+                open(rolesTab ? 'invite' : 'organization');
+              }}
+            >
+              {rolesTab ? '邀请平台成员' : '开通新组织'}
+            </Button>
+          </>
+        }
+      />
       <TabBar
         label="平台治理"
         tabs={[
@@ -599,7 +604,7 @@ export function PlatformOrganizationsPage({
                     defaultValue={editing.maxPatDays}
                   />
                 </label>
-                {editError && <p role="alert">{editError}</p>}
+                {editError && <FormError as="p">{editError}</FormError>}
                 <Button disabled={busy} type="submit">
                   保存
                 </Button>

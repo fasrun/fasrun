@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
 import { PlatformBackupsPage, PlatformReleasesPage } from '@fasrun/plugin-identity-web';
 import { PlatformTelemetryPage } from '@fasrun/plugin-insight-web';
-import { ConfigSkeleton, Button } from '@fasrun/ui';
+import { FormError, ConfigSkeleton, Button } from '@fasrun/ui';
 import { platformApi } from './api/portal-api.js';
 
 const backups = '/admin/platform/backups';
@@ -44,9 +44,9 @@ interface Props {
 }
 function Failed({ retry }: { retry: () => void }) {
   return (
-    <section role="alert">
+    <FormError as="section">
       当前页面暂不可用 <Button onClick={retry}>重试</Button>
-    </section>
+    </FormError>
   );
 }
 export function LivePlatformPage(props: Props) {

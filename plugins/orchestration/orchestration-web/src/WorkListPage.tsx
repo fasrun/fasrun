@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  TabBar,
   Checkbox,
   DataTable,
   Button,
@@ -645,19 +647,17 @@ export function WorkListPage({
   const workTabs = renderWorkTabs?.(discovering, selectDiscovery);
   const views = (
     <div className="wl-flex wl-views">
-      <div
+      <TabBar
+        label={mine ? '我的工作状态' : '全部可见工作状态'}
         className="wl-tabs"
-        data-fasrun-page-tabs=""
-        role="group"
-        aria-label={mine ? '我的工作状态' : '全部可见工作状态'}
+        variant="page"
+        selectionMode="toggle"
       >
         {(Object.keys(tabs) as Tab[]).map((t) => (
-          <Button
-            variant="rimless"
-            embedded
+          <TabBar.Item
             key={t}
             data-testid={'work-filter-' + t}
-            aria-pressed={!discovering && tab === t}
+            selected={!discovering && tab === t}
             onClick={() => {
               setDiscovery(null);
               setTab(t);
@@ -666,21 +666,14 @@ export function WorkListPage({
           >
             {t === 'all' ? (mine ? '我的工作' : '全部工作') : tabs[t]}
             <span>{scoped.filter((w) => matches(w, t)).length}</span>
-          </Button>
+          </TabBar.Item>
         ))}
         {proactive && !renderWorkTabs && (
-          <Button
-            variant="rimless"
-            embedded
-            type="button"
-            data-testid="work-filter-proactive"
-            aria-pressed={discovering}
-            onClick={() => selectDiscovery(true)}
-          >
+          <TabBar.Item data-testid="work-filter-proactive" selected={discovering} onClick={() => selectDiscovery(true)}>
             主动发现
-          </Button>
+          </TabBar.Item>
         )}
-      </div>
+      </TabBar>
       <div className="wl-flex wl-tools">
         {!discovering && scope}
         {onRefresh && (
@@ -711,8 +704,12 @@ export function WorkListPage({
       <div className={['wl', workList['list']].join(' ')} data-testid="page-work-list" ref={root}>
         {workTabs}
         <div className="pw-discovery-page">
-          <h1 className="wl-heading wl-sr">主动发现</h1>
-          {!renderWorkTabs && <header className="wl-header">{views}</header>}
+          <PageHeader.Title className="wl-heading wl-sr">主动发现</PageHeader.Title>
+          {!renderWorkTabs && (
+            <PageHeader layout="toolbar" className="wl-header" title={null}>
+              {views}
+            </PageHeader>
+          )}
           <ProactiveDiscovery
             teamFilter={teamFilter}
             key={JSON.stringify([discovery.target, destinationRevision])}
@@ -787,8 +784,11 @@ export function WorkListPage({
       )}
       {showExport && filtered.length > 0 && <ExportDialog rows={filtered} close={() => setShowExport(false)} />}
       <div className="wl-left" data-testid="work-list-left-pane">
-        <header className="wl-header">
-          <h1 className="wl-heading wl-sr">我的工作</h1>
+        <PageHeader
+          layout="toolbar"
+          className="wl-header"
+          title={<PageHeader.Title className="wl-heading wl-sr">我的工作</PageHeader.Title>}
+        >
           {views}
           <div className="wl-flex wl-controls">
             <span className="wl-create" data-fasrun-page-actions="">
@@ -837,7 +837,7 @@ export function WorkListPage({
               </option>
             </WorkListOptions>
           </div>
-        </header>
+        </PageHeader>
         {viewFilter}
         {filters.length > 0 && (
           <div className="wl-flex wl-chips">

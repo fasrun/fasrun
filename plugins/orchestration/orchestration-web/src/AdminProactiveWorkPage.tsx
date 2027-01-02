@@ -1,4 +1,4 @@
-import { DataTable, Button, Input, Switch } from '@fasrun/ui';
+import { PageHeader, DataTable, Button, Input, Switch } from '@fasrun/ui';
 import proactive from './Proactive.module.css';
 import { AutomationPanel } from './AutomationPanel.js';
 import {
@@ -124,7 +124,9 @@ export function AdminProactiveWorkPage({
 }: AdminProactiveWorkPageProps) {
   return (
     <section className={['pw-page', proactive['page']].join(' ')} data-testid="page-admin-proactive">
-      {(governance || !automation?.teamId) && <h1>{governance ? '主动工作治理' : '主动工作'}</h1>}
+      {(governance || !automation?.teamId) && (
+        <PageHeader.Title>{governance ? '主动工作治理' : '主动工作'}</PageHeader.Title>
+      )}
       {governance && (
         <a
           href="/works?tab=proactive"

@@ -699,6 +699,7 @@ function PrimitiveSamples() {
 
 function PatternSamples() {
   const pagination = usePagination();
+  const [exampleTab, setExampleTab] = useState('summary');
   const [detail, openDetail] = useState(false);
   const [query, search] = useState('');
   const rows = [
@@ -731,7 +732,40 @@ function PatternSamples() {
         'Action.Group',
       ]}
     >
-      <PageHeader title="发布记录" subtitle="查看近期版本与审批进度" />
+      <PageHeader
+        title="发布记录"
+        density="compact"
+        subtitle="查看近期版本与审批进度"
+        meta="最近 30 天"
+        actions={<Button onClick={() => openDetail(true)}>查看详情</Button>}
+        tabs={
+          <TabBar
+            variant="page"
+            label="发布记录"
+            tabs={[
+              { key: 'summary', label: '概览' },
+              { key: 'changes', label: '变更' },
+            ]}
+            activeKey={exampleTab}
+            onSelect={setExampleTab}
+          />
+        }
+      />
+      {(['drawer', 'dialog', 'pill'] as const).map((variant) => (
+        <TabBar
+          key={variant}
+          label={variant}
+          variant={variant}
+          orientation={variant === 'drawer' ? 'vertical' : 'horizontal'}
+          tabs={[
+            { key: variant + '-summary', label: <strong>概览</strong> },
+            { key: variant + '-changes', label: '变更', badgeCount: 2 },
+            { key: variant + '-disabled', label: '停用', disabled: true },
+          ]}
+          activeKey={variant + '-' + exampleTab}
+          onSelect={(key) => setExampleTab(key.slice(variant.length + 1))}
+        />
+      ))}
       <SystemBanner title="维护提醒">维护期间已提交的任务将继续排队。</SystemBanner>
       <TablePagination total={86} {...pagination} />
       <Box radius="card" border surface="canvas">

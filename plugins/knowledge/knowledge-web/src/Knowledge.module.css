@@ -43,13 +43,6 @@
     flex-direction: column;
     gap: 12px;
   }
-  .page :global(.page-header) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
   .page :global(.page-header-left) {
     display: flex;
     align-items: center;
@@ -67,7 +60,6 @@
     justify-content: center;
     flex-shrink: 0;
   }
-  :global(.fr-shell) :global(.fr-content) .page :global(.page-header) h1:global(.page-title),
   .page :global(.page-title) {
     margin: 0;
     font: var(--fasrun-type-page-title);
@@ -86,43 +78,11 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .page :global(.page-tabs-bar) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    border-bottom: 1px solid var(--fasrun-border-default);
-    flex-wrap: wrap;
-  }
   .page :global(.page-tabs-nav) {
     display: flex;
     align-items: center;
     gap: 4px;
     margin-bottom: -1px;
-  }
-  .page :global(.page-tab-btn) {
-    position: relative;
-    border: none;
-    background: transparent;
-    color: var(--fasrun-color-text-muted);
-    padding: 8px 14px 11px;
-    font-size: var(--fasrun-font-size-sm);
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    border-bottom: 2px solid transparent;
-    transition:
-      color 0.15s,
-      border-color 0.15s;
-  }
-  .page :global(.page-tab-btn):hover {
-    color: var(--fasrun-color-text-primary);
-  }
-  .page :global(.page-tab-btn):global(.active) {
-    color: var(--fasrun-color-primary-text);
-    font-weight: 600;
-    border-bottom-color: var(--fasrun-color-primary-text);
   }
   .page :global(.page-tab-count) {
     font-size: var(--fasrun-font-size-xs);
@@ -132,10 +92,6 @@
     border-radius: var(--fasrun-radius-pill);
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-muted);
-  }
-  .page :global(.page-tab-btn):global(.active) :global(.page-tab-count) {
-    background: var(--fasrun-color-primary-bg);
-    color: var(--fasrun-color-primary-text);
   }
   .page :global(.btn) {
     display: inline-flex;
@@ -673,17 +629,6 @@
     min-width: 0;
     padding: 18px 20px 24px;
     gap: 14px;
-  }
-  .page :global(.info-banner) {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 10px 14px;
-    border-radius: var(--fasrun-radius-panel);
-    background: var(--fasrun-color-primary-bg);
-    border: 1px solid var(--fasrun-color-primary-border);
-    color: var(--fasrun-color-primary-text);
-    font-size: var(--fasrun-font-size-xs);
   }
   .page :global(.fasfile-kv-table) {
     width: 100%;
@@ -1309,7 +1254,6 @@
   .page :is(button, input, textarea, select) {
     min-width: 0;
   }
-  .page :global(.page-tabs-nav) button,
   .page :global(.filter-pill-bar) button {
     min-width: max-content;
   }
@@ -1530,7 +1474,6 @@
     overflow-wrap: anywhere;
   }
   .page :global(.fasfile-meta) svg,
-  .page :global(.info-banner) svg,
   .page :global(.repo-nav-left) svg {
     flex: none;
   }
@@ -1698,10 +1641,6 @@
       width: 100%;
       gap: 2px;
       overflow: visible;
-    }
-    .page :global(.page-tab-btn) {
-      justify-content: center;
-      padding-inline: 4px;
     }
     .page :global(.templates-body) {
       padding: 14px 12px;

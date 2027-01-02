@@ -1,10 +1,11 @@
 import {
+  Alert,
+  FormError,
   Textarea,
   Button,
   Input,
   useFasrunLocale,
   Activity,
-  AlertTriangle,
   Check,
   Clock,
   PenLine,
@@ -243,8 +244,7 @@ export function ConnectorDetail({
           ) : (
             <>
               {degraded && (
-                <section className="cx-section cx-degraded" role="alert">
-                  <AlertTriangle size={14} aria-hidden="true" />
+                <Alert className="cx-section cx-degraded" role="alert" density="compact" tone="warning">
                   <div>
                     <h3>
                       {msg(
@@ -310,7 +310,7 @@ export function ConnectorDetail({
                       )}
                     </div>
                   </div>
-                </section>
+                </Alert>
               )}
               <RuntimeOverview item={item} stamp={stamp} />
             </>
@@ -455,9 +455,9 @@ export function ConnectorDetail({
         )}
       </fieldset>
       {error && (
-        <div role="alert" className="form-error">
+        <FormError className="form-error" as="div">
           {error}
-        </div>
+        </FormError>
       )}
       <footer className="drawer-footer">
         {!editing && footer}

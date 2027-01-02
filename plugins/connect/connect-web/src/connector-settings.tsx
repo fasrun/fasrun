@@ -1,4 +1,6 @@
 import {
+  FormError,
+  TabBar,
   DataTable,
   Textarea,
   Checkbox,
@@ -665,7 +667,11 @@ export function RotationForm({
       }}
     >
       <fieldset className="c9-body" disabled={busy}>
-        {preview && <div className="policy-banner">{msg('演示模式，请勿输入真实凭据。')}</div>}
+        {preview && (
+          <Alert className="policy-banner" density="compact" tone="info">
+            {msg('演示模式，请勿输入真实凭据。')}
+          </Alert>
+        )}
         <label className="form-group">
           {msg('凭据类型')}
           <Select
@@ -697,7 +703,7 @@ export function RotationForm({
             <Input key={secretKind} type="password" name="secret" autoComplete="new-password" required />
           )}
         </label>
-        {error && <p role="alert">{error}</p>}
+        {error && <FormError as="p">{error}</FormError>}
       </fieldset>
       <footer>
         <Button variant="rimless" embedded type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
@@ -802,21 +808,14 @@ export function ConnectorTabs({
 }) {
   const msg = repositoryMessages(useFasrunLocale());
   return (
-    <div className="cx-tabs">
+    <TabBar label="连接器设置" className="cx-tabs" variant="drawer" selectionMode="toggle">
       {tabs.map((tab, index) => (
-        <Button
-          variant="rimless"
-          embedded
-          key={tab}
-          type="button"
-          aria-pressed={tab === value}
-          onClick={() => change(tab)}
-        >
+        <TabBar.Item key={tab} selected={tab === value} onClick={() => change(tab)}>
           {numbered && tabs.length > 1 && index + 1 + '. '}
           {msg(tab === '工单映射' ? '工单与状态映射' : tab)}
           {tab === '事件与验证日志' && ' (' + logCount + ')'}
-        </Button>
+        </TabBar.Item>
       ))}
-    </div>
+    </TabBar>
   );
 }

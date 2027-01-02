@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, Dialog, Select } from '@fasrun/ui';
+import { FormError, Button, Checkbox, Input, Dialog, Select } from '@fasrun/ui';
 import { useState } from 'react';
 import {
   EXECUTOR_KEYS,
@@ -125,7 +125,7 @@ export function DispatchSimulator({
     return reasons[one.queueReason];
   }
   function verdict() {
-    if (invalid) return <span role="alert">请按 key=value 输入，多个标签用逗号分隔且键不能重复。</span>;
+    if (invalid) return <FormError as="span">请按 key=value 输入，多个标签用逗号分隔且键不能重复。</FormError>;
     if (!result.dispatched)
       return (
         <strong className="pool-warn">
@@ -164,7 +164,7 @@ export function DispatchSimulator({
         </>
       );
     } catch (error) {
-      return <span role="alert">{error instanceof Error ? error.message : '模型不可用'}</span>;
+      return <FormError as="span">{error instanceof Error ? error.message : '模型不可用'}</FormError>;
     }
   }
   function field(label: string, value: string, set: (value: string) => void, options: string[][]) {

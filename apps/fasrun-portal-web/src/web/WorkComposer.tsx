@@ -1,6 +1,6 @@
 import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { preferenceKey, storePreference } from './shell/language.js';
-import { Dialog, Button } from '@fasrun/ui';
+import { FormError, Dialog, Button } from '@fasrun/ui';
 import { CreateWorkPage, type CreateWorkFormValues, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
 import type { PortalAuthSession } from '../auth.js';
 import { portalApi, workbenchApi, type TenantData } from './api/portal-api.js';
@@ -284,7 +284,7 @@ export function QuickComposer({
     <>
       <ComposerModal name="发起工作" close={cancel}>
         {!data && error && (
-          <div role="alert">
+          <FormError as="div">
             {error}
             <Button
               onClick={() => {
@@ -294,7 +294,7 @@ export function QuickComposer({
             >
               重试
             </Button>
-          </div>
+          </FormError>
         )}
         {data?.permissions.has('work.create') && data.repos.length ? (
           <CreateWorkPage

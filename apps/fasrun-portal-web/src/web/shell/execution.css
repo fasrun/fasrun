@@ -321,9 +321,6 @@
     border-radius: 4px;
     background: var(--fasrun-bg-subtle, var(--fasrun-bg-subtle));
   }
-  .ep-policy [role='alert'] {
-    color: var(--fasrun-color-danger-text);
-  }
 
   .ep-policy .ep-cap {
     border-left: 3px solid var(--fasrun-color-warning-text);

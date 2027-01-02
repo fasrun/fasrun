@@ -1,5 +1,6 @@
 import inspector from './Inspector.module.css';
 import {
+  FormError,
   Checkbox,
   Textarea,
   Button,
@@ -212,7 +213,7 @@ export function ReviewList({
               {sync === 'busy' ? '同步中…' : '同步 PR 状态'}
             </Button>
           )}
-          {sync === 'error' && <small role="alert">同步失败，请检查仓库连接或提交是否已变更。</small>}
+          {sync === 'error' && <FormError as="small">同步失败，请检查仓库连接或提交是否已变更。</FormError>}
           {all?.startsWith('https://') ? (
             <a className="wi-right wd-button" href={all} target="_blank" rel="noreferrer">
               {linkLabel}
@@ -704,7 +705,7 @@ function ReviewDetails({
             >
               打回
             </Button>
-            {state === 'error' && <small role="alert">打回失败，请刷新检查权限与工作状态。</small>}
+            {state === 'error' && <FormError as="small">打回失败，请刷新检查权限与工作状态。</FormError>}
           </div>
         </section>
       )}
@@ -858,13 +859,13 @@ export function RepairAction({
                   maxLength={128}
                   onChange={(e) => setModel(e.target.value)}
                 />
-                {!override.success && <small role="alert">模型 ID 格式不正确</small>}
+                {!override.success && <FormError as="small">模型 ID 格式不正确</FormError>}
               </div>
             )}
           </>
         )
       )}
-      {repair === 'error' && <small role="alert">{failure}</small>}
+      {repair === 'error' && <FormError as="small">{failure}</FormError>}
     </div>
   );
 }

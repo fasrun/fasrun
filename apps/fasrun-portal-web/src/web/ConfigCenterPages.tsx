@@ -13,7 +13,7 @@ import type { PortalAuthSession } from '../auth.js';
 import { SafeFilterBar } from '@fasrun/frontend-app';
 import { createFrontendPlugin, createNavItemExtension, createPageExtension } from '@fasrun/frontend-plugin-api';
 import { useEffect } from 'react';
-import { UiSpecimenPage, type UiSpecimenPageProps } from '@fasrun/ui';
+import { PageHeader, UiSpecimenPage, type UiSpecimenPageProps } from '@fasrun/ui';
 import { createGovernanceWebPlugin } from '@fasrun/plugin-governance-web';
 import { createConnectWebPlugin } from '@fasrun/plugin-connect-web';
 function SpecimenRoute(props: UiSpecimenPageProps) {
@@ -149,7 +149,7 @@ export function configCenterPages({
                 className="org-settings fr-panel-stack"
               >
                 {(!live || (slug !== 'roles' && slug !== 'variables' && slug !== 'config-migration')) && (
-                  <h2>{title}</h2>
+                  <PageHeader level={2} title={title} />
                 )}
                 {live ? content : <p>请登录后管理此配置。</p>}
               </section>

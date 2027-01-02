@@ -17,22 +17,78 @@ export interface PageHeaderProps {
   badge?: ReactNode;
   actions?: ReactNode;
   breadcrumb?: ReactNode;
+  meta?: ReactNode;
+  tabs?: ReactNode;
+  layout?: 'default' | 'list' | 'toolbar';
+  children?: ReactNode;
+  srOnlyTitle?: boolean;
+  density?: 'default' | 'compact';
+  level?: 1 | 2 | 3;
+  className?: string;
 }
-export function PageHeader({ title, subtitle, badge, actions, breadcrumb }: PageHeaderProps) {
+
+function PageTitle({ level = 1, className, ...rest }: React.ComponentPropsWithRef<'h1'> & { level?: 1 | 2 | 3 }) {
+  const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
+  return <Heading {...rest} className={['fr-page-heading', className].filter(Boolean).join(' ')} />;
+}
+export function PageHeader({
+  title,
+  subtitle,
+  badge,
+  actions,
+  breadcrumb,
+  meta,
+  tabs,
+  srOnlyTitle,
+  density = 'default',
+  level = 1,
+  className,
+  layout = 'default',
+  children,
+}: PageHeaderProps) {
+  if (layout === 'list' || layout === 'toolbar') {
+    const list = layout === 'list';
+    return (
+      <header
+        className={[list ? 'fr-list-head' : 'fr-page-toolbar', className].filter(Boolean).join(' ')}
+        data-density={density}
+      >
+        {title != null && <div className={list ? 'fr-list-caption fr-page-title' : 'fr-page-hidden'}>{title}</div>}
+        {list ? (
+          <div className="fr-list-top">
+            {tabs}
+            <div className="fr-page-actions fr-list-tools page-header-right">{actions}</div>
+          </div>
+        ) : (
+          <>
+            {tabs}
+            {actions}
+          </>
+        )}
+        {children}
+      </header>
+    );
+  }
   return (
-    <header className="fr-page-header">
+    <header className={['fr-page-header', className].filter(Boolean).join(' ')} data-density={density}>
       {breadcrumb && <div className="fr-page-crumb">{breadcrumb}</div>}
-      <div>
+      <div className="fr-page-intro">
         <div className="fr-page-title">
-          <h1>{title}</h1>
+          <PageTitle level={level} className={srOnlyTitle ? 'fr-page-hidden' : ''}>
+            {title}
+          </PageTitle>
           {badge}
         </div>
         {subtitle && <div className="fr-page-subtitle">{subtitle}</div>}
+        {meta && <div className="fr-page-meta">{meta}</div>}
       </div>
       {actions && <div className="fr-page-actions">{actions}</div>}
+      {tabs && <div className="fr-page-tabs">{tabs}</div>}
+      {children}
     </header>
   );
 }
+PageHeader.Title = PageTitle;
 
 export interface EmptyProps {
   titleLevel?: 1 | 2 | 3 | 4 | 5;

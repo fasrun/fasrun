@@ -172,3 +172,16 @@ it('enforces the business overlay and avatar contract through the root ESLint co
   expect(ids.filter((id) => id === 'no-restricted-syntax')).toHaveLength(2);
   expect(ids.filter((id) => id === 'fasrun/no-deep-ui-import')).toHaveLength(1);
 }, 30000);
+
+it('requires shared tabs, page titles and alert regions in business JSX', async () => {
+  const eslint = new ESLint({ cwd: resolve(import.meta.dirname, '../../..') });
+  const [report] = await eslint.lintText(
+    `export const Example=()=> <><h1>Title</h1><nav role="tablist"><span role={'tab'} /></nav><div data-fasrun-page-tabs=""/><p role="alert"/><Alert role="alert"/><PageHeader.Title/><TabBar/></>`,
+    { filePath: 'plugins/identity/identity-web/src/ScopeInfoPage.tsx' },
+  );
+  const errors = report?.messages.filter((m) => m.severity === 2) ?? [];
+  expect(errors.map((m) => m.ruleId)).toEqual([
+    'fasrun/no-raw-html-control',
+    ...Array<string>(4).fill('no-restricted-syntax'),
+  ]);
+}, 30000);

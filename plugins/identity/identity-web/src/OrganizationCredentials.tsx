@@ -1,4 +1,7 @@
 import {
+  PageHeader,
+  FormError,
+  Alert,
   DataTable,
   ConfigSkeleton,
   Input,
@@ -186,7 +189,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
       </div>
     );
   }
-  const alert = error && <p role="alert">{error}</p>;
+  const alert = error && <FormError as="p">{error}</FormError>;
   return (
     <div className="org-settings org-credentials">
       {detail ? (
@@ -269,16 +272,26 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
         </div>
       ) : (
         <>
-          <header>
-            <h2>API 凭据</h2>
-            <Button size="sm" variant="primary" disabled={!api || !accounts} onClick={() => show({ kind: 'issue' })}>
-              新建服务账号
-            </Button>
-          </header>
-          <div className="org-hint">
-            <Info size={17} />
+          <PageHeader
+            level={2}
+            density="compact"
+            title="API 凭据"
+            actions={
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!api || !accounts}
+                  onClick={() => show({ kind: 'issue' })}
+                >
+                  新建服务账号
+                </Button>
+              </>
+            }
+          />
+          <Alert className="org-hint" density="compact" tone="info">
             管理外部系统或 CI/CD 调用 Fasrun Open API 的组织服务账号与访问令牌。
-          </div>
+          </Alert>
           {!panel && error && (
             <div>
               {alert}
@@ -369,10 +382,9 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
             }}
           >
             <fieldset disabled={busy}>
-              <div className="org-hint">
-                <Info size={17} />
+              <Alert className="org-hint" density="compact" tone="info">
                 组织服务账号可使用访问令牌调用 Fasrun Open API。请仅授予所需权限，令牌签发后仅显示一次。
-              </div>
+              </Alert>
               <div className="credential-fields">
                 <label>
                   <span className="os-required">名称</span>

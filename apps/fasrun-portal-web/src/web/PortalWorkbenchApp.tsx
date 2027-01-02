@@ -4,6 +4,8 @@ import { workflowStudioApi } from './api/portal-api.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
 import {
+  PageHeader,
+  FormError,
   MemberSearchOnly,
   Dialog,
   Drawer,
@@ -452,12 +454,12 @@ function LiveAbout({ home }: { home: () => void }) {
   }, []);
   if (failed)
     return (
-      <section role="alert">
+      <FormError as="section">
         无法读取版本与许可信息。
         <Button variant="rimless" embedded type="button" onClick={home}>
           返回首页
         </Button>
-      </section>
+      </FormError>
     );
   return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
 }
@@ -3087,14 +3089,14 @@ function Workspace({
           {!center.teams.length && <p>暂无可管理团队</p>}
         </section>
       ) : scopeConflict ? (
-        <section role="alert" data-testid="config-scope-conflict">
+        <FormError data-testid="config-scope-conflict" as="section">
           <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
           <Button onClick={() => window.location.reload()}>刷新页面</Button>
-        </section>
+        </FormError>
       ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
-        <section role="alert" data-testid="page-forbidden">
+        <FormError data-testid="page-forbidden" as="section">
           {msg('无权限访问')}
-        </section>
+        </FormError>
       ) : livePlatformPage ? (
         <LivePlatformPage
           path={currentPath}
@@ -3107,7 +3109,7 @@ function Workspace({
           (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
         <PageSkeleton path={currentPath} />
       ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-        <section role="alert">
+        <FormError as="section">
           <p>{msg('当前页面暂不可用')}</p>
           <Button
             onClick={() => {
@@ -3117,7 +3119,7 @@ function Workspace({
           >
             重试
           </Button>
-        </section>
+        </FormError>
       ) : (
         resolution.page.render(ctx)
       )}
@@ -3629,7 +3631,7 @@ function Workspace({
             )}
             {notificationsActive && (
               <div className="works-toolbar notifications-heading">
-                <h1>{msg('通知')}</h1>
+                <PageHeader.Title>{msg('通知')}</PageHeader.Title>
                 {taskTray}
               </div>
             )}
@@ -4013,7 +4015,7 @@ function Workspace({
                           />
                         ) : live && !admin && currentPath !== '/settings' && currentPath !== '/specimen' ? (
                           <section>
-                            <h1>{msg('当前页面暂不可用')}</h1>
+                            <PageHeader.Title>{msg('当前页面暂不可用')}</PageHeader.Title>
                             <Button variant="rimless" embedded type="button" onClick={() => navigate('/')}>
                               {msg('前往仪表盘')}
                             </Button>
@@ -4021,14 +4023,14 @@ function Workspace({
                         ) : resolution.status === 'ok' ? (
                           resolution.page.render(ctx)
                         ) : resolution.status === 'forbidden' ? (
-                          <section role="alert" data-testid="page-forbidden">
-                            <h1>{msg('无权限访问')}</h1>
+                          <FormError data-testid="page-forbidden" as="section">
+                            <PageHeader.Title>{msg('无权限访问')}</PageHeader.Title>
                             <p>
                               {msg('当前角色缺少访问「')}
                               {resolution.page.title}
                               {msg('」所需的权限。')}
                             </p>
-                          </section>
+                          </FormError>
                         ) : (
                           <WorkbenchHomePage
                             memberId={persona.memberId}

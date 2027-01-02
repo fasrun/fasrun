@@ -1,4 +1,4 @@
-import { DataTable, Alert, Button, Input, Select, Drawer, Textarea, Plus } from '@fasrun/ui';
+import { PageHeader, DataTable, Alert, Button, Input, Select, Drawer, Textarea, Plus } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import {
   CreatePlatformReleaseInputSchema,
@@ -79,26 +79,29 @@ export function PlatformReleasesPage({
   }
   return (
     <div className="pa-page" data-testid="page-platform-releases">
-      <header className="pa-heading">
-        <div>
-          <h1>版本与升级放行</h1>
-          <p>次版本和主版本须通过验证环境验收。批准放行后，新的兼容区间才会生效。</p>
-        </div>
-        {onCreateRelease && (
-          <Button
-            variant="primary"
-            startIcon={<Plus />}
-            disabled={busy}
-            onClick={() => {
-              show(true);
-              setError('');
-              setNotice('');
-            }}
-          >
-            登记发布候选
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        level={1}
+        title="版本与升级放行"
+        subtitle="次版本和主版本须通过验证环境验收。批准放行后，新的兼容区间才会生效。"
+        actions={
+          <>
+            {onCreateRelease && (
+              <Button
+                variant="primary"
+                startIcon={<Plus />}
+                disabled={busy}
+                onClick={() => {
+                  show(true);
+                  setError('');
+                  setNotice('');
+                }}
+              >
+                登记发布候选
+              </Button>
+            )}
+          </>
+        }
+      />
       {error && !open && (
         <div data-testid="c17-gate-error">
           <Alert tone="danger">{error}</Alert>

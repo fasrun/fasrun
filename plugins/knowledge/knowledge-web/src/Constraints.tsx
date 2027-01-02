@@ -1,4 +1,4 @@
-import { DataTable, Button, FileText, GitBranch, Info } from '@fasrun/ui';
+import { Alert, DataTable, Button, FileText, GitBranch } from '@fasrun/ui';
 import { useMemo, useState } from 'react';
 import { parse } from 'yaml';
 import { CopyText, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
@@ -217,13 +217,12 @@ export function Constraints({
         </div>
       </div>
       <div className="fasfile-pane">
-        <div className="info-banner">
-          <Info size={15} />
+        <Alert className="info-banner" density="compact" tone="info">
           <span>
             项目约束以仓库主分支上的 Fasfile 为准；修改走 PR，由 CODEOWNERS 中的团队负责人批准。
             <b>Fasfile 只能收紧组织的安全策略，不能放宽。</b>
           </span>
-        </div>
+        </Alert>
         {active && onOpenRepo && !file?.rawYaml.trim() && (
           <Button variant="rimless" embedded className="btn btn-secondary open-repo" onClick={() => onOpenRepo(active)}>
             前往仓库发起存量接入 ↗

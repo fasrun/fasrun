@@ -1,4 +1,4 @@
-import { Select, Button } from '@fasrun/ui';
+import { FormError, Select, Button } from '@fasrun/ui';
 import { useState } from 'react';
 import type { AdminPluginsPageProps } from './AdminPluginsPage.js';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
@@ -71,17 +71,18 @@ export function PluginSync({
       <Button size="sm" disabled={disabled || busy} onClick={() => void run()}>
         {busy ? '同步中…' : '立即同步'}
       </Button>
-      {output && (
-        <small role={output.ok ? 'status' : 'alert'}>
-          {!output.ok
-            ? output.summary
-            : output.syncedCount !== undefined
+      {output &&
+        (!output.ok ? (
+          <FormError as="small">{output.summary}</FormError>
+        ) : (
+          <small role="status">
+            {output.syncedCount !== undefined
               ? '已同步 ' + output.syncedCount + ' 条 Linear 工单'
               : output.pushedCount !== undefined
                 ? '已写回 ' + output.pushedCount + ' 条，新增线索 ' + (output.pulledCount ?? 0) + ' 条'
                 : output.summary}
-        </small>
-      )}
+          </small>
+        ))}
     </>
   );
 }

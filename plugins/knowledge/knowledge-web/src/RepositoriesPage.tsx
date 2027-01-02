@@ -1,5 +1,7 @@
 import repositoriesCss from './Repositories.module.css';
 import {
+  PageHeader,
+  TabBar,
   DataTable,
   Input,
   ListPageHeader,
@@ -262,21 +264,18 @@ function RepositoryContent({
               </svg>
             </span>
             <div>
-              <h1>{msg('仓库')}</h1>
+              <PageHeader.Title>{msg('仓库')}</PageHeader.Title>
               <p>{msg('查看仓库的工作流匹配方式、执行环境和自主等级')}</p>
             </div>
           </div>
         }
         tabs={
-          <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
+          <TabBar label={msg('仓库筛选')} className="repo-tabs" variant="page" selectionMode="toggle">
             {(['all', 'legacy', 'issues', 'l3', 'active'] as const).map((k) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={k}
-                type="button"
                 data-scope={k}
-                aria-pressed={scope === k}
+                selected={scope === k}
                 onClick={() => {
                   resetPage();
                   setScope(k);
@@ -286,9 +285,9 @@ function RepositoryContent({
                 <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
                   {k === 'active' ? activeTotal : counts[k]}
                 </span>
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         }
         actions={
           <div className="repo-actions">

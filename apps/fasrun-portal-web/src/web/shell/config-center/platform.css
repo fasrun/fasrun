@@ -14,7 +14,6 @@
   .pa-page {
     container-type: inline-size;
   }
-  .pa-heading,
   .pa-actions,
   .pa-controls {
     display: flex;
@@ -22,18 +21,10 @@
     align-items: center;
     gap: 8px;
   }
-  .pa-heading {
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .pa-heading h1,
   .pa-panel h2 {
     margin: 0;
     font-weight: 600;
     line-height: 1.45;
-  }
-  .pa-heading h1 {
-    font-size: 22px;
   }
   .pa-panel h2 {
     font-size: 16px;
@@ -42,9 +33,6 @@
     margin: 0;
     color: var(--fasrun-color-text-secondary);
     line-height: 1.6;
-  }
-  .pa-heading p {
-    margin-top: 4px;
   }
   .pa-overview {
     display: grid;

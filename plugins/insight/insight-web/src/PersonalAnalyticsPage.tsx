@@ -1,5 +1,6 @@
 import sheet from './PersonalAnalyticsPage.module.css';
 import {
+  FormError,
   Button,
   DataTable,
   MetricCard,
@@ -140,7 +141,7 @@ function UsageReport({
     );
     return () => controller.abort();
   }, [load, teamId, orgId]);
-  if (error) return <p role="alert">使用洞察加载失败，请刷新重试。</p>;
+  if (error) return <FormError as="p">使用洞察加载失败，请刷新重试。</FormError>;
   if (load && !report) return <p role="status">正在加载使用洞察…</p>;
   return (
     <AdminUsageInsightsPage

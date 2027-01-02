@@ -1,5 +1,6 @@
 import members from './Members.module.css';
 import {
+  FormError,
   Action,
   DataTable,
   Checkbox,
@@ -205,7 +206,8 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
             );
           }}
         >
-          删除「{dept.name}」将解除成员与该部门的关联，成员仍保留在团队中。{error && <p role="alert">{error}</p>}
+          删除「{dept.name}」将解除成员与该部门的关联，成员仍保留在团队中。
+          {error && <FormError as="p">{error}</FormError>}
         </ConfirmDialog>
       );
     return (
@@ -278,7 +280,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
               </label>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
         </form>
       </Dialog>
     );
@@ -338,7 +340,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                   </label>
                 </>
               )}
-              {error && <p role="alert">{error}</p>}
+              {error && <FormError as="p">{error}</FormError>}
               {panel.kind !== 'manage' && (
                 <footer>
                   <Button variant="rimless" embedded type="button" disabled={busy} onClick={close}>
@@ -937,7 +939,7 @@ export function TeamMemberTable(props: Props) {
             }))
           }
           busy={busy}
-          message={addError && <p role="alert">{addError}</p>}
+          message={addError && <FormError as="p">{addError}</FormError>}
           hint={'加入「' + destination.name + '」后，已有主部门保持不变。'}
           onClose={() => setAddTo(undefined)}
           onAdd={(ids) => {
@@ -981,7 +983,7 @@ export function TeamMemberTable(props: Props) {
             确认将{removing.map((m) => memberName(m)).join('、')}移出「{team?.name}
             」？团队权限会被移除，组织账号和其他团队的成员身份会保留。
           </p>
-          {removeError && <p role="alert">{removeError}</p>}
+          {removeError && <FormError as="p">{removeError}</FormError>}
         </ConfirmDialog>
       )}
       {panel && (

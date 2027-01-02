@@ -496,7 +496,6 @@
       margin: 0;
     }
     section,
-    :global(.blocker-strip),
     :global(.ib-time) {
       border: 1px solid var(--fasrun-border-default);
       border-radius: var(--fasrun-radius, 3px);
@@ -510,7 +509,6 @@
       gap: 10px;
     }
     :global(.ib-block),
-    :global(.blocker-strip),
     :global(.qp-chip) {
       background: var(--fasrun-bg-subtle);
     }
@@ -914,8 +912,7 @@
     :global(.ib-tools) :global(.ib-urgent)[aria-pressed='true'],
     :global(.ib-redline),
     :global(.ev-pills) :global(.ib-redline),
-    :global(.ib-time)[data-alert='true'],
-    :global(.ib-notice):global(.ib-danger) {
+    :global(.ib-time)[data-alert='true'] {
       color: var(--fasrun-color-danger-text);
       background: color-mix(in srgb, var(--fasrun-color-danger) 7%, var(--fasrun-bg-surface));
       border-color: color-mix(in srgb, var(--fasrun-color-danger) 35%, var(--fasrun-border-default));
@@ -1001,17 +998,6 @@
       color: var(--fasrun-color-text-muted);
       border-color: var(--fasrun-border-default);
     }
-    :global(.ib-notice) {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      background: var(--fasrun-color-primary-bg);
-      color: var(--fasrun-color-primary-text);
-      padding: 10px 15px;
-      font-size: var(--fasrun-font-size-xs);
-    }
-    :global(.ib-notice) button,
     :global(.ib-evidence) :is(a, button),
     :global(.ib-back) {
       display: inline-flex;
@@ -1024,14 +1010,6 @@
       padding: 0;
       font: inherit;
       text-decoration: none;
-    }
-    :global(.ib-notice) button {
-      margin-left: auto;
-    }
-    :global(.ib-notice):global(.ib-conflict) {
-      color: var(--fasrun-color-warning-text);
-      border-radius: var(--fasrun-radius-overlay);
-      background: color-mix(in srgb, var(--fasrun-color-warning) 9%, var(--fasrun-bg-surface));
     }
     :global(.ib-evidence) {
       display: grid;

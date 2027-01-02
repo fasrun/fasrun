@@ -1,4 +1,16 @@
-import { Checkbox, Button, ChevronDown, ChevronRight, Dialog, Input, Search, Avatar, X } from '@fasrun/ui';
+import {
+  FormError,
+  TabBar,
+  Checkbox,
+  Button,
+  ChevronDown,
+  ChevronRight,
+  Dialog,
+  Input,
+  Search,
+  Avatar,
+  X,
+} from '@fasrun/ui';
 import { useState, type ReactNode } from 'react';
 import { TeamFolderIcon } from './TeamMemberTree.js';
 
@@ -222,14 +234,11 @@ export function TeamMemberPicker({
     >
       <div className="team-picker">
         <section>
-          <div className="picker-tabs">
+          <TabBar label="成员来源" className="picker-tabs" variant="pill" selectionMode="toggle">
             {['部门', '用户组'].map((t) => (
-              <Button
-                variant="rimless"
-                embedded
-                type="button"
+              <TabBar.Item
                 key={t}
-                aria-pressed={tab === t}
+                selected={tab === t}
                 onClick={() => {
                   setTab(t);
                   search('');
@@ -238,9 +247,9 @@ export function TeamMemberPicker({
                 }}
               >
                 {t}
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
           <DirectorySearch
             label={tab === '部门' ? '搜索用户名、邮箱、部门名称' : '搜索用户名、邮箱、用户组名称'}
             value={query}
@@ -283,7 +292,7 @@ export function TeamMemberPicker({
           </header>
           {hint && <p>{hint}</p>}
           {message}
-          {chosen.length > 200 && <p role="alert">一次最多添加 200 位成员，请减少选择后重试。</p>}
+          {chosen.length > 200 && <FormError as="p">一次最多添加 200 位成员，请减少选择后重试。</FormError>}
           <div className="picker-selected">
             {chosen.map((p) => (
               <div key={p.id}>

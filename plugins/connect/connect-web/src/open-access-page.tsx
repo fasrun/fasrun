@@ -1,5 +1,5 @@
 import connectorsCss from './Connectors.module.css';
-import { Button, Plus, Plug, ShieldCheck, Drawer, ConfirmDialog } from '@fasrun/ui';
+import { PageHeader, Alert, FormError, Button, Plus, Plug, ShieldCheck, Drawer, ConfirmDialog } from '@fasrun/ui';
 import { useState } from 'react';
 import { useManagementPage, type PageProps } from './management-page.js';
 import { ClientForm, groups } from './ConnectorForms.js';
@@ -37,37 +37,40 @@ function AccessWorkspace(props: OpenAccessProps) {
   return (
     <div className={['c9', connectorsCss['page']].join(' ')} data-testid="page-admin-open-access">
       {chrome}
-      <header className="page-header">
-        <div className="page-title-group">
-          <span className="page-icon-badge">
-            <Plug size={20} />
-          </span>
-          <div>
-            <h1 className="page-title">{msg('开放接入')}</h1>
-            <p className="page-subtitle">
-              {msg('管理 Claude Code、Cursor、Codex 等开发工具的 MCP 客户端白名单和工具分组。')}
-            </p>
-          </div>
-        </div>
-        <div className="page-actions" data-fasrun-page-actions="">
-          {' '}
-          <Button
-            variant="primary"
-            embedded
-            className="btn btn-primary"
-            type="button"
-            disabled={busy || (!preview && !props.onRegisterMcpClient)}
-            onClick={() => open('client')}
-          >
-            <Plus size={15} />
-            {msg('预登记客户端')}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        level={1}
+        title={msg('开放接入')}
+        badge={
+          <>
+            <span className="page-icon-badge">
+              <Plug size={20} />
+            </span>
+          </>
+        }
+        subtitle={msg('管理 Claude Code、Cursor、Codex 等开发工具的 MCP 客户端白名单和工具分组。')}
+        actions={
+          <>
+            <div className="page-actions" data-fasrun-page-actions="">
+              {' '}
+              <Button
+                variant="primary"
+                embedded
+                className="btn btn-primary"
+                type="button"
+                disabled={busy || (!preview && !props.onRegisterMcpClient)}
+                onClick={() => open('client')}
+              >
+                <Plus size={15} />
+                {msg('预登记客户端')}
+              </Button>
+            </div>
+          </>
+        }
+      />
       <div className="c9-workspace">
         {toolbar}
         <div className="workspace-body" data-testid="c9-mcp-clients">
-          <div className="policy-banner security">
+          <Alert className="policy-banner security" density="compact" tone="info">
             <span className="policy-banner-left">
               <ShieldCheck size={16} />
               {msg('仅已启用的预登记客户端可申请短时 MCP 令牌，权限受服务端分组和授权范围约束。')}
@@ -75,7 +78,7 @@ function AccessWorkspace(props: OpenAccessProps) {
             <span>
               {msg('已启用')} {clients.filter((c) => c.enabled).length} / {clients.length}
             </span>
-          </div>
+          </Alert>
           {!list.length ? (
             <div className="empty-state">
               <strong>{msg(clients.length ? '未找到匹配的 MCP 客户端' : '暂无预登记客户端。')}</strong>
@@ -199,7 +202,7 @@ function AccessWorkspace(props: OpenAccessProps) {
           <p>
             {msg(client.enabled ? '停用后将拒绝为此客户端签发新令牌。' : '启用后，此客户端可在授权范围内申请令牌。')}
           </p>
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
         </ConfirmDialog>
       )}
     </div>

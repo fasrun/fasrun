@@ -1,6 +1,7 @@
 import { SpecimenCard } from './SpecimenCard.js';
 import { useState } from 'react';
-import { Alert } from './Alert.js';
+import { Button } from './components.js';
+import { Alert, FormError } from './Alert.js';
 import { CheckCircle2, XCircle } from './icons.js';
 import { Progress } from './Progress.js';
 import { Slider, type SliderRange } from './Slider.js';
@@ -27,6 +28,19 @@ export function ControlSamples() {
           <Alert tone="success">工作已创建，执行节点已就绪。</Alert>
           <Alert tone="warning">本月已使用团队预算的 80%，请留意剩余额度。</Alert>
           <Alert type="error">同步失败，请检查插件凭据与目标表格的访问权限。</Alert>
+          <Alert
+            title="配置已更新"
+            density="compact"
+            closable
+            action={
+              <Button size="sm" onClick={() => setTime('22:42')}>
+                恢复时间
+              </Button>
+            }
+          >
+            可继续编辑其他设置。
+          </Alert>
+          <FormError>请填写有效的时间。</FormError>
         </div>
       </SpecimenCard>
       <SpecimenCard names={['Switch']} title="开关" testId="specimen-switch">

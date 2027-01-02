@@ -1,4 +1,4 @@
-import { Button, Input, List, Search, Select, Drawer } from '@fasrun/ui';
+import { FormError, TabBar, Button, Input, List, Search, Select, Drawer } from '@fasrun/ui';
 import poolStyles from './ComposerNodes.module.css';
 import { useState, useEffect } from 'react';
 import type { WorkCreateOptions, WorkExecutor, WorkLaunch } from '@fasrun/plugin-orchestration-common';
@@ -237,9 +237,9 @@ function NodePicker({
         </div>
       )}
       {warning && (
-        <div className="wc-node-warning" role="alert" tabIndex={-1}>
+        <FormError className="wc-node-warning" tabIndex={-1} as="div">
           {warning}
-        </div>
+        </FormError>
       )}
     </>
   );
@@ -317,32 +317,18 @@ function NodePanel({
             </Select>
           ) : (
             <div className="wc-pool-actions">
-              <div className="wc-pool-tabs">
-                <Button
-                  variant="rimless"
-                  embedded
-                  type="button"
-                  aria-pressed={!cards}
-                  aria-label="列表视图"
-                  onClick={() => setCards(false)}
-                >
+              <TabBar label="执行资源" className="wc-pool-tabs" variant="pill" selectionMode="toggle">
+                <TabBar.Item selected={!cards} aria-label="列表视图" onClick={() => setCards(false)}>
                   <List size={14} />
-                </Button>
-                <Button
-                  variant="rimless"
-                  embedded
-                  type="button"
-                  aria-pressed={cards}
-                  aria-label="卡片视图"
-                  onClick={() => setCards(true)}
-                >
+                </TabBar.Item>
+                <TabBar.Item selected={cards} aria-label="卡片视图" onClick={() => setCards(true)}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
                     {[1, 9].flatMap((x) =>
                       [1, 9].map((y) => <rect key={x + '-' + y} x={x} y={y} width={6} height={6} rx="1" />),
                     )}
                   </svg>
-                </Button>
-              </div>
+                </TabBar.Item>
+              </TabBar>
               <Button variant="rimless" embedded type="button" className="wc-pool-expand" onClick={open}>
                 在抽屉中全览 ↗
               </Button>
@@ -351,20 +337,13 @@ function NodePanel({
         </div>
         <div className="wc-pool-filters">
           {!drawer && (
-            <div className="wc-pool-tabs">
+            <TabBar label="执行资源" className="wc-pool-tabs" variant="pill" selectionMode="toggle">
               {['全部', '我的机器', '团队共享'].map((v) => (
-                <Button
-                  variant="rimless"
-                  embedded
-                  key={v}
-                  type="button"
-                  aria-pressed={scope === v}
-                  onClick={() => setScope(v)}
-                >
+                <TabBar.Item key={v} selected={scope === v} onClick={() => setScope(v)}>
                   {v === '全部' ? '全部 (' + nodes.length + ')' : v}
-                </Button>
+                </TabBar.Item>
               ))}
-            </div>
+            </TabBar>
           )}
           {drawer && (
             <>

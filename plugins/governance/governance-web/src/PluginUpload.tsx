@@ -1,4 +1,4 @@
-import { Upload, Select, Input, Textarea, Button } from '@fasrun/ui';
+import { FormError, Upload, Select, Input, Textarea, Button } from '@fasrun/ui';
 import { useState } from 'react';
 import type { RequestPluginGovernanceInput as Submission } from '@fasrun/plugin-governance-common';
 export function PluginUpload({ submit, busy }: { submit: (input: Submission) => void; busy: boolean }) {
@@ -97,7 +97,7 @@ export function PluginUpload({ submit, busy }: { submit: (input: Submission) => 
         插件清单 JSON
         <Textarea embedded rows={14} value={raw} onChange={(e) => edit(e.target.value)} />
       </label>
-      {error && <div role="alert">{error}</div>}
+      {error && <FormError as="div">{error}</FormError>}
       <Button variant="primary" disabled={reading || busy || !artifactRef.trim() || !raw} onClick={apply}>
         提交申请
       </Button>

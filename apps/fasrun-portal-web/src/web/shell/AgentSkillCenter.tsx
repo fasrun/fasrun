@@ -1,4 +1,4 @@
-import { Button, Input, Search } from '@fasrun/ui';
+import { PageHeader, Button, Input, Search } from '@fasrun/ui';
 import { useState } from 'react';
 
 const categories = ['全部', '研发协作', '规格与知识', '执行与排障', '效率分析'] as const;
@@ -70,7 +70,7 @@ export function AgentSkillCenter({ busy, onApply }: { busy: boolean; onApply: (p
       <div className="skill-inner">
         <header>
           <div>
-            <h1>Fasrun 技能中心</h1>
+            <PageHeader.Title>Fasrun 技能中心</PageHeader.Title>
             <p>选择专业研发技能，一键带入上下文开启高效对话</p>
           </div>
           <label className="field-frame">

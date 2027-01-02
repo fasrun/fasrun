@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Input, Select, Switch, Textarea } from '@fasrun/ui';
+import { PageHeader, Alert, Button, Input, Select, Switch, Textarea } from '@fasrun/ui';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 type Api = Pick<NonNullable<OrganizationInfoProps['api']>, 'read' | 'write'>;
 type Simulation = {
@@ -165,12 +165,18 @@ function Templates({ api }: { api: Api }) {
   }
   return (
     <section className="pa-panel">
-      <div className="pa-heading">
-        <h3>通知模板覆盖</h3>
-        <Button disabled={busy} onClick={() => (list ? setList(undefined) : void run('load'))}>
-          {list ? '收起模板' : '管理模板'}
-        </Button>
-      </div>
+      <PageHeader
+        level={3}
+        density="compact"
+        title="通知模板覆盖"
+        actions={
+          <>
+            <Button disabled={busy} onClick={() => (list ? setList(undefined) : void run('load'))}>
+              {list ? '收起模板' : '管理模板'}
+            </Button>
+          </>
+        }
+      />
       {error && <Alert tone="danger">模板操作失败，请检查变量、长度与管理员权限。</Alert>}
       {list && row && (
         <fieldset disabled={busy} className="pa-form">

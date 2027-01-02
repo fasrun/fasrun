@@ -109,3 +109,9 @@ it('expands anchored nested branches through queries and excludes only keyframe 
   expect(inspectCss('Root.css', '@layer fasrun.page { .ok, button {} }').errors.join()).toContain('selectorIsolation');
   expect(inspectCss(file, '@layer fasrun.page{} @layer fasrun.page{}').errors).not.toEqual([]);
 });
+
+it('blocks private page headers including global and nested selectors', () => {
+  for (const cls of ['pa-heading', 'member-page-header', 'cx-heading', 'wl-header', 'page-header'])
+    expect(inspect('.page { & :global(.' + cls + ') {} }').errors.join()).toContain('privatePageHeader');
+  expect(inspect('.page-header-right {}').errors).toEqual([]);
+});

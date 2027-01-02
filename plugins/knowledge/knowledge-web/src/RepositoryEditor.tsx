@@ -1,4 +1,6 @@
 import {
+  FormError,
+  TabBar,
   Radio,
   Checkbox,
   Input,
@@ -291,39 +293,23 @@ export function RepositoryEditor({
         onClose={requestClose}
       >
         {item && (
-          <div className="drawer-tabs" role="tablist" aria-label={msg('仓库详情')}>
-            {tabs.map(({ id, label }, index) => (
-              <Button
-                variant="rimless"
-                embedded
-                type="button"
+          <TabBar label={msg('仓库详情')} className="drawer-tabs" variant="drawer">
+            {tabs.map(({ id, label }) => (
+              <TabBar.Item
                 key={id}
                 id={fieldId + '-' + id}
                 data-tab={id}
                 className="drawer-tab"
-                role="tab"
-                aria-selected={active === id}
+                selected={active === id}
                 aria-controls={fieldId + '-panel'}
-                tabIndex={active === id ? 0 : -1}
                 disabled={busy}
                 onClick={() => selectTab(id)}
-                onKeyDown={(event) => {
-                  const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: tabs.length - 1 - index }[
-                    event.key
-                  ];
-                  if (offset === undefined) return;
-                  event.preventDefault();
-                  const next = (index + offset + tabs.length) % tabs.length;
-                  const target = event.currentTarget.parentElement?.querySelectorAll('button')[next];
-                  target?.focus();
-                  target?.click();
-                }}
               >
                 {label}
                 {id === 'config' && dirty && <i aria-label={msg('未保存')} title={msg('未保存')} />}
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
         )}
         <div
           className="fr-drawer-stack"
@@ -548,9 +534,9 @@ export function RepositoryEditor({
                       </div>
                     )}
                     {addressError && (
-                      <p className="repo-error" role="alert" id={fieldId + '-error'}>
+                      <FormError className="repo-error" id={fieldId + '-error'} as="p">
                         {addressError}
-                      </p>
+                      </FormError>
                     )}
                   </div>
                 </section>
@@ -712,17 +698,17 @@ export function RepositoryEditor({
                   </p>
                 </section>
                 {error && (
-                  <p
+                  <FormError
                     tabIndex={-1}
                     ref={(el) => {
                       el?.focus();
                     }}
                     className="repo-error"
-                    role="alert"
                     data-testid="repo-autonomy-error"
+                    as="p"
                   >
                     {error}
-                  </p>
+                  </FormError>
                 )}
               </fieldset>
               <footer className="fr-form-footer">

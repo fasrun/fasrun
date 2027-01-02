@@ -1,4 +1,7 @@
 import {
+  Alert,
+  FormError,
+  TabBar,
   Button,
   Checkbox,
   Textarea,
@@ -6,11 +9,9 @@ import {
   ExecutionSpinner,
   WorkDetailLink,
   ArrowRight,
-  AlertTriangle,
   PenLine,
   Pause,
   Play,
-  Info,
   MessageSquare,
   Drawer,
   Dialog,
@@ -300,7 +301,11 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
             </span>
           )}
         </div>
-        {n.upgradeHint && <div className="warn-callout">{n.upgradeHint}</div>}
+        {n.upgradeHint && (
+          <Alert className="warn-callout" density="compact" tone="warning">
+            {n.upgradeHint}
+          </Alert>
+        )}
         <span className="join-hint">
           {policy && '支持版本 ' + policy.minSupportedVersion + ' 至 ' + (policy.maxSupportedVersion ?? '不限') + '。'}
           请先完成当前任务，再由签发人安装兼容版本。
@@ -347,9 +352,9 @@ function Catalog({ node: n }: { node: Node }) {
     <section className="d-card">
       <h3 className="d-card-title">已装执行器与实时模型目录</h3>
       {cooling(n, now) && (
-        <div className="warn-callout">
+        <Alert className="warn-callout" density="compact" tone="warning">
           <Cooldown node={n} now={now} />
-        </div>
+        </Alert>
       )}
       {n.executorDetails?.length ? (
         n.executorDetails.map((e) => (
@@ -592,13 +597,11 @@ export function MachineDrawer({
       }
     >
       {!editing && (
-        <div className="drawer-tabs">
+        <TabBar label="执行节点详情" className="drawer-tabs" variant="drawer" selectionMode="toggle">
           {['概览与执行器模型', '当前与最近执行', '版本、mTLS 与安全边界'].map((v, i) => (
-            <Button
-              variant="rimless"
-              embedded
+            <TabBar.Item
               key={v}
-              aria-pressed={tab === i}
+              selected={tab === i}
               className={'drawer-tab' + (tab === i ? ' active' : '')}
               onClick={() => select(i)}
             >
@@ -609,17 +612,16 @@ export function MachineDrawer({
                   {n.activeRuns ?? 0}
                 </span>
               )}
-            </Button>
+            </TabBar.Item>
           ))}
-        </div>
+        </TabBar>
       )}
       <div className="drawer-body">
         {editing || tab === 0 ? (
           <>
             {!editing && warning && (
-              <section className="warn-callout version-callout">
+              <Alert className="warn-callout version-callout" density="compact" tone="warning">
                 <strong>
-                  <AlertTriangle size={14} />
                   节点版本 {n.version} · {warning}
                 </strong>
                 <span>
@@ -632,7 +634,7 @@ export function MachineDrawer({
                   </Button>
                   <VerifyUpgrade node={n} options={options} />
                 </div>
-              </section>
+              </Alert>
             )}
             {!editing && <Catalog node={n} />}
             {editing && options.onSave && (
@@ -678,9 +680,9 @@ export function MachineDrawer({
                   添加标签
                 </Button>
                 {!validLabels && (
-                  <p role="alert">
+                  <FormError as="p">
                     请填写唯一的非保留键和标签值。键限小写字母、数字、点、下划线及连字符，禁止填写凭据。
-                  </p>
+                  </FormError>
                 )}
               </section>
             )}
@@ -720,7 +722,7 @@ export function MachineDrawer({
                     </Select>
                   </div>
                 </div>
-                {!name.trim() && <span role="alert">请输入机器名称。</span>}
+                {!name.trim() && <FormError as="span">请输入机器名称。</FormError>}
               </section>
             )}
             {!editing ? (
@@ -813,14 +815,13 @@ export function MachineDrawer({
                 ))}
               </div>
               {!editing && (
-                <div className="info-callout">
-                  <Info size={14} />
+                <Alert className="info-callout" density="compact" tone="info">
                   个人订阅只用于你本人发起的工作；别人发起的工作在这台机器上运行时只能使用团队
                   API。不读取或上传本机凭据。
-                </div>
+                </Alert>
               )}
               {editing && (!teams.length || !modes.length) && (
-                <span role="alert">请至少选择一个团队和一种调用方式。</span>
+                <FormError as="span">请至少选择一个团队和一种调用方式。</FormError>
               )}
             </section>
             {!editing && <Runs node={n} load={options.onRuns} showAll={() => select(1)} />}
@@ -830,17 +831,17 @@ export function MachineDrawer({
         ) : (
           <>
             {!!n.offlineSpoolPendingCount && (
-              <div role="alert" className="warn-callout">
+              <Alert role="alert" className="warn-callout" density="compact" tone="warning">
                 离线待补发 {n.offlineSpoolPendingCount} 条，连接恢复后自动补发。
-              </div>
+              </Alert>
             )}
             <Version node={n} policy={options.policy} address={options.controlPlane} />
           </>
         )}
         {error && (
-          <div className="k-error" role="alert">
+          <FormError className="k-error" as="div">
             {error}
-          </div>
+          </FormError>
         )}
       </div>
       <footer className="drawer-footer">
@@ -952,10 +953,10 @@ export function MachineDrawer({
           <div className="drawer-body">
             {modal === 'remove' ? (
               active ? (
-                <p role="alert">
+                <FormError as="p">
                   当前仍有活跃执行，无法解绑。
                   {n.paused ? '正在排空，请等待执行结束。' : '请先暂停接单，等待当前执行结束。'}
-                </p>
+                </FormError>
               ) : (
                 <>
                   <span>
@@ -974,7 +975,7 @@ export function MachineDrawer({
                     />
                   </label>
                   <div className="pool-tags">
-                    {invalidReason && <span role="alert">请勿填写本机凭据路径。</span>}
+                    {invalidReason && <FormError as="span">请勿填写本机凭据路径。</FormError>}
                     {['设备退役', '人员交接', '证书轮换', '设备丢失'].map((value) => (
                       <Button
                         variant="rimless"

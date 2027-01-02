@@ -1,4 +1,5 @@
 import {
+  FormError,
   Button,
   Radio,
   Textarea,
@@ -302,7 +303,7 @@ export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () 
       onClose={close}
       footer={
         <>
-          {failed && <small role="alert">下载失败，请重试</small>}
+          {failed && <FormError as="small">下载失败，请重试</FormError>}
           <Button variant="rimless" embedded className="wl-btn wl-end" onClick={close}>
             取消
           </Button>

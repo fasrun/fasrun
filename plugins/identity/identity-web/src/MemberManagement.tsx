@@ -1,5 +1,5 @@
 import sheet from './MemberManagement.module.css';
-import { Checkbox, Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, Drawer } from '@fasrun/ui';
+import { FormError, Checkbox, Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, Drawer } from '@fasrun/ui';
 import { OrgSyncManual } from './OrgSyncManual.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
@@ -375,7 +375,7 @@ function MemberWorkspace({
   }
   const messages = (
     <>
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       {receipt && <p role="status">{receipt}</p>}
       {reactivate && admin && (
         <Button type="button" onClick={() => show('重新激活', reactivate)}>
@@ -387,9 +387,9 @@ function MemberWorkspace({
   const syncPanel =
     admin &&
     (directory.unavailable?.includes('sync') ? (
-      <p role="alert">
+      <FormError as="p">
         目录暂时无法加载。<Button onClick={api.refresh}>重试</Button>
-      </p>
+      </FormError>
     ) : (
       <>
         {organizationDirectory ? (
@@ -449,9 +449,9 @@ function MemberWorkspace({
     ));
   const toolUnavailable = (tab === 'sync' || tab === 'service-accounts') && directory.unavailable?.includes(tab);
   const toolPanels = toolUnavailable ? (
-    <p role="alert">
+    <FormError as="p">
       {tab === 'sync' ? '目录同步与关联' : '服务账号'}暂时无法加载。<Button onClick={api.refresh}>重试</Button>
-    </p>
+    </FormError>
   ) : (
     <>
       {tab === 'invitations' && (
@@ -483,7 +483,7 @@ function MemberWorkspace({
       {tab === 'service-accounts' &&
         canAccounts &&
         (serviceList?.error ? (
-          <p role="alert">{serviceList.error}</p>
+          <FormError as="p">{serviceList.error}</FormError>
         ) : (
           <ServiceAccounts
             api={{
@@ -543,7 +543,7 @@ function MemberWorkspace({
             syncPanel={
               <div className="mi">
                 {syncPanel}
-                {error && <p role="alert">{error}</p>}
+                {error && <FormError as="p">{error}</FormError>}
                 {receipt && <p role="status">{receipt}</p>}
               </div>
             }
@@ -803,7 +803,7 @@ function MemberWorkspace({
           ) : (
             '确认撤销这条邀请链接？链接将立即失效，已加入的成员不受影响。'
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
         </ConfirmDialog>
       )}
       {panel && !['新建团队', '撤销邀请', '邀请成员', '编辑团队', '成员详情'].includes(panel) && (

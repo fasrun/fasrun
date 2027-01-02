@@ -1,5 +1,5 @@
 import notificationTabsCss from './NotificationTabs.module.css';
-import { Button, ExternalLink, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
+import { TabBar, Button, ExternalLink, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { useId, useState, type ReactNode } from 'react';
 import {
   notificationCategory,
@@ -119,41 +119,21 @@ export function useNotificationTabs(items: readonly NotificationItem[], compact 
     return category === 'all' || category === type;
   });
   const tabs = (
-    <div
-      className={['notice-types', notificationTabsCss['tabs']].join(' ')}
-      data-fasrun-page-tabs=""
-      role="tablist"
-      aria-label={msg('通知分类')}
-    >
-      {categories.map(([type, label, short], i) => (
-        <Button
-          variant="rimless"
-          embedded
-          type="button"
+    <TabBar label={msg('通知分类')} className={['notice-types', notificationTabsCss['tabs']].join(' ')} variant="page">
+      {categories.map(([type, label, short]) => (
+        <TabBar.Item
           key={type}
-          role="tab"
           id={id + type}
           data-testid={'notification-tab-' + type}
-          aria-selected={category === type}
+          selected={category === type}
           aria-controls={id}
-          tabIndex={category === type ? 0 : -1}
           onClick={() => setCategory(type)}
-          onKeyDown={(event) => {
-            const next = (
-              { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: categories.length - 1 } as Record<string, number>
-            )[event.key];
-            if (next === undefined) return;
-            event.preventDefault();
-            const key = categories[(next + categories.length) % categories.length]![0];
-            setCategory(key);
-            document.getElementById(id + key)?.focus();
-          }}
         >
           {msg(compact ? short : label)}
           <span aria-label={msg('未读') + ' ' + (counts ?? unread)[type]}>{(counts ?? unread)[type]}</span>
-        </Button>
+        </TabBar.Item>
       ))}
-    </div>
+    </TabBar>
   );
   return { tabs, selected, category, panelProps: { id, role: 'tabpanel', 'aria-labelledby': id + category } };
 }

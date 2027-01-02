@@ -27,6 +27,7 @@ import {
   MemberSelect,
   TAG_COLORS,
   Alert,
+  FormError,
   Progress,
   Slider,
   Switch,
@@ -1503,6 +1504,7 @@ describe('DS-1 design invariants', () => {
                     保存
                   </Button>
                   <span />
+                  <FormError>内容无效</FormError>
                   {(['info', 'success', 'warning', 'danger'] as const).map((tone) => (
                     <Alert key={tone} tone={tone}>
                       {tone}
@@ -1593,7 +1595,9 @@ describe('DS-1 design invariants', () => {
                 <Alert>默认设置</Alert>
                 <Alert tone="success">保存成功</Alert>
                 <Alert tone="warning">请复核变更</Alert>
-                <Alert type="error">同步失败</Alert>
+                <Alert type="error" density="compact" title="错误">
+                  同步失败
+                </Alert>
               </FasrunThemeProvider>
             ))}
           </main>,
@@ -1692,6 +1696,7 @@ describe('DS-1 design invariants', () => {
      const disabled=getComputedStyle(root.querySelector(':disabled'));
      check('disabled',disabled.color,disabled.backgroundColor);
      check('selected',color('tab-active'),color('card-bg'));
+     check('field error',getComputedStyle(root.querySelector('.fr-form-error')).color,color('card-bg'));
      check('error',color('color-danger-text'),color('color-danger-bg'));
      for (const alert of root.querySelectorAll('.fr-alert')){
        const bg=getComputedStyle(alert).backgroundColor;
@@ -1745,7 +1750,7 @@ describe('DS-1 design invariants', () => {
           failures: string[];
           checks: number;
         };
-        expect(result.ratios).toHaveLength(28);
+        expect(result.ratios).toHaveLength(30);
         for (const [name, ratio, min] of result.ratios) expect(ratio, name).toBeGreaterThanOrEqual(min);
         expect(result.failures).toEqual([]);
         expect(result.checks).toBeGreaterThan(10);

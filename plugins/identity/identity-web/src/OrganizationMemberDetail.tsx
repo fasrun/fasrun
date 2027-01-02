@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Input, Button, ConfirmDialog, Select, ChevronRight, MemberSelect, Avatar, X } from '@fasrun/ui';
+import { FormError, Input, Button, ConfirmDialog, Select, ChevronRight, MemberSelect, Avatar, X } from '@fasrun/ui';
 import { memberName, roleLabelZh } from './role-labels.js';
 import type { MemberApi } from './MemberManagement.js';
 import type { OrganizationMember } from './OrganizationMembers.js';
@@ -159,7 +159,7 @@ export function OrganizationMemberDetail({
                     notify('');
                   }}
                 />
-                {invalid && <p role="alert">请输入成员姓名，不能使用角色名称</p>}
+                {invalid && <FormError as="p">请输入成员姓名，不能使用角色名称</FormError>}
               </div>
               <label htmlFor="om-title">职位</label>
               <Input
@@ -233,7 +233,7 @@ export function OrganizationMemberDetail({
           )}
         </div>
       </section>
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       {canManage && (
         <div className="om-manage">
           {(editable || member.suspended) && offboard && (

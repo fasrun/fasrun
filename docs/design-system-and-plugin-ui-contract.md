@@ -70,6 +70,12 @@ export default defineConfig({
 });
 ```
 
+### 页头、选项卡与提示
+
+- 页面使用 `PageHeader`、`PageShell` 或 `ListPageHeader`。标题与操作区分别传给 `title` 和 `actions`，由壳层显示标题时用 `srOnlyTitle` 保留可访问名称。已有复杂布局可使用 `PageHeader.Title`，禁止私建页头样式。
+- 使用 `TabBar` 和 `TabBar.Item`，按场景选择 `page`、`drawer`、`dialog`、`pill`。关联面板时提供稳定的 ID 与 `aria-controls`。切换筛选条件使用 `selectionMode="toggle"`。组件管理方向键、Home、End 和禁用项，业务层不手写标签角色或样式标记。
+- 通知使用 `Alert`，通过 `title`、`action`、`closable` 和 `onClose` 配置交互。字段错误使用 `FormError` 并通过 ID 与字段关联。保留焦点恢复与读屏播报语义，不在原生元素上声明警告角色。
+
 ## 单组件与单页面隔离
 
 - 改一个组件时，优先改它的公开变体、插槽或局部类。改一个页面时，规则必须以该页面的 CSS Module 局部类为锚点。不要穿透共享组件内部的 `.fr-*` 或 `.fasrun-*`，也不要用全局选择器改变相邻页面。

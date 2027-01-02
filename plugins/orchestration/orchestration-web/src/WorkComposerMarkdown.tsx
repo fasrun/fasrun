@@ -1,4 +1,4 @@
-import { Button, Textarea } from '@fasrun/ui';
+import { FormError, Button, Textarea } from '@fasrun/ui';
 import markdown from './ComposerMarkdown.module.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
@@ -327,7 +327,7 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
           <span className={value.length > 3200 ? markdown['overLimit'] : undefined}>{value.length} / 4000</span>
         </div>
       </div>
-      {warning && <div role="alert">{warning}</div>}
+      {warning && <FormError as="div">{warning}</FormError>}
     </div>
   );
 }

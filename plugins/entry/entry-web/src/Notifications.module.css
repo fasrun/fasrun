@@ -173,9 +173,6 @@
       justify-content: safe space-between;
       gap: 2px;
     }
-    .page :global(.notice-types)[role='tablist'] button[role='tab'] {
-      padding-inline: 3px;
-    }
     .page > header,
     .page :global(.notice-days) {
       padding-inline: 12px;

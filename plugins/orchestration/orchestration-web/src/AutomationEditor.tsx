@@ -8,7 +8,7 @@ import type {
   CreateProactiveRulePayload,
 } from '@fasrun/plugin-orchestration-common';
 import { type ReactNode, useId, useState } from 'react';
-import { Button, Dialog, Input, Select, Drawer } from '@fasrun/ui';
+import { FormError, Button, Dialog, Input, Select, Drawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
 import { degradationLabel, RuleValidationError, type ActionNotice, type Run } from './proactive-shared.js';
@@ -267,7 +267,9 @@ export function AutomationEditor({
               </Select>
             </label>
             {!all && !repo && (
-              <p role="alert">{unbound ? '原仓库已解绑，请选择其他仓库或全部团队仓库。' : '请先为当前团队配置仓库'}</p>
+              <FormError as="p">
+                {unbound ? '原仓库已解绑，请选择其他仓库或全部团队仓库。' : '请先为当前团队配置仓库'}
+              </FormError>
             )}
             {!test && (
               <>
@@ -449,8 +451,8 @@ export function AutomationEditor({
               {eventRule && <RuleConditions group={group} change={setGroup} />}
             </EditorGroup>
           )}
-          {problem && <span role="alert">{problem}</span>}
-          {error && <span role="alert">{error}</span>}
+          {problem && <FormError as="span">{problem}</FormError>}
+          {error && <FormError as="span">{error}</FormError>}
         </div>
 
         {!eventDialog && <footer className="fr-form-footer">{buttons}</footer>}

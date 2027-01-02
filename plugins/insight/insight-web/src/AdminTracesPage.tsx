@@ -1,5 +1,7 @@
 import sheet from './AdminTracesPage.module.css';
 import {
+  PageHeader,
+  FormError,
   Box,
   Inline,
   Stack,
@@ -256,13 +258,16 @@ export function AdminTracesPage({
   return (
     <div data-testid="page-admin-traces" className={sheet['page-admin-traces']}>
       {!embedded && (
-        <header className={sheet['header']}>
-          <h1 className={sheet['title']}>可观测执行链路</h1>
-          <p className={sheet['description']}>
-            统计口径：当前范围（{state.orgName} · {state.teamName}）内的调用链路，严格按 observe.view
-            与组织/团队范围隔离（Jaeger v3 / VictoriaLogs 兼容）
-          </p>
-        </header>
+        <PageHeader
+          level={1}
+          title="可观测执行链路"
+          subtitle={
+            <>
+              统计口径：当前范围（{state.orgName} · {state.teamName}）内的调用链路，严格按 observe.view
+              与组织/团队范围隔离（Jaeger v3 / VictoriaLogs 兼容）
+            </>
+          }
+        />
       )}
 
       <FilterBar
@@ -307,7 +312,7 @@ export function AdminTracesPage({
       />
 
       {/* Trace List */}
-      {searchFailed && <p role="alert">查询链路失败，当前仅显示已加载的记录。</p>}
+      {searchFailed && <FormError as="p">查询链路失败，当前仅显示已加载的记录。</FormError>}
       <SectionCard title={`调用链路列表（${filteredTraces.length}）`} testId="traces-list-card">
         {filteredTraces.length === 0 ? (
           <Box padding="3" surface="subtle" radius="card">
@@ -391,7 +396,7 @@ export function AdminTracesPage({
             }
           >
             <Stack gap="2">
-              {error && <p role="alert">读取链路详情失败</p>}
+              {error && <FormError as="p">读取链路详情失败</FormError>}
               {fetchDetail && !error && !detail && <ConfigSkeleton heading={false} />}
               {activeTrace.spans.map((span) => {
                 const isSpanSelected = selectedSpanId === span.spanId;

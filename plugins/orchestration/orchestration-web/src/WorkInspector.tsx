@@ -1,4 +1,6 @@
 import {
+  FormError,
+  TabBar,
   Button,
   Input,
   ExecutionSpinner,
@@ -426,7 +428,7 @@ function MergeChecklist({ pr, oauth }: { pr: GatePr; oauth?: InspectorContext['g
                 : '（在 GitHub 批准后将自动合入，无需返回再点）'}
             </span>
           )}
-          {failedStart && <span role="alert">无法发起授权，请稍后重试。</span>}
+          {failedStart && <FormError as="span">无法发起授权，请稍后重试。</FormError>}
           {/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.prUrl) && (
             <a className="wd-button" href={pr.prUrl + '/files'} target="_blank" rel="noreferrer">
               {oauth ? '去 GitHub 评审 ↗' : '查看 PR 文件变更 ↗'}
@@ -1378,39 +1380,20 @@ export function WorkInspector({
               </div>
             )}
           {full && (
-            <div className="wd-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="工作详情">
-              {keys.map((key, i) => (
-                <Button
-                  variant="rimless"
-                  embedded
+            <TabBar label="工作详情" className="wd-tabs" variant="page">
+              {keys.map((key) => (
+                <TabBar.Item
                   key={key}
-                  role="tab"
                   id={prefix + key}
-                  aria-selected={tab === key}
+                  selected={tab === key}
                   aria-controls={tab === key ? prefix + 'panel' : undefined}
-                  tabIndex={tab === key ? 0 : -1}
                   onClick={() => returnTo(key)}
-                  onKeyDown={(e) => {
-                    const next = (
-                      {
-                        ArrowRight: (i + 1) % keys.length,
-                        ArrowLeft: (i + keys.length - 1) % keys.length,
-                        Home: 0,
-                        End: keys.length - 1,
-                      } as Record<string, number>
-                    )[e.key];
-                    if (next !== undefined) {
-                      e.preventDefault();
-                      returnTo(keys[next]!);
-                      document.getElementById(prefix + keys[next])?.focus();
-                    }
-                  }}
                 >
                   {tabs[key]}
                   {counts[key] !== undefined && context && <span>{counts[key]}</span>}
-                </Button>
+                </TabBar.Item>
               ))}
-            </div>
+            </TabBar>
           )}
         </div>
       }
@@ -1435,12 +1418,12 @@ export function WorkInspector({
           fallback={answeringRun && !runDecision ? <small>等待有权限的成员回答</small> : null}
           error={
             failed ? (
-              <div role="alert">
+              <FormError as="div">
                 执行记录加载失败{' '}
                 <Button variant="rimless" embedded onClick={() => retry((n) => n + 1)}>
                   重试
                 </Button>
-              </div>
+              </FormError>
             ) : null
           }
         />
@@ -1464,12 +1447,12 @@ export function WorkInspector({
               data-testid={full ? 'work-tab-' + tab : 'work-list-right-preview'}
             >
               {failed ? (
-                <div role="alert">
+                <FormError as="div">
                   工作记录加载失败{' '}
                   <Button variant="rimless" embedded onClick={() => retry((n) => n + 1)}>
                     重试
                   </Button>
-                </div>
+                </FormError>
               ) : (
                 full && !context && <small role="status">正在读取工作记录…</small>
               )}

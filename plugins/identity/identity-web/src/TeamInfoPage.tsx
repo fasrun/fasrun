@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ConfigSkeleton, Input, Button } from '@fasrun/ui';
+import { PageHeader, FormError, ConfigSkeleton, Input, Button } from '@fasrun/ui';
 import { ScopeLogoField } from './ScopeLogoField.js';
 import { readLogo } from './read-logo.js';
 import type { MemberApi } from './MemberManagement.js';
@@ -110,15 +110,15 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
   }
   if (!saved)
     return error ? (
-      <div role="alert">
+      <FormError as="div">
         {error} <Button onClick={() => retry((v) => v + 1)}>重新加载</Button>
-      </div>
+      </FormError>
     ) : (
       <ConfigSkeleton variant="form" />
     );
   return (
     <form className="team-info" onSubmit={(event) => void submit(event)} data-testid={'team-info'}>
-      <h2>{label}信息</h2>
+      <PageHeader level={2} title={<>{label}信息</>} />
       <label htmlFor={fieldId}>{label}名称</label>
       <Input
         count={{ current: length, limit }}
@@ -132,7 +132,7 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
         }}
       />
 
-      {invalidName && <p role="alert">请输入 1 至 64 个字符的团队名称，不含控制字符。</p>}
+      {invalidName && <FormError as="p">请输入 1 至 64 个字符的团队名称，不含控制字符。</FormError>}
       {saved.syncSource === 'scim' && <p>该团队由 SCIM 2.0 同步托管，手动修改团队名称可能在下次同步时被上游覆盖</p>}
       <ScopeLogoField label={label} logo={logo} busy={busy} onChange={changeLogo} />
       <div className="team-logo-actions">
@@ -155,7 +155,7 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
       </div>
 
       {error || conflict ? (
-        <p role="alert">
+        <FormError as="p">
           {error || '团队信息已变更，请重新加载'}{' '}
           {conflict && (
             <Button
@@ -167,7 +167,7 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
               重新加载
             </Button>
           )}
-        </p>
+        </FormError>
       ) : notice ? (
         <p role="status">{notice}</p>
       ) : null}

@@ -1,4 +1,4 @@
-import { Input, Checkbox, Select, ConfigSkeleton, Button } from '@fasrun/ui';
+import { FormError, TabBar, Input, Checkbox, Select, ConfigSkeleton, Button } from '@fasrun/ui';
 import { useState, useEffect, type ReactNode } from 'react';
 import {
   BUILT_IN_PERMISSION_MATRIX,
@@ -94,7 +94,7 @@ export function Assets({ preview: p }: { preview: Preview }) {
       <p>
         在途工作 {p.activeWorks.length} · {p.activeWorks.map((w) => w.title).join('、') || '无'}
       </p>
-      {p.blockedReason && <p role="alert">{p.blockedReason}</p>}
+      {p.blockedReason && <FormError as="p">{p.blockedReason}</FormError>}
     </section>
   );
 }
@@ -187,13 +187,13 @@ export function MemberDetails({
           </Select>
         </label>
       )}
-      <nav data-fasrun-page-tabs="">
+      <TabBar as="nav" label="成员治理" variant="page" selectionMode="toggle">
         {tabs.map((t, i) => (
-          <Button variant="rimless" embedded type="button" key={t} onClick={() => select(i)} aria-pressed={tab === i}>
+          <TabBar.Item key={t} onClick={() => select(i)} selected={tab === i}>
             {t}
-          </Button>
+          </TabBar.Item>
         ))}
-      </nav>
+      </TabBar>
       {tab === 0 && (
         <>
           <p>

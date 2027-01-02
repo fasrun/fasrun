@@ -79,13 +79,9 @@
     flex-direction: column;
     align-items: flex-start;
   }
-  .team-info h2,
   .ext-page > header > h1 {
     margin: 0;
     font: var(--fasrun-type-title);
-  }
-  .team-info h2 {
-    margin-bottom: 22px;
   }
   .team-info > label {
     position: relative;
@@ -127,9 +123,6 @@
     color: var(--fasrun-color-text-muted);
     font-size: 12px;
     margin: 6px 0 20px;
-  }
-  .team-info p[role='alert'] {
-    color: var(--fasrun-color-danger);
   }
   .team-info p[role='status'] {
     color: var(--fasrun-brand-600);
@@ -206,11 +199,6 @@
   }
   .team-user-groups aside header {
     justify-content: space-between;
-  }
-  .team-user-groups h2 {
-    margin: 0;
-    font: var(--fasrun-type-title);
-    overflow-wrap: anywhere;
   }
   .team-user-groups small,
   .team-user-groups p {
@@ -377,20 +365,8 @@
     margin: 8px 20px;
     color: var(--fasrun-color-text-muted);
   }
-  .team-picker [role='alert'] {
-    color: var(--fasrun-color-danger);
-  }
   .picker-tabs {
     border-bottom: 1px solid var(--fasrun-border-default);
-  }
-  .team-picker .picker-tabs button {
-    padding: 0 10px;
-    height: 100%;
-    font-weight: 400;
-  }
-  .team-picker .picker-tabs button[aria-pressed='true'] {
-    box-shadow: inset 0 -3px currentColor;
-    color: var(--fasrun-brand-600);
   }
   .picker-tree,
   .picker-selected {
@@ -517,22 +493,15 @@
     font-size: 14px;
     line-height: 1.5;
   }
-  .org-settings h2,
   .org-settings h3 {
     font-size: 18px;
     line-height: 30px;
     font-weight: 500;
     margin: 0;
   }
-  .org-settings > h2 {
-    margin-bottom: 26px;
-  }
   .org-settings p {
     color: var(--fasrun-color-text-muted);
     margin: 0 0 16px;
-  }
-  .org-settings [role='alert'] {
-    color: var(--fasrun-color-danger);
   }
   .org-grant + .org-grant {
     margin-top: 34px;
@@ -633,7 +602,6 @@
     }
   }
   .org-credentials > header,
-  .org-hint,
   .org-credentials td > span {
     display: flex;
     align-items: center;
@@ -641,17 +609,6 @@
   }
   .org-credentials > header {
     justify-content: space-between;
-  }
-  .org-hint {
-    margin: 20px 0;
-    padding: 10px;
-    border: 1px solid var(--fasrun-border-default);
-    border-left: 4px solid var(--fasrun-brand-600);
-    border-radius: var(--fasrun-radius);
-  }
-  .org-hint svg {
-    flex-shrink: 0;
-    color: var(--fasrun-brand-600);
   }
   .org-credentials table {
     border-spacing: 0;
@@ -673,9 +630,6 @@
     color: var(--fasrun-brand-600);
     font: inherit;
   }
-  .org-hint button {
-    white-space: nowrap;
-  }
   .org-credentials .api-list td button:hover {
     text-decoration: underline;
   }
@@ -684,14 +638,11 @@
     box-shadow: none;
     padding: 20px;
   }
-  .config-content .team-permissions > h2,
   .config-content .mi-team-page > header {
     padding: 0;
     min-height: 30px;
     border: none;
   }
-  .config-content .mi-team-page > header h2,
-  .config-content .team-permissions > h2,
   .mi-team-page h3 {
     font: var(--fasrun-type-title);
   }

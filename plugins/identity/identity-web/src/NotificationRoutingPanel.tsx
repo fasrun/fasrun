@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Input, Select, Switch } from '@fasrun/ui';
+import { PageHeader, Alert, Button, Input, Select, Switch } from '@fasrun/ui';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 import { NotificationTools } from './NotificationTools.js';
 const channels = [
@@ -44,12 +44,18 @@ export function NotificationRoutingPanel({
   return (
     <>
       <section className="pa-panel">
-        <div className="pa-heading">
-          <h3>通知渠道路由规则</h3>
-          <Button disabled={busy} onClick={() => (policy ? set(undefined) : void request())}>
-            {policy ? '收起规则' : '配置路由'}
-          </Button>
-        </div>
+        <PageHeader
+          level={3}
+          density="compact"
+          title="通知渠道路由规则"
+          actions={
+            <>
+              <Button disabled={busy} onClick={() => (policy ? set(undefined) : void request())}>
+                {policy ? '收起规则' : '配置路由'}
+              </Button>
+            </>
+          }
+        />
         {error && <Alert tone="danger">无法读取或保存，请检查权限、主题、静默时段和值班群授权。</Alert>}
         {policy && (
           <form

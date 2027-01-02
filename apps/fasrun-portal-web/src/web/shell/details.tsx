@@ -1,5 +1,13 @@
-import { Progress } from '@fasrun/ui';
-import { Button, useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, Drawer } from '@fasrun/ui';
+import {
+  FormError,
+  Progress,
+  Button,
+  useFasrunLocale,
+  FASRUN_EDITION,
+  ChevronRight,
+  ShellIcon,
+  Drawer,
+} from '@fasrun/ui';
 import type { NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
 import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
@@ -308,7 +316,7 @@ export function NotificationDrawer({
               ))}
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
           {login && (
             <Button type="button" onClick={login}>
               {msg('重新登录')}

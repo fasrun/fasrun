@@ -113,7 +113,7 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   gap: 6px;
   flex: none;
   padding: 0 10px;
-  height: 48px;
+  min-height: var(--fasrun-tab-page-height);
   margin: 0;
   outline-offset: -3px;
 }

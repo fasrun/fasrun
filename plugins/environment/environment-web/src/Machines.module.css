@@ -38,13 +38,6 @@
     flex-direction: column;
     gap: 12px;
   }
-  .page :global(.page-header) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
   .page :global(.page-header-left) {
     display: flex;
     align-items: center;
@@ -62,7 +55,6 @@
     justify-content: center;
     flex-shrink: 0;
   }
-  :global(.fr-shell) :global(.fr-content) .page :global(.page-header) h1:global(.page-title),
   .page :global(.page-title) {
     margin: 0;
     font: var(--fasrun-type-page-title);
@@ -81,43 +73,11 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .page :global(.page-tabs-bar) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    border-bottom: 1px solid var(--fasrun-border-default);
-    flex-wrap: wrap;
-  }
   .page :global(.page-tabs-nav) {
     display: flex;
     align-items: center;
     gap: 4px;
     margin-bottom: -1px;
-  }
-  .page :global(.page-tab-btn) {
-    position: relative;
-    border: none;
-    background: transparent;
-    color: var(--fasrun-color-text-muted);
-    padding: 8px 14px 11px;
-    font-size: var(--fasrun-font-size-sm);
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    border-bottom: 2px solid transparent;
-    transition:
-      color 0.15s,
-      border-color 0.15s;
-  }
-  .page :global(.page-tab-btn):hover {
-    color: var(--fasrun-color-text-primary);
-  }
-  .page :global(.page-tab-btn):global(.active) {
-    color: var(--fasrun-color-primary-text);
-    font-weight: 600;
-    border-bottom-color: var(--fasrun-color-primary-text);
   }
   .page :global(.page-tab-count) {
     font-size: var(--fasrun-font-size-xs);
@@ -127,10 +87,6 @@
     border-radius: var(--fasrun-radius-pill);
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-muted);
-  }
-  .page :global(.page-tab-btn):global(.active) :global(.page-tab-count) {
-    background: var(--fasrun-color-primary-bg);
-    color: var(--fasrun-color-primary-text);
   }
   .page :global(.page-tabs-meta) {
     font-size: var(--fasrun-font-size-xs);
@@ -841,27 +797,6 @@
     color: var(--fasrun-color-text-muted);
     margin-top: 2px;
   }
-  .page :global(.info-callout) {
-    padding: 10px 13px;
-    border-radius: var(--fasrun-radius-overlay);
-    background: var(--fasrun-color-primary-bg);
-    border: 1px solid var(--fasrun-color-primary-border);
-    color: var(--fasrun-color-info-text);
-    font-size: var(--fasrun-font-size-xs);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .page :global(.warn-callout) {
-    background: var(--fasrun-color-warning-bg);
-    border: 1px solid var(--fasrun-color-warning-border);
-    border-left: 3.5px solid var(--fasrun-color-warning);
-    border-radius: var(--fasrun-radius-overlay);
-    padding: 13px 15px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
   .page :global(.exec-list) {
     display: flex;
     flex-direction: column;
@@ -1018,9 +953,6 @@
     overflow-x: auto;
     max-width: 100%;
     white-space: nowrap;
-  }
-  .page :global(.page-tab-btn) {
-    flex: none;
   }
   .page :global(.data-table) {
     min-width: 930px;
@@ -1263,9 +1195,6 @@
   .page :is(button, input, textarea, select) {
     min-width: 0;
   }
-  .page :global(.page-tabs-nav) button {
-    min-width: max-content;
-  }
   .page :global(.alert-strip-note) {
     flex: 1;
   }
@@ -1400,20 +1329,6 @@
   .page :global(.drawer-title) {
     overflow-wrap: anywhere;
   }
-  .page :global(.drawer-tab) :global(.pill) {
-    padding: 0 6px;
-    font-size: var(--fasrun-font-size-2xs);
-  }
-  .page :global(.k-drawer) :global(.drawer-tabs) :global(.drawer-tab):focus-visible {
-    outline: 2px solid var(--fasrun-color-primary-text);
-    outline-offset: -3px;
-    border-radius: var(--fasrun-radius-card);
-    box-shadow: none;
-  }
-  .page :global(.drawer-tab):focus:not(:focus-visible) {
-    outline: none;
-    box-shadow: none;
-  }
   .page :global(.d-card-head) {
     display: flex;
     align-items: center;
@@ -1509,9 +1424,6 @@
     padding: 1px 6px;
     font-size: var(--fasrun-font-size-2xs);
     white-space: normal;
-  }
-  .page :global(.info-callout) svg {
-    flex: none;
   }
   .page :global(.node-table) :global(.load-cell) :global(.pill) {
     font-size: var(--fasrun-font-size-2xs);

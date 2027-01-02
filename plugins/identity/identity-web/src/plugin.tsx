@@ -1,4 +1,4 @@
-import { Button, ConfigSkeleton } from '@fasrun/ui';
+import { FormError, Button, ConfigSkeleton } from '@fasrun/ui';
 // @fasrun/plugin-identity-web frontend plugin manifest (SF-7 T008, D-2, D-8).
 import {
   createFrontendPlugin,
@@ -198,14 +198,14 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                 const api = memberProps?.liveDirectory;
                 if (api === null || (teamInfo.api && !api))
                   return memberProps?.directoryFailed ? (
-                    <div role="alert">
+                    <FormError as="div">
                       团队权限加载失败。<Button onClick={memberProps.retryDirectory}>重试</Button>
-                    </div>
+                    </FormError>
                   ) : (
                     <ConfigSkeleton />
                   );
                 if (api && (api.data.teamId !== teamInfo.teamId || (teamInfo.orgId && api.orgId !== teamInfo.orgId)))
-                  return <p role="alert">成员目录与当前团队不一致，请刷新</p>;
+                  return <FormError as="p">成员目录与当前团队不一致，请刷新</FormError>;
                 const team = { id: teamInfo.teamId, name: teamInfo.teamName };
                 return (
                   <TeamPermissions

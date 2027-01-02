@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ConfigSkeleton, Button, Dialog, Input } from '@fasrun/ui';
+import { FormError, ConfigSkeleton, Button, Dialog, Input } from '@fasrun/ui';
 import {
   PROACTIVE_MODE_RANK,
   PROACTIVE_DEGRADED_REASONS,
@@ -96,12 +96,12 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>, n
     <>
       {notice && <span role="status">{notice}</span>}
       {error && (
-        <span role="alert">
+        <FormError as="span">
           {error}{' '}
           <Button size="sm" onClick={() => refresh((x) => x + 1)}>
             刷新
           </Button>
-        </span>
+        </FormError>
       )}
       {!data && !error && <ConfigSkeleton />}
     </>
@@ -286,7 +286,7 @@ export function ModeSelector({
                 </label>
               </>
             )}
-            {error && <span role="alert">{error}</span>}
+            {error && <FormError as="span">{error}</FormError>}
           </div>
         </Dialog>
       )}

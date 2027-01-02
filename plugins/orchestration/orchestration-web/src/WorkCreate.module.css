@@ -119,10 +119,6 @@
       color: var(--fasrun-color-text-inverse);
       padding-inline: 12px;
     }
-    & [role='alert'] {
-      color: var(--fasrun-color-text-primary);
-      padding: 8px 24px;
-    }
     & :global(.mini-chip) {
       line-height: 14px;
     }

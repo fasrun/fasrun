@@ -1,5 +1,19 @@
 import sheet from './AdminSecurityPoliciesPage.module.css';
-import { DataTable, Alert, Button, FormLabel, Input, Link, Plus, Select, Drawer, TabBar, Textarea } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  DataTable,
+  Alert,
+  Button,
+  FormLabel,
+  Input,
+  Link,
+  Plus,
+  Select,
+  Drawer,
+  TabBar,
+  Textarea,
+} from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import type { ProposeSecurityPolicyInput, SecurityPolicyCategory as Category } from '@fasrun/plugin-governance-common';
 import type { SecurityPolicyView as Policy, SecurityPolicyProposalView as Proposal } from './types.js';
@@ -162,14 +176,19 @@ export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps)
   }
   return (
     <div data-testid="page-admin-security-policies" className={sheet['page-admin-security-policies']}>
-      <header className={sheet['header']}>
-        <h1>{team ? '安全边界' : '安全策略'}</h1>
-        {edit && (
-          <Button variant="primary" startIcon={<Plus />} onClick={() => edit(null)}>
-            新增策略提议
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        level={1}
+        title={team ? '安全边界' : '安全策略'}
+        actions={
+          <>
+            {edit && (
+              <Button variant="primary" startIcon={<Plus />} onClick={() => edit(null)}>
+                新增策略提议
+              </Button>
+            )}
+          </>
+        }
+      />
       <Alert className="ep-note">
         {team
           ? '当前展示对本团队生效的组织与团队安全边界（只读）。安全策略须由组织安全管理员双人确认修改。'
@@ -210,7 +229,7 @@ export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps)
           ) : null}
         </div>
         <p>提高上限后，既有仓库仍保留原有等级。</p>
-        {error && <div role="alert">{error}</div>}
+        {error && <FormError as="div">{error}</FormError>}
       </section>
       {!team && (
         <section>
@@ -382,7 +401,7 @@ function PolicyDrawer({
             </div>
           );
         })}
-        {error && <div role="alert">{error}</div>}
+        {error && <FormError as="div">{error}</FormError>}
         <div className={sheet['actions']}>
           <Button disabled={busy} onClick={close}>
             取消

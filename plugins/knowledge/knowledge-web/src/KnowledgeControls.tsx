@@ -1,4 +1,5 @@
 import {
+  FormError,
   Button,
   Input,
   Dialog,
@@ -136,9 +137,9 @@ export function Sheet({
       )}
       {lint}
       {error && (
-        <div className="k-error" role="alert">
+        <FormError className="k-error" as="div">
           {error}
-        </div>
+        </FormError>
       )}
 
       {discard && (

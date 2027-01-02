@@ -1,4 +1,4 @@
-import { DataTable, Tag, Checkbox, Switch, Alert, Button, ConfirmDialog, ConfigSkeleton } from '@fasrun/ui';
+import { PageHeader, DataTable, Tag, Checkbox, Switch, Alert, Button, ConfirmDialog, ConfigSkeleton } from '@fasrun/ui';
 import { useState, useEffect, type ReactNode } from 'react';
 import { APPROVAL_PERMISSIONS, roleLabelZh } from '@fasrun/plugin-identity-common';
 export interface PermissionRule {
@@ -164,12 +164,18 @@ export function RolePermissions({
   if (!data) return <ConfigSkeleton />;
   return (
     <section className="org-settings fr-panel-stack">
-      <div className="pa-actions">
-        <h2>组织权限 · {data.items.length} 项权限矩阵</h2>
-        {data.canAdmin && assignments && (
-          <Button onClick={() => toggle(!members)}>{members ? '返回权限矩阵' : '分配组织角色'}</Button>
-        )}
-      </div>
+      <PageHeader
+        level={2}
+        density="compact"
+        title={<>组织权限 · {data.items.length} 项权限矩阵</>}
+        actions={
+          <>
+            {data.canAdmin && assignments && (
+              <Button onClick={() => toggle(!members)}>{members ? '返回权限矩阵' : '分配组织角色'}</Button>
+            )}
+          </>
+        }
+      />
       {data.canAdmin && members ? (
         assignments
       ) : (

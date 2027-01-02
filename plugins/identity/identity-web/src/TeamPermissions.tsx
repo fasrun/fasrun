@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, ChevronRight, ConfirmDialog, Select, X } from '@fasrun/ui';
+import { PageHeader, FormError, Button, ChevronRight, ConfirmDialog, Select, X } from '@fasrun/ui';
 import type { MemberApi, Person } from './MemberManagement.js';
 
 type Member = Pick<
@@ -93,31 +93,41 @@ export function TeamPermissions(props: Props) {
 
   return (
     <div className="org-settings team-permissions" data-standalone={!back}>
-      <h2>
-        {back ? (
+      <PageHeader
+        level={2}
+        title={
           <>
-            <Button type="button" onClick={back}>
-              团队管理
-            </Button>
-            <ChevronRight size={16} />
-            {team.name} 团队权限配置
+            {back ? (
+              <>
+                <Button type="button" onClick={back}>
+                  团队管理
+                </Button>
+                <ChevronRight size={16} />
+                {team.name} 团队权限配置
+              </>
+            ) : (
+              '团队权限'
+            )}
           </>
-        ) : (
-          '团队权限'
-        )}
-        {manage && (
-          <Button size="sm" onClick={manage}>
-            管理团队成员
-          </Button>
-        )}
-      </h2>
+        }
+        actions={
+          <>
+            {' '}
+            {manage && (
+              <Button size="sm" onClick={manage}>
+                管理团队成员
+              </Button>
+            )}
+          </>
+        }
+      />
       {groupError && (
-        <p role="alert">
+        <FormError as="p">
           用户组加载失败。
           <Button size="xs" onClick={() => reload((v) => v + 1)}>
             重试
           </Button>
-        </p>
+        </FormError>
       )}
       {definitions.map((definition) => (
         <TeamGrant
@@ -392,7 +402,7 @@ function TeamGrant({
               将授予「{change.name}」{title}角色。
             </p>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
         </ConfirmDialog>
       )}
     </>

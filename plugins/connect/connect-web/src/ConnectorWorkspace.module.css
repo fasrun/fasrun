@@ -5,26 +5,6 @@
   .workspace [hidden] {
     display: none;
   }
-  :global(.cx-heading) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  :global(.cx-heading) h1 {
-    margin: 0;
-    font: var(--fasrun-type-title);
-    line-height: 30px;
-  }
-  .workspace :global(.org-hint) a {
-    color: var(--fasrun-brand-600);
-    text-decoration: underline;
-    text-underline-offset: 0.15em;
-  }
-  .workspace :global(.org-hint) a:hover {
-    text-decoration-thickness: 0.12em;
-  }
   .workspace :global(.kpi-grid) {
     margin: 0;
     gap: 0;
@@ -199,29 +179,6 @@
     width: auto;
     flex-wrap: nowrap;
   }
-  :global(.cx-head) :global(.tab-btn) {
-    height: 30px;
-    border: 1px solid var(--fasrun-border-default);
-    border-radius: 0;
-    padding: 0 10px;
-    font: inherit;
-    white-space: nowrap;
-  }
-  :global(.cx-head) :global(.tab-btn):first-child {
-    border-radius: var(--fasrun-radius) 0 0 var(--fasrun-radius);
-  }
-  :global(.cx-head) :global(.tab-btn):last-child {
-    border-radius: 0 var(--fasrun-radius) var(--fasrun-radius) 0;
-    margin-left: -1px;
-  }
-  :global(.cx-head) :global(.tab-btn):global(.active) {
-    position: relative;
-    background: var(--fasrun-color-primary-bg);
-    color: var(--fasrun-brand-600);
-    border-color: currentColor;
-    box-shadow: none;
-    font-weight: 400;
-  }
   :global(.cx-toolbar) button:global(.fr-select)[role='combobox'] {
     width: 120px;
     height: 30px;
@@ -393,7 +350,6 @@
   }
   :global(.cx-sha) button,
   :global(.cx-health),
-  :global(.cx-tabs) button,
   :global(.cx-menu) div button {
     padding: 0;
     color: inherit;
@@ -662,12 +618,6 @@
     flex: none;
     padding: var(--fr-drawer-footer);
   }
-  :global(.cx-drawer) :global(.policy-banner) {
-    margin: 0;
-  }
-  .workspace :global(.cx-drawer) :is(:global(.policy-banner), :global(.auth-choice), :global(.guide-card)) {
-    border-radius: var(--fasrun-radius);
-  }
   :global(.cx-drawer) :global(.mapping-grid):not(:global(.cx-status-grid)) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   }
@@ -853,32 +803,6 @@
     overflow: auto;
     scrollbar-width: none;
   }
-  :global(.cx-tabs) button {
-    position: relative;
-    height: 44px;
-    flex: none;
-    font-size: var(--fasrun-font-size-md);
-    line-height: 1.5;
-    font-weight: 400;
-    padding: 0 10px;
-    white-space: nowrap;
-    color: var(--fasrun-color-text-muted);
-  }
-  :global(.cx-tabs) button:hover {
-    color: var(--fasrun-color-text-primary);
-  }
-  :global(.cx-tabs) button[aria-pressed='true'] {
-    color: var(--fasrun-color-primary-text);
-    font-weight: 500;
-  }
-  :global(.cx-tabs) button[aria-pressed='true']:after {
-    content: '';
-    position: absolute;
-    inset: auto 10px 0;
-    height: 2px;
-    border-radius: 2px 2px 0 0;
-    background: currentColor;
-  }
   .workspace :global(.c9-body) {
     padding: 20px 22px 28px;
     background: var(--fasrun-bg-canvas);
@@ -923,31 +847,6 @@
     margin: 0;
     color: var(--fasrun-color-text-muted);
     font-size: var(--fasrun-font-size-xs);
-  }
-  :global(.cx-degraded) {
-    grid-template-columns: 14px minmax(0, 1fr);
-    gap: 10px;
-    padding: 14px 16px 13px;
-    background: var(--fasrun-color-warning-bg);
-    color: var(--fasrun-color-warning-text);
-    border-color: var(--fasrun-color-warning-border);
-  }
-  [data-theme='light'] :global(.cx-degraded) {
-    background: var(--fasrun-color-warning-bg);
-  }
-  :global(.cx-degraded) > svg {
-    margin-top: 3px;
-  }
-  :global(.cx-degraded) h3,
-  :global(.cx-degraded) p {
-    color: inherit;
-  }
-  :global(.cx-degraded) h3 {
-    font-size: var(--fasrun-font-size-sm);
-  }
-  :global(.cx-degraded) p {
-    margin: 4px 0 10px;
-    line-height: 18px;
   }
   :global(.cx-repair) {
     display: flex;
@@ -1229,21 +1128,6 @@
       padding-inline: 8px;
       gap: 0;
     }
-    :global(.cx-tabs) button {
-      padding-inline: 8px;
-    }
-  }
-  @media (max-width: 360px) {
-    :global(.cx-tabs) button {
-      padding-inline: 5px;
-      font-size: var(--fasrun-font-size-sm);
-    }
-    :global(.cx-tabs) button[aria-pressed='true']:after {
-      inset-inline: 5px;
-    }
-  }
-  .workspace :global(.form-error) {
-    padding: 10px var(--fr-drawer-inset, 22px);
   }
   .workspace :global(.mapping-settings) :is(input, button:global(.fr-select)):disabled {
     opacity: 1;
@@ -1255,17 +1139,6 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-  }
-  .workspace
-    :is(
-      :global(.cx-heading),
-      :global(.org-hint),
-      :global(.kpi-grid),
-      :global(.cx-toolbar),
-      :global(.cx-batch),
-      :global(.cx-pages)
-    ) {
-    flex: none;
   }
   .workspace :global(.c9-workspace) {
     flex: 1;
@@ -1300,9 +1173,6 @@
   @container connectors (max-width:960px) {
     .workspace :global(.kpi-card) {
       padding: 10px;
-    }
-    :global(.cx-head) :global(.tab-btn) svg {
-      display: none;
     }
     :global(.cx-table) :is(:global(.cx-columns), :global(.cx-row)) {
       gap: 8px;
@@ -1449,9 +1319,6 @@
   @media (max-height: 700px) {
     .workspace :global(.kpi-card) {
       padding-block: 6px;
-    }
-    .workspace :global(.org-hint) {
-      margin: 10px 0;
     }
     :global(.cx-toolbar),
     :global(.cx-pages),

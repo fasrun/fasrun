@@ -71,56 +71,6 @@
   .page :global(.hb-link):hover {
     text-decoration: underline;
   }
-  :global(.hb-heading) {
-    align-items: center;
-    gap: 10px 20px;
-    padding: 10px 20px;
-    background: var(--fasrun-color-surface);
-    border: 1px solid var(--fasrun-border-subtle);
-    border-radius: var(--fasrun-radius, 3px);
-    box-shadow: var(--fasrun-shadow-sm);
-  }
-  :global(.hb-heading) > :first-child {
-    flex: 1 1 320px;
-  }
-  :global(.hb-heading) :global(.hb-greeting) {
-    gap: 10px;
-  }
-  :global(.hb-heading) :global(.hb-link) {
-    min-height: 22px;
-  }
-  :global(.hb-heading) :global(.hb-end) {
-    gap: 10px;
-  }
-  :global(.hb-heading) :global(.hb-end) > button[data-fasrun-button-variant='primary'] {
-    margin-left: 10px;
-    position: relative;
-  }
-  :global(.hb-heading) :global(.hb-end) > button[data-fasrun-button-variant='primary']::before {
-    content: '';
-    position: absolute;
-    right: calc(100% + 10px);
-    height: 26px;
-    border-left: 1px solid var(--fasrun-border-default, var(--fasrun-color-border));
-  }
-  :global(.hb-heading) :global(.hb-refresh) {
-    font-variant-numeric: tabular-nums;
-    font-size: var(--fasrun-font-size-xs);
-  }
-  :global(.hb-heading) h1:global(.hb-title) {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: var(--fasrun-font-size-xl);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-    font-weight: 600;
-  }
-  :global(.hb-heading) [data-testid='workbench-count-definition'] {
-    font-size: var(--fasrun-font-size-xs);
-    color: var(--fasrun-color-text-muted);
-  }
   :global(.hb-kpis),
   :global(.hb-grid) {
     display: grid;
@@ -971,9 +921,6 @@
     }
   }
   @container (max-width:640px) {
-    :global(.hb-heading) :global(.hb-end) {
-      margin-left: 0;
-    }
   }
   @container (max-width:780px) {
     :global(.hb-kpis) {
@@ -983,18 +930,6 @@
     :global(.hb-board),
     :global(.hb-board)[data-four='true'] {
       grid-template-columns: minmax(0, 1fr);
-    }
-    :global(.hb-heading) {
-      padding: 12px;
-    }
-    :global(.hb-heading) :global(.hb-end) {
-      gap: 6px;
-    }
-    :global(.hb-heading) :global(.hb-end) > button[data-fasrun-button-variant='primary'] {
-      margin-left: 0;
-    }
-    :global(.hb-heading) :global(.hb-end) > button[data-fasrun-button-variant='primary']::before {
-      display: none;
     }
     :global(.hb-tools) :global(.hb-end) {
       margin: 0;
@@ -1046,18 +981,6 @@
     height: 6px;
     border-radius: 50%;
     background: currentColor;
-  }
-  :global(.hb-heading) kbd {
-    display: inline-grid;
-    place-items: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border-radius: var(--fasrun-radius-control);
-    font: 500 var(--fasrun-font-size-2xs)/1 var(--fasrun-font-mono);
-    background: var(--fasrun-bg-canvas);
-    border: 1px solid var(--fasrun-border-subtle);
-    color: var(--fasrun-color-text-muted);
   }
   :global(.hb-kpis) {
     gap: 0;
@@ -1584,7 +1507,6 @@
   .page {
     font-variant-numeric: tabular-nums;
   }
-  :global(.hb-heading) [data-testid='workbench-count-definition'],
   :global(.hb-presets),
   :global(.hb-runtime),
   :global(.hb-launch) > div {

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
-import { Alert, Button, type ShellToast } from '@fasrun/ui';
+import { FormError, Alert, Button, type ShellToast } from '@fasrun/ui';
 
 const titles = {
   queue: '并发与队列默认值',
@@ -49,14 +49,14 @@ export function PolicyGroup({
         </span>
       </legend>
       {error && (
-        <div role="alert">
+        <FormError as="div">
           {error}{' '}
           {retry && (
             <Button size="sm" type="button" onClick={retry}>
               重试
             </Button>
           )}
-        </div>
+        </FormError>
       )}
       <div className="ep-fields">
         <div className="ep-row ep-columns" aria-hidden="true">
@@ -277,12 +277,12 @@ export function ExecutionPolicyPage<
           : '更改后自动保存。重置仅恢复当前分组的默认值。'}
       </Alert>
       {error && (
-        <p role="alert">
+        <FormError as="p">
           {error}{' '}
           <Button size="sm" disabled={loading || !!saving} onClick={() => refresh((n) => n + 1)}>
             重试
           </Button>
-        </p>
+        </FormError>
       )}
       {!connected || teamId === '' ? (
         <p>{teamId === '' ? '请选择团队' : '请连接服务后查看' + scope + '执行策略'}</p>

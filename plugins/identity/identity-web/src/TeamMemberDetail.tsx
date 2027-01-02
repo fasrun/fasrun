@@ -1,4 +1,4 @@
-import { Checkbox, Button, ChevronRight, ConfirmDialog, Input, Select, Avatar } from '@fasrun/ui';
+import { FormError, Checkbox, Button, ChevronRight, ConfirmDialog, Input, Select, Avatar } from '@fasrun/ui';
 import { useState } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
@@ -152,7 +152,7 @@ export function TeamMemberDetail({ data, member, api, back, permissions, remove 
               value={draft.name}
               onChange={(e) => change({ name: e.target.value })}
             />
-            {invalid && <p role="alert">请输入成员姓名，不能使用角色名称</p>}
+            {invalid && <FormError as="p">请输入成员姓名，不能使用角色名称</FormError>}
           </div>
           <label htmlFor="tm-company">公司名称</label>
           <Input
@@ -242,7 +242,7 @@ export function TeamMemberDetail({ data, member, api, back, permissions, remove 
           )}
         </div>
         {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && <FormError as="p">{error}</FormError>}
       </section>
       {api && (
         <div className="om-manage">

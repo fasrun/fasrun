@@ -229,12 +229,6 @@
     overflow-x: auto;
     margin-bottom: -14px;
   }
-  .inspector :global(.wd-tabs) button[role='tab'] {
-    display: inline-flex;
-    align-items: center;
-    padding: 8px 13px 10px;
-    gap: 7px;
-  }
   .inspector :global(.wd-tabs) span,
   .inspector :global(.wi-status) {
     font-size: var(--fasrun-font-size-2xs);
@@ -278,9 +272,6 @@
   }
   :global(.wi-heading)[data-full='true'] :global(.wd-tabs) {
     margin-top: 0;
-  }
-  :global(.wi-heading)[data-full='true'] :global(.wd-tabs) button[role='tab'] {
-    padding-block: 7px 10px;
   }
   :global(.wi-heading)[data-full='true'] :global(.wi-actions) button:global(.wi-brand) {
     background: var(--fasrun-color-primary);

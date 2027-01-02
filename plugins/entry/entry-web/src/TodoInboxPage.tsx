@@ -1,5 +1,8 @@
 import inboxCss from './Inbox.module.css';
 import {
+  PageHeader,
+  Alert,
+  TabBar,
   Radio,
   PullRequestLink,
   Input,
@@ -883,13 +886,11 @@ export function TodoInboxPage({
               </Button>
             )}
           </div>
-          <div className="ib-filters" data-fasrun-page-tabs="">
+          <TabBar label="待办类型" className="ib-filters" variant="page" selectionMode="toggle">
             {types.map((type) => (
-              <Button
-                variant="rimless"
-                embedded
+              <TabBar.Item
                 key={type}
-                aria-pressed={type === filter}
+                selected={type === filter}
                 onClick={() => {
                   if (
                     type !== filter &&
@@ -910,9 +911,9 @@ export function TodoInboxPage({
                         ? proactiveObservations.length
                         : pending.filter((t) => type === '全部' || labels[t.kind] === type).length}
                 </small>
-              </Button>
+              </TabBar.Item>
             ))}
-          </div>
+          </TabBar>
           {!separate && (
             <Button
               variant="rimless"
@@ -1049,18 +1050,18 @@ export function TodoInboxPage({
           ← 返回
         </Button>
         {!separate && lastReceipt && (
-          <div className="ib-notice" role="status">
+          <Alert className="ib-notice" role="status" density="compact" tone="info">
             <strong>{lastReceipt.label} 已处理</strong>
             <SyncReceipts items={lastReceipt.items} />
             <Button variant="rimless" embedded aria-label="关闭回执" onClick={() => setLastReceipt(undefined)}>
               <X size={13} />
             </Button>
-          </div>
+          </Alert>
         )}
         {!separate && feedback && (
-          <div role="status" className="ib-notice" data-testid="todo-feedback-banner">
+          <Alert role="status" className="ib-notice" data-testid="todo-feedback-banner" density="compact" tone="info">
             {feedback}
-          </div>
+          </Alert>
         )}
         {budgeting ? (
           approval ? (
@@ -1070,7 +1071,7 @@ export function TodoInboxPage({
           )
         ) : separate && !proposal && !selected ? (
           <div className="ib-blank">
-            <h1>没有匹配的{governing ? '治理提议' : '主动发现线索'}</h1>
+            <PageHeader.Title>没有匹配的{governing ? '治理提议' : '主动发现线索'}</PageHeader.Title>
             {keyword && (
               <div className="ib-blank-actions">
                 <Button
@@ -1105,7 +1106,7 @@ export function TodoInboxPage({
                   <small>
                     {selected.code} · {selected.source} · {selected.repo}
                   </small>
-                  <h1>{selected.title}</h1>
+                  <PageHeader.Title>{selected.title}</PageHeader.Title>
                   <span>命中规则 · {selected.ruleName}</span>
                   <div className="ib-block">
                     <strong>AI 研判理由</strong>
@@ -1224,7 +1225,7 @@ export function TodoInboxPage({
             <div className="ib-scroll" key={todo.id}>
               <article data-testid={'todo-card-' + todo.id}>
                 {conflict && (
-                  <div className="ib-notice ib-conflict" role="alert">
+                  <Alert className="ib-notice ib-conflict" role="alert" density="compact" tone="warning">
                     该待办已由 {conflict.resolvedByName ?? '其他成员'}{' '}
                     {conflict.resolvedChannel ? '在 ' + TODO_CHANNEL_LABELS[conflict.resolvedChannel] + ' ' : ''}
                     处理，已切换为只读
@@ -1238,10 +1239,10 @@ export function TodoInboxPage({
                     >
                       {visible.length ? '下一条待办 →' : '返回收件箱'}
                     </Button>
-                  </div>
+                  </Alert>
                 )}
                 <div className="ib-line ib-title">
-                  <h1 ref={overflowTooltip}>{workTitle}</h1>
+                  <PageHeader.Title ref={overflowTooltip}>{workTitle}</PageHeader.Title>
                   <Tag kind={todo.kind} />
                   <span className="ib-role">
                     {memberId && todo.escalatedToMemberIds?.includes(memberId)
@@ -1297,9 +1298,9 @@ export function TodoInboxPage({
                   open={onOpenWork}
                 />
                 {isPending && selfMerge && (
-                  <div className="ib-notice ib-danger" role="alert">
+                  <Alert className="ib-notice ib-danger" role="alert" density="compact" tone="danger">
                     职责分离红线：工作触发人不能单独批准自己的合并请求，请由独立审批人处理。
-                  </div>
+                  </Alert>
                 )}
                 {isPending && rec && !blocked(rec.id) && (
                   <section className="ib-rec ib-line">
@@ -1452,9 +1453,9 @@ export function TodoInboxPage({
                           )}
                         </div>
                       ) : (
-                        <div className="ib-notice">
+                        <Alert className="ib-notice" density="compact" tone="info">
                           当前待办指派给 {assignees} 处理{leads && '，升级负责人 ' + leads}，你处于只读查看模式。
-                        </div>
+                        </Alert>
                       )}
                       <div className="ib-sync">
                         <RefreshCw size={14} />
@@ -1514,7 +1515,7 @@ export function TodoInboxPage({
                 <Check size={12} />
               </span>
             )}
-            <h1>{cleared ? '收件箱已清空' : '当前筛选条件下没有匹配事项'}</h1>
+            <PageHeader.Title>{cleared ? '收件箱已清空' : '当前筛选条件下没有匹配事项'}</PageHeader.Title>
             {cleared && (
               <p>
                 当前团队范围内需要你本人行动的评审、验收、澄清与异常事项均已处理完毕。系统会自动向关联渠道同步处理结果。
@@ -1560,13 +1561,23 @@ function Resolution({ todo, drawer = false }: { todo: TodoItem; drawer?: boolean
   const when = todo.resolvedAt ? new Date(todo.resolvedAt).toLocaleString('zh-CN', { hour12: false }) : '';
   if (todo.status === 'invalidated')
     return (
-      <div className="blocker-strip" data-testid={drawer ? undefined : 'todo-invalidated-info-' + todo.id}>
+      <Alert
+        className="blocker-strip"
+        data-testid={drawer ? undefined : 'todo-invalidated-info-' + todo.id}
+        density="compact"
+        tone="warning"
+      >
         <strong>失效原因</strong>
         {todo.decisionCard.blockingReason || '待办已失效，无需操作。'} {when}
-      </div>
+      </Alert>
     );
   return (
-    <div className="blocker-strip resolution" data-testid={drawer ? undefined : 'todo-resolved-info-' + todo.id}>
+    <Alert
+      className="blocker-strip resolution"
+      data-testid={drawer ? undefined : 'todo-resolved-info-' + todo.id}
+      density="compact"
+      tone="warning"
+    >
       <div>
         <strong>处理结论 </strong>
         已由 {todo.resolvedByName ?? '协作成员'}
@@ -1574,7 +1585,7 @@ function Resolution({ todo, drawer = false }: { todo: TodoItem; drawer?: boolean
       </div>
       {typeof decision === 'string' && <strong>{decision}</strong>}
       {typeof answer === 'string' && <div>补充说明 {answer}</div>}
-    </div>
+    </Alert>
   );
 }
 

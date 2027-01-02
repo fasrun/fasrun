@@ -1,5 +1,6 @@
 import searchCss from './Search.module.css';
 import {
+  PageHeader,
   Button,
   Input,
   Dialog,
@@ -457,7 +458,7 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
       aria-label="高级搜索"
     >
       <header>
-        <h1>
+        <PageHeader.Title>
           <Button
             variant="rimless"
             embedded
@@ -469,7 +470,7 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
             <ArrowLeft size={16} strokeWidth={2.5} />
           </Button>
           高级搜索
-        </h1>
+        </PageHeader.Title>
         <form
           role="search"
           onSubmit={(e) => {

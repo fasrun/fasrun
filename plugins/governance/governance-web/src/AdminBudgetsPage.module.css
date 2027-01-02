@@ -3,15 +3,6 @@
     display: grid;
     gap: var(--fasrun-space-4);
   }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: var(--fasrun-space-2);
-  }
-  .title {
-    margin: 0;
-    font: var(--fasrun-type-page-title);
-  }
   .readonly-badge {
     padding: 2px 6px;
     border-radius: var(--fasrun-radius, 3px);

@@ -18,6 +18,8 @@ import {
   normalizeSize,
   FASRUN_PALETTE_COLORS,
   Alert,
+  TabBar,
+  FormError,
   Box,
   Stack,
   Inline,
@@ -398,4 +400,59 @@ it('keeps the root theme on html and renders plugin drawers outside containment'
   expect([meter.value, meter.max, meter.getAttribute('aria-label')]).toEqual([3, 5, 'Tasks']);
   cleanup.pop()!();
   expect([html.dataset.theme, html.style.colorScheme]).toEqual(previous);
+});
+
+it.each(['horizontal', 'vertical'] as const)('roves %s tabs and skips disabled items', (orientation) => {
+  const choose = vi.fn();
+  const root = mount(
+    <TabBar
+      label="项目"
+      orientation={orientation}
+      variant="dialog"
+      tabs={[
+        { key: 'a', label: <strong>A</strong> },
+        { key: 'b', label: 'B', disabled: true },
+        { key: 'c', label: 'C' },
+      ]}
+      activeKey="a"
+      onSelect={choose}
+    />,
+  );
+  const [a, b, c] = root.querySelectorAll<HTMLButtonElement>('button');
+  expect(b!.disabled).toBe(true);
+  expect(a!.tabIndex).toBe(0);
+  const move = (key: string) =>
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+  a!.focus();
+  move(orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight');
+  expect(document.activeElement).toBe(c);
+  expect(choose).toHaveBeenCalledWith('c');
+  move('Home');
+  expect(document.activeElement).toBe(a);
+  move('End');
+  expect(document.activeElement).toBe(c);
+  move(orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight');
+  expect(document.activeElement).toBe(a);
+});
+it('keeps the page heading accessible and separates field errors from dismissible notices', () => {
+  const close = vi.fn(),
+    action = vi.fn();
+  const root = mount(
+    <PageShell srOnlyTitle title="标题" density="compact" meta="昨日" tabs="分组" actions="菜单">
+      <Alert title="提醒" closable onClose={close} action={<Button onClick={action}>重试</Button>}>
+        内容
+      </Alert>
+      <FormError id="error">无效</FormError>
+    </PageShell>,
+  );
+  expect(root.querySelector('h1')?.textContent).toBe('标题');
+  expect(root.querySelector('#error')?.getAttribute('role')).toBe('alert');
+  const [retry, dismiss] = root.querySelectorAll('button');
+  act(() => retry!.click());
+  expect(action).toHaveBeenCalledOnce();
+  act(() => dismiss!.click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(root.querySelector('.fr-alert')).toBeNull();
 });

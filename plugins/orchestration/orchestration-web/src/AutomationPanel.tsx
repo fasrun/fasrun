@@ -10,7 +10,7 @@ import { ModeSelector, useProactiveData, type ProactiveNotify } from './proactiv
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
 import { WorkListSearch } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
-import { Input, Button, Dialog, Info, Plus, isSearchShortcut } from '@fasrun/ui';
+import { PageHeader, FormError, TabBar, Input, Button, Dialog, Info, Plus, isSearchShortcut } from '@fasrun/ui';
 import type {
   ProactiveSources,
   UpdateFeishuGroup,
@@ -226,7 +226,7 @@ export function AutomationPanel({
     <>
       <div className="pw-team">
         <div className="pw-line pw-head">
-          <h1>主动工作</h1>
+          <PageHeader.Title>主动工作</PageHeader.Title>
           {discoveryLink('前往工作台处理待决定线索 ↗')}
         </div>
         <div className="pw-info" role="note">
@@ -259,15 +259,12 @@ export function AutomationPanel({
           />
         </ProactiveOverview>
         <section className="pw-rule-list" data-kind={tab}>
-          <nav className="pw-tabs" data-fasrun-page-tabs="" aria-label="主动工作分区">
+          <TabBar as="nav" label="主动工作分区" className="pw-tabs" variant="page" selectionMode="toggle">
             {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
-              <Button
-                variant="rimless"
-                embedded
-                type="button"
+              <TabBar.Item
                 key={key}
                 data-tab={key}
-                aria-pressed={tab === key}
+                selected={tab === key}
                 onClick={() => {
                   if (key !== tab) {
                     setRuleSearch('');
@@ -277,9 +274,9 @@ export function AutomationPanel({
               >
                 {tabs[key]}
                 <span>{counts[key]}</span>
-              </Button>
+              </TabBar.Item>
             ))}
-          </nav>
+          </TabBar>
           <div className="pw-line pw-rule-toolbar" data-fasrun-page-actions="">
             <Button size="sm" variant="primary" disabled={busy} onClick={create}>
               <Plus size={14} aria-hidden="true" />
@@ -415,7 +412,7 @@ export function AutomationPanel({
                 <small>默认值为活跃成员数 × 5，至少 5 项。达到上限后自动接收转为观察。</small>
               </label>
             )}
-            {error && <span role="alert">{error}</span>}
+            {error && <FormError as="span">{error}</FormError>}
           </form>
         </Dialog>
       )}

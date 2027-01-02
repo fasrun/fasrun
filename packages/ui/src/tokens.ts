@@ -23,8 +23,7 @@ import { FORM_RULES, FORM_GUARDS } from './forms.js';
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
-// Page-level navigation only. Toolbar toggles, vertical navigation and drawer tabs
-// keep their own controls. ListPageHeader reserves its first slot for the tab strip.
+// ListPageHeader also supports existing callers supplying a custom first slot.
 const pageTab = (state = '') =>
   [
     '[data-fasrun-theme-root] [data-fasrun-page-tabs]',
@@ -34,6 +33,16 @@ const pageTab = (state = '') =>
     .map((strip) => strip + ' > button' + state)
     .join(',\n');
 const pageTabStyles = `
+.fr-tab-bar{display:flex;align-items:stretch;min-width:0;max-width:100%;overflow:auto;scrollbar-width:none;border-bottom:1px solid var(--fasrun-border-default)}
+.fr-tab-bar>button{display:inline-flex;align-items:center;justify-content:center;gap:var(--fasrun-tab-gap);flex:none;min-height:var(--fasrun-tab-height);padding:0 10px;outline-offset:-3px;box-sizing:border-box}
+.fr-tab-bar[data-variant=page]>button{min-height:var(--fasrun-tab-page-height)}
+.fr-tab-bar[data-orientation=vertical]{flex-direction:column;border:0;gap:var(--fasrun-space-1)}
+.fr-tab-bar[data-orientation=vertical]>button{justify-content:flex-start;min-height:var(--fasrun-tab-height)}
+.fr-tab-bar[data-variant=pill]{border:0;gap:var(--fasrun-space-1)}
+.fr-tab-bar[data-variant=pill]>button{min-height:var(--fasrun-tab-pill-height)}
+.fr-tab-bar[data-variant] > button:disabled{cursor:not-allowed;color:var(--fasrun-color-text-muted)}
+.fr-tab-bar[data-variant] > button:focus-visible{outline:2px solid var(--fasrun-border-focus)}
+
 ${pageTab()} {
   font: var(--fasrun-tab-font);
   color: var(--fasrun-tab-text);
@@ -54,6 +63,9 @@ ${pageTab(':is([aria-selected=true], [aria-pressed=true], [aria-current=page])')
   color: var(--fasrun-tab-active);
   box-shadow: inset 0 -3px currentColor;
 }
+.fr-tab-bar:is([data-variant=pill],[data-orientation=vertical]) > button:is([aria-selected=true],[aria-pressed=true],:enabled:hover){
+ background:var(--fasrun-tab-active-bg);color:var(--fasrun-tab-pill-text);border-radius:var(--fasrun-radius-control);box-shadow:none
+}
 `;
 
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
@@ -65,8 +77,6 @@ export const FASRUN_TOKENS_CSS = /* @__PURE__ */ (() =>
     '}',
     '@layer fasrun.ui {',
     `:root{--fasrun-ui-styles-loaded:1}
-.fr-tab-bar > button[role=tab] { flex:none; height:48px; padding-inline:10px; outline-offset:-3px }
-.fr-tab-bar {display:flex;overflow-x:auto;border-bottom:1px solid var(--fasrun-color-border)}
 .fasrun-tabular-nums {font-variant-numeric: tabular-nums;}
 .fasrun-mono {font-family:var(--fasrun-font-mono);font-variant-numeric: tabular-nums;}`,
     LAYOUT_CSS,

@@ -1,12 +1,14 @@
 import joinCss from './Join.module.css';
 import {
+  FormError,
+  Alert,
+  TabBar,
   Button,
   Input,
   ArrowRight,
   Check,
   Copy,
   Eye,
-  Info,
   KeyRound,
   RefreshCw,
   Select,
@@ -332,10 +334,12 @@ export function JoinContent({
           </Button>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
     </div>
   ) : (
-    <p className="callout-info">当前仅可预览接入计划。</p>
+    <Alert className="callout-info" density="compact" tone="info">
+      当前仅可预览接入计划。
+    </Alert>
   );
   return (
     <Drawer
@@ -364,13 +368,12 @@ export function JoinContent({
           API。
         </section>
         {online && (
-          <div className="callout-success" role="status">
-            <Check size={16} />
+          <Alert className="callout-success" role="status" density="compact" tone="success">
             <span>节点 {online.hostname} 已上线，已开始上报心跳</span>
             <Button variant="rimless" embedded className="btn btn-sm btn-secondary" onClick={() => showNode(online)}>
               查看节点
             </Button>
-          </div>
+          </Alert>
         )}
         <section className="config-bar" aria-label="默认服务团队">
           <div className="config-bar-info">
@@ -412,13 +415,15 @@ export function JoinContent({
           </div>
         </section>
         {!teams.length && (
-          <p className="callout-info">
+          <Alert className="callout-info" density="compact" tone="info">
             当前组织尚未创建团队，请由组织管理员<a href="/admin/members?tab=teams&action=create">新建团队</a>
             后再接入节点。
-          </p>
+          </Alert>
         )}
         {address?.startsWith('http://') && !local && (
-          <p className="callout-info">HTTP 连接未加密，请仅在可信的本地环境使用，生产环境请使用 HTTPS。</p>
+          <Alert className="callout-info" density="compact" tone="warning">
+            HTTP 连接未加密，请仅在可信的本地环境使用，生产环境请使用 HTTPS。
+          </Alert>
         )}
         {!options.controlPlane && (
           <label className="join-address">
@@ -439,12 +444,10 @@ export function JoinContent({
         )}
         <section>
           <div className="section-eyebrow">选择接入方式</div>
-          <div className="method-tabs" role="group" aria-label="选择接入方式">
-            <Button
-              variant="rimless"
-              embedded
+          <TabBar label="选择接入方式" className="method-tabs" variant="pill" selectionMode="toggle">
+            <TabBar.Item
               className={'method-tab' + (!manual ? ' is-active' : '')}
-              aria-pressed={!manual}
+              selected={!manual}
               onClick={() => {
                 setManual(false);
                 setRevealed(false);
@@ -458,12 +461,10 @@ export function JoinContent({
                 <span className="badge-recommend">推荐</span>
               </span>
               <span className="method-tab-desc">发送一句话提示词，自动安装 CLI 并引导确认接入</span>
-            </Button>
-            <Button
-              variant="rimless"
-              embedded
+            </TabBar.Item>
+            <TabBar.Item
               className={'method-tab' + (manual ? ' is-active' : '')}
-              aria-pressed={manual}
+              selected={manual}
               onClick={() => {
                 setManual(true);
                 setRevealed(false);
@@ -476,8 +477,8 @@ export function JoinContent({
                 </span>
               </span>
               <span className="method-tab-desc">自行复制脚本或 npm 命令在终端分步执行</span>
-            </Button>
-          </div>
+            </TabBar.Item>
+          </TabBar>
         </section>
         {!guide ? (
           <p role="status">请输入有效的 HTTP 或 HTTPS 后端地址以生成接入命令。</p>
@@ -504,8 +505,7 @@ export function JoinContent({
               </>,
             )}
             {tokenPanel}
-            <div className="callout-info">
-              <Info size={14} />
+            <Alert className="callout-info" density="compact" tone="info">
               <span>
                 令牌不会写入提示词。请在 Agent 调起本机终端并请求凭据时，手动粘贴一次性令牌。
                 {local &&
@@ -513,7 +513,7 @@ export function JoinContent({
                     ? '其他机器请选择手动终端接入，CLI 会自动验证局域网连接。'
                     : '当前控制面地址仅限后端所在机器使用。')}
               </span>
-            </div>
+            </Alert>
           </section>
         ) : (
           <section className="panel-card">
@@ -574,21 +574,19 @@ export function JoinContent({
               </div>
             </div>
             {lanHost ? (
-              <div className="callout-info">
-                <Info size={14} />
+              <Alert className="callout-info" density="compact" tone="info">
                 <span>
                   局域网接入由 CLI 自动验证证书并建立加密连接。
                   {install === 0 && local && '安装脚本仅限本机，其他机器请使用 npm 安装。'}
                 </span>
-              </div>
+              </Alert>
             ) : (
               local && (
-                <div className="callout-info">
-                  <Info size={14} />
+                <Alert className="callout-info" density="compact" tone="info">
                   <span>
                     当前控制面地址 <code>{address}</code> 仅限后端所在机器使用。
                   </span>
-                </div>
+                </Alert>
               )
             )}
           </section>

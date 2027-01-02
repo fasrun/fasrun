@@ -1,5 +1,9 @@
 import sheet from './OrganizationSecurity.module.css';
 import {
+  PageHeader,
+  Alert,
+  FormError,
+  TabBar,
   SettingRow,
   Stack,
   Radio,
@@ -8,7 +12,6 @@ import {
   Button,
   CircleHelp,
   Dialog,
-  Info,
   Input,
   Select,
   Slider,
@@ -196,15 +199,11 @@ function SecurityTabs({
   const current = ['session', 'info'].includes(tab) ? tab : 'auth';
   return (
     <>
-      <div className="os-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="安全设置">
+      <TabBar label="安全设置" className="os-tabs" variant="page">
         {Object.entries({ auth: '登录与认证', session: '会话设置', info: '信息安全' }).map(([id, label]) => (
-          <Button
-            variant="rimless"
-            embedded
+          <TabBar.Item
             key={id}
-            type="button"
-            role="tab"
-            aria-selected={id === current}
+            selected={id === current}
             onClick={() => {
               const url = new URL(location.href);
               url.searchParams.set('tab', id);
@@ -213,11 +212,11 @@ function SecurityTabs({
             }}
           >
             {label}
-          </Button>
+          </TabBar.Item>
         ))}
-      </div>
+      </TabBar>
       {current === 'auth' && (
-        <section className="org-hint">
+        <Alert className="org-hint" density="compact" tone="info">
           <div>
             <h3>身份认证策略</h3>
             <p>
@@ -227,7 +226,7 @@ function SecurityTabs({
             密码有效期和两步验证（MFA）由实际登录使用的身份提供商（Keycloak、飞书或
             Slack）统一执行。请在对应身份提供商中配置强制策略。
           </div>
-        </section>
+        </Alert>
       )}
       {current === 'session' && (
         <>
@@ -458,9 +457,8 @@ export function OrganizationSecurity({
         void save();
       }}
     >
-      <h2>{titles[page]}</h2>
-      <div className="org-hint">
-        <Info size={17} />
+      <PageHeader level={2} title={titles[page]} />
+      <Alert className="org-hint" density="compact" tone="info">
         <span>
           {hints[page]}
           {help && (
@@ -469,7 +467,7 @@ export function OrganizationSecurity({
             </Button>
           )}
         </span>
-      </div>
+      </Alert>
       {!saved ? (
         error ? (
           <Button
@@ -699,7 +697,7 @@ export function OrganizationSecurity({
       )}
       {notice && <p role="status">{notice}</p>}
       {(error || (invalid && (page !== 'watermark' || !custom || touched))) && (
-        <p role="alert">
+        <FormError as="p">
           {error || invalid}{' '}
           {error && saved && (
             <Button
@@ -713,7 +711,7 @@ export function OrganizationSecurity({
               重新加载
             </Button>
           )}
-        </p>
+        </FormError>
       )}
       {dialog && (
         <Dialog title={dialog} onClose={() => open('')}>

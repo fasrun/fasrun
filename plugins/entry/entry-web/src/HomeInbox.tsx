@@ -1,4 +1,5 @@
 import {
+  FormError,
   Textarea,
   ExecutionSpinner,
   overflowTooltip,
@@ -521,7 +522,7 @@ function Decision({
                   />
                 </label>
               )}
-              {error && <p role="alert">{error}</p>}
+              {error && <FormError as="p">{error}</FormError>}
             </div>
             <div className="hb-row fr-form-footer">
               {!done && actions.resolveTodo && (selected || free) && (

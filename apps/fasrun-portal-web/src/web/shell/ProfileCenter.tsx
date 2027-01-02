@@ -1,4 +1,5 @@
 import {
+  TabBar,
   DataTable,
   Checkbox,
   Input,
@@ -140,6 +141,15 @@ export function ProfileCenter(props: Props) {
   const navigation = props.notificationNavigation;
   const { name, email, summary, theme, toggle, logout, close, live, permissions, notify } = props;
   const [full, setFull] = useState(!!props.full);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 768px)');
+    if (!query) return;
+    const sync = () => setNarrow(query.matches);
+    sync();
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, []);
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const t = useText();
@@ -305,41 +315,29 @@ export function ProfileCenter(props: Props) {
   };
   const labels = [msg('个人资料与偏好'), msg('API 密钥 / PAT'), msg('账号安全与设备'), msg('消息与告警订阅')];
   const nav = (
-    <nav className="pc-nav" role="tablist" aria-orientation={full ? 'vertical' : 'horizontal'} aria-label={title}>
+    <TabBar
+      as="nav"
+      label={title}
+      className="pc-nav"
+      orientation={full && !narrow ? 'vertical' : 'horizontal'}
+      variant="page"
+    >
       {tabs.map((id, i) => (
-        <Button
-          variant="rimless"
-          embedded
+        <TabBar.Item
           key={id}
-          type="button"
-          role="tab"
           id={'pc-tab-' + id}
           aria-controls="pc-panel"
-          aria-selected={tab === id}
-          tabIndex={tab === id ? 0 : -1}
+          selected={tab === id}
           onClick={() => {
             setTab(id);
             pair(undefined);
           }}
-          onKeyDown={(e) => {
-            const dest = (
-              { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: 3 } as Record<
-                string,
-                number
-              >
-            )[e.key];
-            if (dest === undefined) return;
-            e.preventDefault();
-            const next = e.currentTarget.parentElement?.children[(dest + 4) % 4] as HTMLButtonElement;
-            next.click();
-            next.focus();
-          }}
         >
           {labels[i]}
           {data && (i === 1 || i === 2) && <small>{i === 1 ? tokens.length : clients.length}</small>}
-        </Button>
+        </TabBar.Item>
       ))}
-    </nav>
+    </TabBar>
   );
   const remove = async (ids: string[]) => {
     const result = await Promise.allSettled(ids.map((id) => api.revoke('clients', id)));

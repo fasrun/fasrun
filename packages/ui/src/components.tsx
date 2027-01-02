@@ -225,39 +225,123 @@ export function Card({
 
 export interface TabItem {
   readonly key: string;
-  readonly label: string;
+  readonly label: ReactNode;
   readonly badgeCount?: number;
+  readonly disabled?: boolean;
+  readonly controls?: string;
 }
-
-export interface TabBarProps {
-  readonly label: string;
+interface TabLayout {
+  as?: 'nav' | 'div';
+  label: string;
+  className?: string;
+  variant?: 'page' | 'drawer' | 'dialog' | 'pill';
+  orientation?: 'horizontal' | 'vertical';
+  /** Filters switch a view without owning an ARIA tabpanel. */
+  selectionMode?: 'tabs' | 'toggle';
+}
+export interface TabBarProps extends TabLayout {
   readonly tabs: readonly TabItem[];
   readonly activeKey: string;
   readonly onSelect: (key: string) => void;
 }
-
-export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
+const ToggleMode = createContext(false);
+function TabButton({
+  selected,
+  ...props
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'role' | 'type' | 'tabIndex'> & { selected: boolean }) {
+  const toggle = useContext(ToggleMode);
   return (
-    <div data-fasrun-page-tabs="" role="tablist" aria-label={label} className="fr-tab-bar">
-      {tabs.map((tab) => {
-        const selected = tab.key === activeKey;
-        return (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            id={`tab-${tab.key}`}
-            aria-selected={selected}
-            onClick={() => onSelect(tab.key)}
-          >
-            <span>{tab.label}</span>
-            {tab.badgeCount !== undefined ? <Badge color="gray" count={tab.badgeCount} selected={selected} /> : null}
-          </button>
-        );
-      })}
-    </div>
+    <button
+      {...props}
+      type="button"
+      role={toggle ? undefined : 'tab'}
+      aria-selected={toggle ? undefined : selected}
+      aria-pressed={toggle ? selected : undefined}
+      tabIndex={selected && !props.disabled ? 0 : -1}
+    />
   );
 }
+function TabStrip(props: TabBarProps | (TabLayout & { children: ReactNode })) {
+  const {
+    as: Container = 'div',
+    label,
+    variant = 'page',
+    orientation = 'horizontal',
+    selectionMode = 'tabs',
+    className,
+  } = props;
+  const vertical = orientation === 'vertical';
+  const ref = useRef<HTMLElement | null>(null);
+  const toggle = selectionMode === 'toggle';
+  useLayoutEffect(() => {
+    const buttons = ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)');
+    if (!buttons?.length) return;
+    const current =
+      Array.from(buttons).find((b) => b.getAttribute(toggle ? 'aria-pressed' : 'aria-selected') === 'true') ??
+      buttons[0];
+    buttons.forEach((b) => {
+      b.tabIndex = b === current ? 0 : -1;
+    });
+  });
+  return (
+    <ToggleMode.Provider value={toggle}>
+      <Container
+        ref={(node: HTMLElement | null) => {
+          ref.current = node;
+        }}
+        role={toggle ? 'group' : 'tablist'}
+        data-fasrun-page-tabs=""
+        data-variant={variant}
+        data-orientation={orientation}
+        aria-orientation={toggle ? undefined : orientation}
+        aria-label={label}
+        className={['fr-tab-bar', className].filter(Boolean).join(' ')}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+          const buttons = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)'),
+          );
+          const index = buttons.findIndex((button) => button === event.target);
+          if (index < 0) return;
+          const next =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? buttons.length - 1
+                : event.key === (vertical ? 'ArrowDown' : 'ArrowRight')
+                  ? (index + 1) % buttons.length
+                  : event.key === (vertical ? 'ArrowUp' : 'ArrowLeft')
+                    ? (index + buttons.length - 1) % buttons.length
+                    : undefined;
+          if (next === undefined) return;
+          event.preventDefault();
+          const button = buttons[next]!;
+          button.focus();
+          if (index !== next) button.click();
+        }}
+      >
+        {'tabs' in props
+          ? props.tabs.map((tab) => (
+              <TabButton
+                key={tab.key}
+                id={'tab-' + tab.key}
+                aria-controls={tab.controls}
+                selected={tab.key === props.activeKey}
+                disabled={!!tab.disabled}
+                onClick={() => props.onSelect(tab.key)}
+              >
+                <span>{tab.label}</span>
+                {tab.badgeCount !== undefined ? (
+                  <Badge color="gray" count={tab.badgeCount} selected={tab.key === props.activeKey} />
+                ) : null}
+              </TabButton>
+            ))
+          : props.children}
+      </Container>
+    </ToggleMode.Provider>
+  );
+}
+export const TabBar = Object.assign(TabStrip, { Item: TabButton });
 
 export interface TabularNumberProps {
   readonly value: string | number;

@@ -1,5 +1,7 @@
-import { Progress } from '@fasrun/ui';
 import {
+  FormError,
+  TabBar,
+  Progress,
   Button,
   Checkbox,
   Textarea,
@@ -140,7 +142,7 @@ export function Archive({
             只读可信历史参考 · 非强制约束 <code>trusted_reference</code>
           </p>
           {failed ? (
-            <p role="alert">暂时无法读取设计决策</p>
+            <FormError as="p">暂时无法读取设计决策</FormError>
           ) : !visible ? (
             <p role="status">正在读取设计决策…</p>
           ) : !visible.length ? (
@@ -271,7 +273,7 @@ function MainlineChange({ change, actions }: { change: SpecRepoChangeView; actio
           </Button>
         )
       )}
-      {error && <div role="alert">{error}</div>}
+      {error && <FormError as="div">{error}</FormError>}
     </article>
   );
 }
@@ -460,7 +462,7 @@ export function ConfirmChange({
         </p>
       )}
       <p>将创建受控变更工作，不会直接修改主干。PR 审批合并并同步后，现行规格才会更新。</p>
-      {error && <p role="alert">提交未完成，请检查仓库版本、进行中的变更和权限。</p>}
+      {error && <FormError as="p">提交未完成，请检查仓库版本、进行中的变更和权限。</FormError>}
     </Dialog>
   );
 }
@@ -631,20 +633,18 @@ export function Editor({
         )
       }
     >
-      <div className="spec-toolbar editor-tabs">
+      <TabBar label="规格编辑" className="spec-toolbar editor-tabs" variant="drawer" selectionMode="toggle">
         {['编辑表单', '变更预览 (Diff)'].map((text, n) => (
-          <Button
-            variant="rimless"
-            embedded
+          <TabBar.Item
             className={'df-pill' + (preview === !!n ? ' active' : '')}
             key={text}
-            aria-pressed={preview === !!n}
+            selected={preview === !!n}
             onClick={() => setPreview(!!n)}
           >
             {text}
-          </Button>
+          </TabBar.Item>
         ))}
-      </div>
+      </TabBar>
       {preConfirmCapabilities?.includes(cap) && (
         <div className="spec-notice warning">
           须事前确认领域 · {cap} 命中 Fasfile 事前确认规则，合并前需领域负责人确认。
@@ -875,14 +875,14 @@ export function Editor({
         </section>
       </form>
       {invalidTest && (
-        <small role="alert" className="spec-notice warning">
+        <FormError className="spec-notice warning" as="small">
           请检查测试函数与文件路径。文件应为仓库相对路径，不含 .. 或反斜杠。
-        </small>
+        </FormError>
       )}
       {!pairs && (
-        <small role="alert" className="spec-notice warning">
+        <FormError className="spec-notice warning" as="small">
           测试文件和测试函数需同时填写或同时留空。
-        </small>
+        </FormError>
       )}
       <div className="spec-checks" aria-label="规格合规预检">
         {checks.map(([text, ok], n) => (
@@ -893,7 +893,7 @@ export function Editor({
         ))}
       </div>
       {!precise && <small className="spec-notice warning">建议将模糊预期改为可量化结果，此提醒不阻止提交。</small>}
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       <footer className="drawer-footer">
         <div>
           {spec && (
@@ -937,7 +937,7 @@ export function Editor({
           }}
           footer={
             <>
-              {deleteFailed && <p role="alert">删除申请未提交，请核对仓库版本、权限与进行中的变更。</p>}
+              {deleteFailed && <FormError as="p">删除申请未提交，请核对仓库版本、权限与进行中的变更。</FormError>}
               <Button
                 variant="rimless"
                 embedded

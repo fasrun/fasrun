@@ -1,5 +1,5 @@
 import sheet from './UpgradeGuide.module.css';
-import { Button, Copy, Check } from '@fasrun/ui';
+import { FormError, Button, Copy, Check } from '@fasrun/ui';
 import { belowRecommended } from '@fasrun/plugin-environment-common';
 import type { MemberMachineItem, MemberMachinesPageProps } from './MemberMachinesPage.js';
 import { useId, useState, useEffect, useRef } from 'react';
@@ -45,7 +45,7 @@ export function UpgradeGuide({ address }: { address?: string | undefined }) {
           </Button>
         </div>
       ))}
-      {copied === 'error' && <span role="alert">复制失败，请手动复制</span>}
+      {copied === 'error' && <FormError as="span">复制失败，请手动复制</FormError>}
     </div>
   );
 }

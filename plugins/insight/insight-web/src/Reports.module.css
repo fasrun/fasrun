@@ -61,18 +61,6 @@
     border-radius: var(--fasrun-radius);
     box-shadow: var(--fasrun-shadow-sm);
   }
-  .analytics :global(.ip-heading) {
-    flex: 1 1 320px;
-  }
-  .analytics :global(.ip-heading) h1 {
-    font-size: var(--fasrun-font-size-xl);
-    line-height: 1.35;
-    font-weight: 600;
-    margin: 0 0 3px;
-  }
-  .analytics :global(.ip-heading) :global(.ip-sub) {
-    font-size: var(--fasrun-font-size-xs);
-  }
   .page:is(.costs, .activity) {
     display: flex;
     flex-direction: column;
@@ -98,14 +86,6 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .page :global(.ip-tabs) button {
-    flex: none;
-    padding: 0 10px;
-    height: 48px;
-  }
-  .page :global(.ip-tabs) button:focus-visible {
-    outline-offset: -2px;
-  }
   .page :global(.ip-tabs) :is(small, :global(.ip-count)) {
     font-size: var(--fasrun-font-size-2xs);
     color: inherit;
@@ -115,10 +95,6 @@
     max-width: 100%;
     flex-shrink: 0;
     padding-block: 8px;
-  }
-  .page [role='alert'] {
-    padding: 8px 20px;
-    color: var(--fasrun-color-danger);
   }
   .page details > summary {
     padding: 14px 20px;
@@ -1771,10 +1747,6 @@
     }
     .page :global(.ip-totals) {
       grid-template-columns: 1fr 1fr;
-    }
-    .page :global(.ip-tabs) button {
-      font-size: var(--fasrun-font-size-xs);
-      padding-inline: 6px;
     }
   }
 }

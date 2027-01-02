@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  TabBar,
   StatusBadge,
   DataTable,
   Inline,
@@ -144,46 +146,25 @@ export function WorkDetailPage({
         </Button>
         <div className={['wd-title wl', workList['list']].join(' ')}>
           <code>{work.key}</code>
-          <h1 ref={overflowTooltip}>{work.title}</h1>
+          <PageHeader.Title ref={overflowTooltip}>{work.title}</PageHeader.Title>
           <span className="wl-level">{work.autonomyLevel}</span>
           <Badge work={work} />
         </div>
       </header>
-      <div role="tablist" aria-label="工作详情" className="wd-tabs" data-fasrun-page-tabs="">
+      <TabBar label="工作详情" className="wd-tabs" variant="page">
         {tabs.map(([key, label, count], i) => (
-          <Button
-            variant="rimless"
-            embedded
+          <TabBar.Item
             key={key}
-            role="tab"
             id={prefix + key}
-            aria-selected={key === activeTab}
+            selected={key === activeTab}
             aria-controls={prefix + 'panel'}
-            tabIndex={key === activeTab ? 0 : -1}
             onClick={() => setActiveTab(key)}
-            onKeyDown={(e) => {
-              const index = (
-                {
-                  ArrowLeft: (i + tabs.length - 1) % tabs.length,
-                  ArrowRight: (i + 1) % tabs.length,
-                  Home: 0,
-                  End: tabs.length - 1,
-                } as Record<string, number>
-              )[e.key];
-              if (index === undefined) return;
-              e.preventDefault();
-              const next = tabs[index];
-              if (next) {
-                setActiveTab(next[0]);
-                document.getElementById(prefix + next[0])?.focus();
-              }
-            }}
           >
             {renderContext ? ['规格', '计划', '执行', '评审', '活动'][i] : label}
             {!renderContext && count !== null && <span>{count}</span>}
-          </Button>
+          </TabBar.Item>
         ))}
-      </div>
+      </TabBar>
       <div role="tabpanel" id={prefix + 'panel'} aria-labelledby={prefix + activeTab} tabIndex={0}>
         {renderContext?.(
           work.id,

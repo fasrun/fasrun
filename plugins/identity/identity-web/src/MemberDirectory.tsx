@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  TabBar,
   DataTable,
   Input,
   Avatar,
@@ -146,40 +148,25 @@ export function MemberDirectory<M extends Member, T extends Team>({
     invitations: tools.invitations?.count ?? 0,
   };
   const navigation = (
-    <div className="page-tabs-nav" data-fasrun-page-tabs="" role="tablist" aria-label="成员与角色">
-      {tabs.map(({ id: key, label }, i) => (
-        <Button
-          variant="rimless"
-          embedded
+    <TabBar label="成员与角色" className="page-tabs-nav" variant="page">
+      {tabs.map(({ id: key, label }) => (
+        <TabBar.Item
           key={key}
-          role="tab"
           className={active === key ? 'works-toolbar-current' : undefined}
           aria-current={active === key ? 'page' : undefined}
           id={id + key}
           aria-controls={id + 'panel'}
-          aria-selected={active === key}
-          tabIndex={active === key ? 0 : -1}
+          selected={active === key}
           onClick={() => {
             search('');
             onSelect(key);
           }}
-          onKeyDown={(event) => {
-            const next = (
-              { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>
-            )[event.key];
-            if (next === undefined) return;
-            event.preventDefault();
-            const target = tabs[(next + tabs.length) % tabs.length]!.id;
-            search('');
-            onSelect(target);
-            document.getElementById(id + target)?.focus();
-          }}
         >
           {key === 'invitations' && !tools['service-accounts'] ? '邀请与同步' : label}
           <span>{counts[key]}</span>
-        </Button>
+        </TabBar.Item>
       ))}
-    </div>
+    </TabBar>
   );
   const inGroup = view === 'groups';
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
@@ -279,7 +266,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
         ) : active === 'invitations' ? (
           <section className="mi-sheet">
             <header>
-              {dedicated ? <h2>账号集成</h2> : <nav>{memberTools}</nav>}
+              {dedicated ? <PageHeader level={2} title="账号集成" /> : <nav>{memberTools}</nav>}
               {createButton}
             </header>
             {tool && children}

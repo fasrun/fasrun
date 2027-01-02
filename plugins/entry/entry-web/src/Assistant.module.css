@@ -1027,13 +1027,6 @@
     border: none;
     background: transparent;
   }
-  :global(.as-block) {
-    border: 1px solid currentColor;
-    background: var(--fasrun-color-danger-bg);
-    color: var(--fasrun-color-danger-text);
-    padding: 10px;
-    border-radius: var(--fasrun-radius-overlay);
-  }
   :global(.as-tag),
   :global(.as-attachments) button {
     font-size: var(--fasrun-font-size-xs);

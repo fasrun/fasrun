@@ -1,5 +1,4 @@
-import { Progress } from '@fasrun/ui';
-import { Button } from '@fasrun/ui';
+import { FormError, Progress, Button } from '@fasrun/ui';
 import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 import type { TenantData } from './api/portal-api.js';
 export function RuntimeOverview({
@@ -16,10 +15,10 @@ export function RuntimeOverview({
   const { runtime: r, error } = exec;
   if (error)
     return (
-      <p role="alert">
+      <FormError as="p">
         {error}
         <Button onClick={exec.refresh}>重试</Button>
-      </p>
+      </FormError>
     );
   if (!r) return <section aria-busy="true" aria-label="实时运行概况" style={{ minHeight: 160 }} />;
   const { href, teams, token } = scope;
@@ -45,11 +44,11 @@ export function RuntimeOverview({
   return (
     <section aria-label="实时运行概况" className="ex-overview">
       {alert.map((t) => (
-        <aside role="alert" key={t.teamId}>
+        <FormError key={t.teamId} as="aside">
           {t.teamName} 待决定积压已达上限 {t.pendingCount} / {t.pendingLimit}
           ，已暂停主动与定时发起。人工发起的工作不受影响。
           <Button onClick={() => navigate('/todos?team=' + encodeURIComponent(t.teamId))}>前往收件箱 →</Button>
-        </aside>
+        </FormError>
       ))}
       {(r.operational || r.completedToday !== undefined) && (
         <div>
@@ -73,8 +72,10 @@ export function RuntimeOverview({
         </div>
       )}
       <div>
-        {!data.machines && data.permissions.has('work.view') && <p role="alert">机器在线水位加载失败，请刷新重试。</p>}
-        {data.budgetUnavailable && !budgets.length && <p role="alert">本月额度加载失败，请刷新重试。</p>}
+        {!data.machines && data.permissions.has('work.view') && (
+          <FormError as="p">机器在线水位加载失败，请刷新重试。</FormError>
+        )}
+        {data.budgetUnavailable && !budgets.length && <FormError as="p">本月额度加载失败，请刷新重试。</FormError>}
         {data.machines && (
           <article>
             <b>机器在线水位</b>

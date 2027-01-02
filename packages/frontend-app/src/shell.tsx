@@ -1,5 +1,7 @@
 import sheet from './shell.module.css';
 import {
+  PageHeader,
+  FormError,
   Inline,
   Drawer,
   FASRUN_EDITION,
@@ -186,13 +188,13 @@ export function FasrunPortalShell({
             {resolution.status === 'ok' ? (
               resolution.page.render(ctx)
             ) : resolution.status === 'forbidden' ? (
-              <section role="alert" data-testid="page-forbidden">
-                <h1>无权限访问</h1>
+              <FormError data-testid="page-forbidden" as="section">
+                <PageHeader.Title>无权限访问</PageHeader.Title>
                 <p>当前角色缺少访问「{resolution.page.title}」所需的权限。</p>
-              </section>
+              </FormError>
             ) : (
               <section data-testid="page-not-found">
-                <h1>页面不存在</h1>
+                <PageHeader.Title>页面不存在</PageHeader.Title>
                 <p>未找到路径：{currentPath}</p>
               </section>
             )}

@@ -1,5 +1,8 @@
 export const FEEDBACK_CSS = `
-.fr-alert{
+.fr-form-error{color:var(--fasrun-alert-error-text);font:var(--fasrun-alert-compact);overflow-wrap:anywhere}
+.fr-alert-title{font:var(--fasrun-alert-title)}
+.fr-alert[data-density=compact]{padding:6px 10px;font:var(--fasrun-alert-compact);gap:6px}
+.fr-alert{grid-auto-flow:column;grid-auto-columns:auto;
  display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;
  background:var(--fr-alert-bg);color:var(--fasrun-alert-text);font:var(--fasrun-alert-font);
  box-sizing:border-box;padding:10px 12px;border:1px solid var(--fr-alert-border);border-radius:var(--fasrun-alert-radius);

@@ -191,21 +191,10 @@
       margin: 6px 0 0;
       scrollbar-width: thin;
     }
-    & :global(.wd-tabs) button[role='tab'] {
-      padding: 0 14px;
-      height: 40px;
-      font-size: var(--fasrun-font-size-sm);
-      gap: 7px;
-      border-radius: 0;
-    }
     & :global(.wd-tabs) span {
       font-weight: 600;
       padding: 1px 6px;
       background: var(--wd-subtle);
-    }
-    & :global(.wd-tabs) [aria-selected='true'] {
-      color: var(--wd-accent);
-      border-bottom-color: currentColor;
     }
     & :global(.wd-tabs) [aria-selected='true'] span {
       background: var(--wd-soft);
@@ -2123,9 +2112,6 @@
         flex-wrap: wrap;
         gap: 6px;
         padding: 8px;
-      }
-      & :global(.wd-tabs) button[role='tab'] {
-        padding-inline: 8px;
       }
       & :global(.wd-crumb) {
         margin-inline: -14px;

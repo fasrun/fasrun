@@ -1,4 +1,4 @@
-import { Button, PullRequestLink, ExecutionSpinner } from '@fasrun/ui';
+import { Alert, Button, PullRequestLink, ExecutionSpinner } from '@fasrun/ui';
 import { mergeGuardLabel, mergeDecisionLabel, type MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -90,12 +90,12 @@ export function useInboxContext(todo: TodoItem | undefined, load: LoadWorkContex
     notice:
       load && id && !current?.data ? (
         current ? (
-          <div className="ib-notice" role="alert">
+          <Alert className="ib-notice" role="alert" density="compact" tone="danger">
             工作上下文加载失败{' '}
             <Button variant="rimless" embedded onClick={() => request((n) => n + 1)}>
               重试
             </Button>
-          </div>
+          </Alert>
         ) : (
           <small role="status">正在读取工作记录…</small>
         )

@@ -75,16 +75,14 @@ export function FilterBar({
   );
 }
 export interface PageShellProps extends PageHeaderProps {
-  tabs?: ReactNode;
   toolbar?: ReactNode;
   children: ReactNode;
 }
-export function PageShell({ tabs, toolbar, children, ...header }: PageShellProps) {
+export function PageShell({ toolbar, children, ...header }: PageShellProps) {
   return (
     <section className="fr-pattern-page">
       <Stack gap="4">
         <PageHeader {...header} />
-        {tabs}
         {toolbar}
         {children}
       </Stack>

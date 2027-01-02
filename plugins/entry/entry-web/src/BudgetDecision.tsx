@@ -1,5 +1,5 @@
 import styles from './Inbox.module.css';
-import { Textarea, Button, Inline } from '@fasrun/ui';
+import { FormError, Textarea, Button, Inline } from '@fasrun/ui';
 import { useState } from 'react';
 export interface InboxRelease {
   id: string;
@@ -55,7 +55,7 @@ export function BudgetDecision({
       <div>
         预计费用 {usd(item.estimatedCostUsd)} 预计累计 {usd(item.projectedSpendUsd)}
       </div>
-      {state === 'error' && <p role="alert">审批失败，请刷新后重试。</p>}
+      {state === 'error' && <FormError as="p">审批失败，请刷新后重试。</FormError>}
       {item.canDecide && decide && (
         <>
           <Textarea

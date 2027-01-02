@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button, Dialog, Input, Select } from '@fasrun/ui';
+import { FormError, Button, Dialog, Input, Select } from '@fasrun/ui';
 
 export function TeamCreateDialog({
   members,
@@ -91,9 +91,11 @@ export function TeamCreateDialog({
             ))}
           </Select>
         </label>
-        {invalidSlug && <p role="alert">团队标识须以小写字母或数字开头，仅支持小写字母、数字、短横线和下划线。</p>}
+        {invalidSlug && (
+          <FormError as="p">团队标识须以小写字母或数字开头，仅支持小写字母、数字、短横线和下划线。</FormError>
+        )}
         {preview && <p className="hint">预览模式，仅在当前页面生效。</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && <FormError as="p">{error}</FormError>}
       </form>
     </Dialog>
   );

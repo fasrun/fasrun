@@ -1,4 +1,4 @@
-import { Button, DataTable, Textarea, Input, FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
+import { TabBar, Button, DataTable, Textarea, Input, FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
 import { RemoveRow } from './ProcessConditions.js';
 import { useState } from 'react';
 import {
@@ -311,21 +311,18 @@ function GuidelineEditor({
       title={rule ? '编辑规范' : '新建规范'}
       disabled={!data.title.trim() || (!rule && !/^[a-z0-9-]{2,80}$/.test(data.slug)) || !data.contentMarkdown.trim()}
       tabs={
-        <div className="drawer-tabs">
+        <TabBar label="指南编辑" className="drawer-tabs" variant="drawer" selectionMode="toggle">
           {['编辑', '渲染预览'].map((t, i) => (
-            <Button
-              variant="rimless"
-              embedded
-              type="button"
+            <TabBar.Item
               className={'drawer-tab' + (preview === !!i ? ' active' : '')}
-              aria-pressed={preview === !!i}
+              selected={preview === !!i}
               key={t}
               onClick={() => show(!!i)}
             >
               {t}
-            </Button>
+            </TabBar.Item>
           ))}
-        </div>
+        </TabBar>
       }
       close={close}
       dirty={dirty}

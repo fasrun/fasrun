@@ -1,4 +1,4 @@
-import { Button, ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
+import { FormError, Button, ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
 import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun } from './RunStatus.js';
 import { useEffect, useState } from 'react';
@@ -43,7 +43,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
   });
   const feedback = (
     <>
-      {failed && <span role="alert">操作失败，请刷新后重试</span>}
+      {failed && <FormError as="span">操作失败，请刷新后重试</FormError>}
       {confirm && (
         <ConfirmDialog
           danger

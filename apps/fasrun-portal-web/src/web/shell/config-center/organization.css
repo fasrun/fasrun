@@ -1,27 +1,9 @@
 @layer fasrun.shell {
   /* Organization settings share controls, banners and density across the configuration center. */
-  .config-content .org-settings > h2 {
-    margin-bottom: 20px;
-  }
   .os-tabs {
     display: flex;
     overflow-x: auto;
     border-bottom: 1px solid var(--fasrun-border-default);
-  }
-  .os-tabs button {
-    background: none;
-    border: 0;
-    border-bottom: 3px solid transparent;
-    height: 48px;
-    padding: 0 10px;
-    font: inherit;
-    white-space: nowrap;
-    color: var(--fasrun-color-text-secondary);
-    cursor: pointer;
-  }
-  .os-tabs button[aria-selected='true'] {
-    border-color: currentColor;
-    color: var(--fasrun-brand-600);
   }
   .os-form section,
   .oa-page section {
@@ -37,8 +19,7 @@
     font-size: 12px;
     margin: 2px 0 10px;
   }
-  .os-form [role='status'],
-  .os-form [role='alert'] {
+  .os-form [role='status'] {
     margin: 10px 0;
   }
   .os-form .os-switch,
@@ -415,8 +396,7 @@
     border-radius: var(--fasrun-radius);
   }
   .os-link,
-  .oa-page button:not([class]):not([role='switch']),
-  .org-hint button {
+  .oa-page button:not([class]):not([role='switch']) {
     background: none;
     border: none;
     font: inherit;
@@ -836,7 +816,7 @@
   .om-attributes > label {
     font-weight: 500;
   }
-  .member-directory:has(.tm-detail) > .member-page-header {
+  .member-directory:has(.tm-detail) > header {
     display: none;
   }
   .member-directory .tm-detail {
@@ -881,9 +861,6 @@
   }
   .tm-detail .om-manage > button {
     height: 34px;
-  }
-  .tm-detail [role='alert'] {
-    color: var(--fasrun-color-danger);
   }
   .tm-detail [role='status'] {
     color: var(--fasrun-color-success);
@@ -950,35 +927,19 @@
       margin-top: 12px;
     }
   }
-  .member-page-header,
   .om-actions,
-  .member-page-header > span,
   .om-member,
   .om-body aside > div > button {
     display: flex;
     align-items: center;
     gap: 10px;
   }
-  .member-page-header,
   .om-actions {
     min-height: 68px;
     flex-shrink: 0;
     border-bottom: 1px solid var(--fasrun-border-default);
     padding: 12px 20px;
     flex-wrap: wrap;
-  }
-  .member-directory .member-page-header h2 {
-    font: var(--fasrun-type-title);
-    margin: 0;
-  }
-  .member-page-header > span {
-    margin-left: auto;
-    color: var(--fasrun-color-text-muted);
-    font-size: 12px;
-    gap: 5px;
-  }
-  .member-page-header i {
-    display: flex;
   }
   .om-page .om-actions {
     min-height: 60px;
@@ -1438,7 +1399,6 @@
     container-type: inline-size;
     --audit-accent: var(--fasrun-brand-600);
   }
-  .audit-head,
   .audit-tools,
   .audit-tools summary,
   .audit-search,
@@ -1454,19 +1414,10 @@
     align-items: center;
     gap: 8px;
   }
-  .audit-head,
   .audit-filters > div {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px;
-  }
-  .audit-head h2 {
-    font-size: 20px;
-    font-weight: 600;
-  }
-  .audit-head p {
-    font-size: 13px;
-    margin: 4px 0 0;
   }
   .audit-tools {
     margin: 0;

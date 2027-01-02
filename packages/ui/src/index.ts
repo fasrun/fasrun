@@ -4,7 +4,7 @@ export { Guidance, type GuidanceProps } from './Guidance.js';
 export { Tag, TAG_COLORS, type TagColor, type TagProps } from './Tag.js';
 export { AvatarGroup, AvatarIdentity, type AvatarGroupProps } from './AvatarGroup.js';
 export { Loading, type LoadingProps } from './Loading.js';
-export { Alert, type AlertProps } from './Alert.js';
+export { Alert, FormError, type FormErrorProps, type AlertProps } from './Alert.js';
 export { Progress, type ProgressProps } from './Progress.js';
 export { Switch, type SwitchProps } from './Switch.js';
 export { Textarea, type TextareaProps } from './Textarea.js';

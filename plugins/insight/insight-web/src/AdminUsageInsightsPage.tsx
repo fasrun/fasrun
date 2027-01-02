@@ -1,5 +1,6 @@
 import sheet from './AdminUsageInsightsPage.module.css';
 import {
+  FormError,
   Stack,
   Grid,
   DataTable,
@@ -218,7 +219,7 @@ export function AdminUsageInsightsPage({
           </div>
         }
       >
-        {failed && <p role="alert">导出失败，请检查权限后重试。</p>}
+        {failed && <FormError as="p">导出失败，请检查权限后重试。</FormError>}
 
         {csvPreview ? (
           <SectionCard

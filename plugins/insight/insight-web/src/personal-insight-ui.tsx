@@ -1,4 +1,7 @@
 import {
+  PageHeader,
+  FormError,
+  TabBar,
   StateView,
   Button,
   Checkbox,
@@ -133,21 +136,28 @@ export function Surface({
       data-testid={'page-personal-' + page}
       className={['ins-page', 'ins-' + page, styles['page'], styles[page]].join(' ')}
     >
-      <header className="ip-head">
-        <div className={tabs ? 'ip-sr' : 'ip-heading'}>
-          <h1>{title}</h1>
-          <div className="ip-sub">{subtitle}</div>
-        </div>
-        {tabs && (
-          <div className="ip-tabs" data-fasrun-page-tabs="" role="group" aria-label={title}>
-            {tabs}
+      <PageHeader
+        className="ip-head"
+        title={title}
+        srOnlyTitle={!!tabs}
+        subtitle={tabs ? null : subtitle}
+        badge={
+          tabs ? (
+            <>
+              <TabBar label={title} className="ip-tabs" variant="page" selectionMode="toggle">
+                {tabs}
+              </TabBar>
+              <span className="ip-sr">{subtitle}</span>
+            </>
+          ) : null
+        }
+        actions={
+          <div className="ip-line ip-actions" data-fasrun-page-actions="">
+            {controls}
           </div>
-        )}
-        <div className="ip-line ip-actions" data-fasrun-page-actions="">
-          {controls}
-        </div>
-      </header>
-      {error && <div role="alert">{error}</div>}
+        }
+      />
+      {error && <FormError as="div">{error}</FormError>}
       {children}
     </div>
   );

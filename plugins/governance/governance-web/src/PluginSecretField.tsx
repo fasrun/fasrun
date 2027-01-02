@@ -1,4 +1,4 @@
-import { Select, Input, Button } from '@fasrun/ui';
+import { FormError, Select, Input, Button } from '@fasrun/ui';
 import { useState } from 'react';
 
 export type GatewayRef = { secretRef: string; label: string; allowedDomains: string[] };
@@ -121,7 +121,7 @@ export function PluginSecretField({
             密钥值
             <Input required name="secretValue" type="password" autoComplete="new-password" maxLength={8192} />
           </label>
-          {error && <span role="alert">{error}</span>}
+          {error && <FormError as="span">{error}</FormError>}
           <div>
             <Button variant="rimless" embedded type="submit" disabled={saving || disabled}>
               保存凭据

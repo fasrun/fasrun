@@ -160,9 +160,6 @@
     border-radius: var(--fasrun-radius);
     box-shadow: var(--fasrun-shadow-md);
   }
-  .config-center > .config-content > [role='alert'] {
-    padding: 24px;
-  }
   .fr-shell .fr-body > .app-content-slot:has(> .config-center) {
     padding: 0;
     overflow: hidden;

@@ -49,26 +49,6 @@
     min-width: 0;
     white-space: normal;
   }
-  .tabs[role='tablist'] {
-    display: flex;
-    flex: none;
-    min-width: 0;
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    align-items: stretch;
-    gap: 6px;
-  }
-  .tabs[role='tablist'] button[role='tab'] {
-    flex: none;
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
-    height: 48px;
-    padding: 0 8px;
-    outline-offset: -3px;
-  }
   .tabs button span {
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-secondary);

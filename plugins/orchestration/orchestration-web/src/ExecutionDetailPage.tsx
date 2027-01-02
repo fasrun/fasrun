@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  FormError,
   Button,
   Input,
   Dialog,
@@ -237,9 +239,9 @@ function Execution({
           )}
         </div>
         <div className="title-row">
-          <h1 className="page-h1">
+          <PageHeader.Title className="page-h1">
             <span>{e.code}</span> · {e.workTitle}
-          </h1>
+          </PageHeader.Title>
           {repository && (
             <span className="repo-chip">
               <GitBranch size={13} />
@@ -375,9 +377,9 @@ function Execution({
         </section>
       )}
       {effectiveStatus === 'failed' && (
-        <div role="alert" className="status-banner danger" data-testid="execution-failure-banner">
+        <FormError className="status-banner danger" data-testid="execution-failure-banner" as="div">
           执行失败 · {e.failureReason}
-        </div>
+        </FormError>
       )}
       {effectiveStatus === 'cancelled' && (
         <div className="status-banner st-cancelled" data-testid="execution-cancelled-banner">

@@ -265,6 +265,8 @@ export function designRule(dimension, measure = false) {
         },
         JSXOpeningElement(/** @type {import('eslint').Rule.Node} */ node) {
           const el = expression(node);
+          if (dimension === 'rawControls' && expression(el.name)?.name === 'h1' && /Page\.tsx$/.test(file))
+            ctx.report({ node, message: '请使用 @fasrun/ui PageHeader 或 PageHeader.Title' });
           check(node, expression(el.name)?.name, el);
         },
         CallExpression(node) {

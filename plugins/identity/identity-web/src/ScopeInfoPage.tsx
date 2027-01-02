@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { TimezoneSelect } from './TimezoneSelect.js';
-import { ConfigSkeleton, Input, Button, Copy } from '@fasrun/ui';
+import { PageHeader, FormError, ConfigSkeleton, Input, Button, Copy } from '@fasrun/ui';
 import { ScopeLogoField } from './ScopeLogoField.js';
 import { readLogo } from './read-logo.js';
 import type { MemberApi } from './MemberManagement.js';
@@ -118,15 +118,15 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
   }
   if (!saved)
     return error ? (
-      <div role="alert">
+      <FormError as="div">
         {error} <Button onClick={() => retry((v) => v + 1)}>重试</Button>
-      </div>
+      </FormError>
     ) : (
       <ConfigSkeleton variant="form" />
     );
   return (
     <form className="team-info" onSubmit={(event) => void submit(event)} data-testid={'org-info'}>
-      <h2>{label}信息</h2>
+      <PageHeader level={2} title={<>{label}信息</>} />
       <label htmlFor={fieldId}>{label}名称</label>
       <Input
         count={{ current: length, limit }}
@@ -176,7 +176,7 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
       </div>
       <p>组织停用、归档与配额调整由平台管理配置统一管控。</p>
       {error ? (
-        <p role="alert">
+        <FormError as="p">
           {error}{' '}
           {
             <Button
@@ -188,7 +188,7 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
               重新加载
             </Button>
           }
-        </p>
+        </FormError>
       ) : notice ? (
         <p role="status">{notice}</p>
       ) : null}
@@ -249,12 +249,12 @@ export function OrganizationTimezone({ api, markDirty }: OrganizationInfoProps) 
   }
   return (
     <div className="team-info">
-      <h2>时区</h2>
+      <PageHeader level={2} title="时区" />
       {!saved ? (
         error ? (
-          <p role="alert">
+          <FormError as="p">
             {error} <Button onClick={() => retry((v) => v + 1)}>重试</Button>
-          </p>
+          </FormError>
         ) : (
           <ConfigSkeleton variant="form" heading={false} />
         )
@@ -291,7 +291,7 @@ export function OrganizationTimezone({ api, markDirty }: OrganizationInfoProps) 
             )}
           </div>
           {error ? (
-            <p role="alert">
+            <FormError as="p">
               {error}{' '}
               <Button
                 onClick={() => {
@@ -302,7 +302,7 @@ export function OrganizationTimezone({ api, markDirty }: OrganizationInfoProps) 
               >
                 重新加载
               </Button>
-            </p>
+            </FormError>
           ) : (
             notice && <p role="status">{notice}</p>
           )}

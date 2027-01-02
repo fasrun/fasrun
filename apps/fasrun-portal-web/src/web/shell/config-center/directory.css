@@ -24,11 +24,6 @@
   .oa-create .oa-form {
     width: calc(100% - 2 * var(--fr-dialog-inset));
   }
-  .oa-page .oa-form > .org-hint {
-    margin-top: 0;
-    min-height: 44px;
-    box-sizing: border-box;
-  }
   .oa-feedback {
     display: block;
     scroll-margin-block: 64px 20px;
@@ -60,16 +55,10 @@
     cursor: help;
     margin-left: -4px;
   }
-  .oa-detail .org-hint button {
-    vertical-align: middle;
-  }
   .oa-detail section {
     margin: 0;
     padding: 24px 0;
     border-bottom: 1px solid var(--fasrun-border-default);
-  }
-  .oa-detail .org-hint {
-    margin-bottom: 0;
   }
   .oa-detail h3 {
     font: var(--fasrun-type-label);
@@ -138,7 +127,6 @@
   .oa-overview h2 {
     font: var(--fasrun-type-title);
   }
-  .oa-feishu .org-hint,
   .oa-page .oa-feishu > section,
   .oa-feishu .oa-remove {
     margin: 0;
@@ -282,9 +270,6 @@
     min-width: 0;
     counter-reset: step;
   }
-  .oa-form .org-hint {
-    flex-wrap: wrap;
-  }
   .oa-form .org-hint a {
     color: var(--fasrun-color-accent);
   }
@@ -414,9 +399,6 @@
     margin: 10px calc(0px - var(--fr-dialog-inset)) 0;
     padding: 0 var(--fr-dialog-inset);
   }
-  .ods-header .os-tabs button {
-    height: 44px;
-  }
   .ods-header .os-tabs span {
     background: var(--fasrun-bg-subtle);
     border-radius: 10px;
@@ -474,7 +456,6 @@
       overflow: visible;
     }
   }
-  .ods-card > [role='alert'],
   .ods-card > p {
     margin: 16px;
   }
@@ -871,22 +852,6 @@
     overflow: auto;
     padding: 20px;
   }
-  .team-permissions > h2 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    overflow-wrap: anywhere;
-  }
-  .team-permissions > h2 button {
-    background: none;
-    padding: 0;
-    border: 0;
-    font: inherit;
-    color: var(--fasrun-color-text-secondary);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .team-permissions > h2 button:hover,
   .team-permissions .mi-link {
     color: var(--fasrun-brand-600);
   }
@@ -933,9 +898,6 @@
   }
   .team-create-form .fr-select-search input[role='combobox'] {
     padding-inline: 0 16px;
-  }
-  .team-create-form [role='alert'] {
-    color: var(--fasrun-color-danger);
   }
   [role='dialog']:has(#edit-team) {
     width: min(520px, calc(100vw - 32px));
@@ -1129,16 +1091,9 @@
     align-items: center;
     margin-top: 12px;
   }
-  .org-mail-dialog [role='alert'],
   .omail-notice {
     margin: 0;
     padding: 8px var(--fr-dialog-inset);
-  }
-  .org-mail-dialog [role='alert'] {
-    color: var(--fasrun-color-danger);
-  }
-  .org-mail-dialog fieldset [role='alert'] {
-    padding: 0;
   }
   .org-mail-dialog fieldset .omail-port-warning {
     color: var(--fasrun-color-warning);
@@ -1329,11 +1284,6 @@
     justify-content: space-between;
     margin-block: 10px;
   }
-  .team-permissions h2 [data-fasrun-button-variant] {
-    height: 30px;
-    min-height: 30px;
-    margin-left: auto;
-  }
 
   .api-list {
     overflow-x: auto;
@@ -1448,9 +1398,6 @@
     margin: 0;
     min-width: 0;
   }
-  .credential-editor .org-hint {
-    margin: 0 0 12px;
-  }
   .credential-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1473,9 +1420,6 @@
   }
   .credential-fields input:read-only {
     color: var(--fasrun-color-text-muted);
-  }
-  .credential-editor [role='alert'] {
-    color: var(--fasrun-color-danger);
   }
   .credential-search,
   .credential-scopes td > div,
@@ -1636,13 +1580,6 @@
     margin-inline: calc(-1 * var(--fr-dialog-inset, 20px));
     padding-inline: var(--fr-dialog-inset, 20px);
   }
-  .om-invite .org-hint {
-    min-height: 44px;
-    box-sizing: border-box;
-  }
-  .om-invite .fr-overlay-content > .org-hint {
-    margin: 0 0 var(--fr-dialog-spacing, 10px);
-  }
   .om-link {
     display: grid;
     grid-template-columns: minmax(84px, 18%) minmax(0, 1fr);
@@ -1679,8 +1616,7 @@
   .om-link .expired {
     text-decoration: line-through;
   }
-  .om-link .om-expired,
-  :is(.om-invite, .om-receipts) [role='alert'] {
+  .om-link .om-expired {
     color: var(--fasrun-color-danger);
   }
   .om-invite .om-link button,

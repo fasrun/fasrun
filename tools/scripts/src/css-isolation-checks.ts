@@ -147,6 +147,8 @@ export function inspectCss(path: string, source: string) {
         ((parent && anchors.has(parent)) || node.selectors.every((s) => anchored(withoutLiterals(s))));
       if (local) anchors.add(node);
       const selector = withoutLiterals(node.selector);
+      if (/\.(?:pa-heading|member-page-header|cx-heading|wl-header|page-header)(?![\w-])/.test(selector))
+        reject(node, 'privatePageHeader', 'use PageHeader from @fasrun/ui');
       if (/:global\b/.test(selector)) increment(local ? 'scopedGlobalSelectors' : 'unscopedGlobalSelectors');
       if (/\.(?:fr|fasrun)-[\w-]/.test(selector)) increment('uiInternalPiercing');
     }

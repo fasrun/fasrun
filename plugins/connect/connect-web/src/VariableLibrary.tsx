@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Input, Select, Switch, ConfirmDialog, Drawer } from '@fasrun/ui';
+import { PageHeader, Alert, Button, Input, Select, Switch, ConfirmDialog, Drawer } from '@fasrun/ui';
 import type { RuntimeVariableView, RuntimeVariableInput } from '@fasrun/plugin-connect-common';
 export type { RuntimeVariableInput, RuntimeVariableView } from '@fasrun/plugin-connect-common';
 interface LibraryApi {
@@ -34,24 +34,30 @@ export function VariableLibrary({ api, team }: { api: LibraryApi; team?: string 
   const warning = <Alert tone="danger">操作未完成，请核对变量名、授权和密钥服务后重试。</Alert>;
   return (
     <section className="pa-panel">
-      <div className="pa-heading">
-        <h2>{team ? '团队变量覆写' : '变量与密钥库'}</h2>
-        <div className="pa-actions">
-          <Button loading={busy} onClick={() => void reload()}>
-            {rows ? '刷新' : '查看变量'}
-          </Button>
-          {!team && (
-            <Button
-              onClick={() => {
-                choose('secret');
-                open(null);
-              }}
-            >
-              新增变量或密钥
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        level={2}
+        density="compact"
+        title={team ? '团队变量覆写' : '变量与密钥库'}
+        actions={
+          <>
+            <div className="pa-actions">
+              <Button loading={busy} onClick={() => void reload()}>
+                {rows ? '刷新' : '查看变量'}
+              </Button>
+              {!team && (
+                <Button
+                  onClick={() => {
+                    choose('secret');
+                    open(null);
+                  }}
+                >
+                  新增变量或密钥
+                </Button>
+              )}
+            </div>
+          </>
+        }
+      />
       <p>
         密钥仅显示 SHA-256 指纹。通过 <code>{'${{ vars.KEY }}'}</code> 或 <code>{'${{ secrets.KEY }}'}</code> 引用。
       </p>
@@ -59,31 +65,39 @@ export function VariableLibrary({ api, team }: { api: LibraryApi; team?: string 
       {rows?.length === 0 && <p>暂无变量或密钥</p>}
       {rows?.map((r) => (
         <article key={r.key} className="pa-form">
-          <div className="pa-heading">
-            <strong>
-              {r.key} · {r.kind === 'secret' ? '密钥' : '变量'}
-            </strong>
-            <div className="pa-actions">
-              {team && !r.allowTeamOverride ? (
-                '继承自组织 · 只读'
-              ) : (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    choose(r.kind);
-                    open(r);
-                  }}
-                >
-                  {team ? '设置覆写' : r.kind === 'secret' ? '轮换或设置' : '编辑'}
-                </Button>
-              )}
-              {(!team || r.teamOverride !== null) && (
-                <Button disabled={busy} onClick={() => confirm(r.key)}>
-                  {team ? '恢复继承' : '删除'}
-                </Button>
-              )}
-            </div>
-          </div>
+          <PageHeader
+            level={3}
+            density="compact"
+            title={
+              <>
+                {r.key} · {r.kind === 'secret' ? '密钥' : '变量'}
+              </>
+            }
+            actions={
+              <>
+                <div className="pa-actions">
+                  {team && !r.allowTeamOverride ? (
+                    '继承自组织 · 只读'
+                  ) : (
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        choose(r.kind);
+                        open(r);
+                      }}
+                    >
+                      {team ? '设置覆写' : r.kind === 'secret' ? '轮换或设置' : '编辑'}
+                    </Button>
+                  )}
+                  {(!team || r.teamOverride !== null) && (
+                    <Button disabled={busy} onClick={() => confirm(r.key)}>
+                      {team ? '恢复继承' : '删除'}
+                    </Button>
+                  )}
+                </div>
+              </>
+            }
+          />
           {r.description && <p>{r.description}</p>}
           <div className="pa-form fr-variable-values">
             {team && (

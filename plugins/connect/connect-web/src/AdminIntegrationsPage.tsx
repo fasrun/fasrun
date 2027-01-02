@@ -1,6 +1,9 @@
 import connectorsCss from './Connectors.module.css';
 import connectorWorkspaceCss from './ConnectorWorkspace.module.css';
 import {
+  PageHeader,
+  FormError,
+  Alert,
   Checkbox,
   TabBar,
   Input,
@@ -8,7 +11,6 @@ import {
   Activity,
   ArrowLeft,
   Button,
-  Info,
   List,
   LayoutDashboard,
   ConfirmDialog,
@@ -145,7 +147,7 @@ function SyncMappings(api: AdminIntegrationsPageProps) {
       active = false;
     };
   }, [syncSources]);
-  if (error) return <p role="alert">无法读取插件映射，请检查集成权限。</p>;
+  if (error) return <FormError as="p">无法读取插件映射，请检查集成权限。</FormError>;
   if (!items?.length) return <p>{items ? '请先启用并配置组织级 Linear 或飞书多维表格插件。' : '正在读取插件映射…'}</p>;
   return (
     <section>
@@ -556,24 +558,29 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       }}
     >
       {chrome}
-      <header className="cx-heading">
-        <h1>{msg('系统集成')}</h1>
-        <div className="page-actions" data-fasrun-page-actions="">
-          <Button
-            size="sm"
-            data-testid="cx-verify-all"
-            disabled={busy || !available.length || (!preview && !props.onVerify)}
-            onClick={() => void check(available, 'all')}
-          >
-            <RefreshCw size={14} className={operation === 'all' ? 'c9-busy' : ''} />
-            {msg(operation === 'all' ? '处理中…' : '全部验证')}
-          </Button>
-          {credentialButton}
-        </div>
-      </header>
+      <PageHeader
+        className="cx-heading"
+        level={1}
+        title={msg('系统集成')}
+        actions={
+          <>
+            <div className="page-actions" data-fasrun-page-actions="">
+              <Button
+                size="sm"
+                data-testid="cx-verify-all"
+                disabled={busy || !available.length || (!preview && !props.onVerify)}
+                onClick={() => void check(available, 'all')}
+              >
+                <RefreshCw size={14} className={operation === 'all' ? 'c9-busy' : ''} />
+                {msg(operation === 'all' ? '处理中…' : '全部验证')}
+              </Button>
+              {credentialButton}
+            </div>
+          </>
+        }
+      />
 
-      <div className="org-hint">
-        <Info size={16} aria-hidden="true" />
+      <Alert className="org-hint" density="compact" tone="info">
         <span>
           {msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')} {msg('飞书、Slack 等企业账号与消息通知请前往')}{' '}
           <a href="/admin/accounts">{msg('账号集成')}</a>
@@ -595,7 +602,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           )}{' '}
           管理。
         </span>
-      </div>
+      </Alert>
       <section className="kpi-grid">
         {cards.map(([name, value, description], idx) => {
           const content = (
@@ -676,21 +683,19 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             >
               {msg(batch ? '退出批量' : '批量选择')}
             </Button>
-            <div className="segmented-tabs">
+            <TabBar label="集成视图" className="segmented-tabs" variant="pill" selectionMode="toggle">
               {['表格', '卡片'].map((v) => (
-                <Button
-                  variant="rimless"
-                  embedded
+                <TabBar.Item
                   key={v}
-                  aria-pressed={view === v}
+                  selected={view === v}
                   className={'tab-btn' + (view === v ? ' active' : '')}
                   onClick={() => setView(v)}
                 >
                   {v === '表格' ? <List size={14} /> : <LayoutDashboard size={14} />}
                   {msg(v)}
-                </Button>
+                </TabBar.Item>
               ))}
-            </div>
+            </TabBar>
           </div>
         </div>
         {batch && (

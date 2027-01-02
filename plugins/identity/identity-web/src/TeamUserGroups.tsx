@@ -1,4 +1,15 @@
-import { DataTable, ConfigSkeleton, Input, Button, ConfirmDialog, Dialog, Plus, Avatar } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  DataTable,
+  ConfigSkeleton,
+  Input,
+  Button,
+  ConfirmDialog,
+  Dialog,
+  Plus,
+  Avatar,
+} from '@fasrun/ui';
 import { DirectoryMenu } from './DirectoryMenu.js';
 import {
   TeamMemberPicker,
@@ -110,7 +121,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
     }
   }
   const message = error && (
-    <p role="alert">
+    <FormError as="p">
       {error}{' '}
       <Button
         size="xs"
@@ -121,7 +132,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
       >
         刷新
       </Button>
-    </p>
+    </FormError>
   );
   if (!data) return message || <ConfigSkeleton />;
   const action = (
@@ -132,19 +143,25 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
   return (
     <div className="team-user-groups">
       <aside>
-        <header>
-          <h2>用户组</h2>
-          <Button
-            iconOnly
-            size="sm"
-            variant="primary"
-            disabled={busy}
-            aria-label="新建用户组"
-            onClick={() => open('创建用户组')}
-          >
-            <Plus size={16} />
-          </Button>
-        </header>
+        <PageHeader
+          level={2}
+          density="compact"
+          title="用户组"
+          actions={
+            <>
+              <Button
+                iconOnly
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                aria-label="新建用户组"
+                onClick={() => open('创建用户组')}
+              >
+                <Plus size={16} />
+              </Button>
+            </>
+          }
+        />
 
         <DirectorySearch label="搜索用户组" value={filter} change={setFilter} />
         {groups.map((g) => (
@@ -178,15 +195,23 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
         {!editor && message}
         {group ? (
           <>
-            <header>
-              <h2>
-                {group.name} <small>({members.size})</small>
-              </h2>
-              <DirectorySearch label="搜索用户名、邮箱" value={search} change={setSearch} />
-              <Button size="sm" variant="primary" onClick={() => open('添加成员')}>
-                添加成员
-              </Button>
-            </header>
+            <PageHeader
+              level={2}
+              density="compact"
+              title={
+                <>
+                  {group.name} <small>({members.size})</small>
+                </>
+              }
+              actions={
+                <>
+                  <DirectorySearch label="搜索用户名、邮箱" value={search} change={setSearch} />
+                  <Button size="sm" variant="primary" onClick={() => open('添加成员')}>
+                    添加成员
+                  </Button>
+                </>
+              }
+            />
             <DataTable>
               <thead>
                 <tr>

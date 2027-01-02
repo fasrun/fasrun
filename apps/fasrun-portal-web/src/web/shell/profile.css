@@ -21,7 +21,6 @@
   .pc-item,
   .pc-foot,
   .pc-nav,
-  .pc-nav button,
   .pc-foot button,
   .pc-item button,
   .pc-expand,
@@ -81,7 +80,6 @@
     font-size: 12px;
   }
   .pc-expand,
-  .pc-nav button,
   .pc-item button:is(:not(.fr-btn), [data-embedded]),
   .pc-foot button,
   .pc-info button {
@@ -108,17 +106,6 @@
     padding: 10px 24px;
     border-bottom: 1px solid var(--fasrun-border-subtle);
   }
-  .pc-nav button {
-    gap: 6px;
-    flex: none;
-    color: var(--fasrun-color-text-secondary);
-    height: 33px;
-    white-space: nowrap;
-    border-radius: var(--fasrun-radius, 3px);
-    padding: 7px 12px;
-    font-size: var(--fasrun-font-size-sm);
-  }
-  .pc-nav button:hover,
   .pc-expand:hover {
     background: var(--fasrun-bg-canvas);
   }
@@ -141,18 +128,9 @@
     line-height: 1.4;
     border: 0;
   }
-  .pc-nav button[aria-selected='true'] {
-    background: var(--fasrun-color-primary-weak);
-    color: var(--fasrun-color-primary);
-    font-weight: 600;
-  }
   .pc-nav button[aria-selected='true'] small {
     background: var(--fasrun-color-primary);
     color: var(--fasrun-color-text-inverse);
-  }
-  .pc-nav button[aria-selected='true'] {
-    background: var(--fasrun-color-primary-weak);
-    color: var(--fasrun-color-primary-text);
   }
   :is(.pc-nav button:not([aria-selected='true']), .pc-pill) {
     color: var(--fasrun-color-text-secondary);
@@ -290,11 +268,6 @@
     padding: 0;
     gap: 4px;
     border: 0;
-  }
-  .pc-layout .pc-nav button {
-    height: auto;
-    padding: 10px 14px;
-    justify-content: space-between;
   }
   .pc-layout .pc-body {
     padding: 0 0 48px;

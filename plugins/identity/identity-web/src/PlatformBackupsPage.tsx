@@ -1,4 +1,16 @@
-import { Checkbox, Alert, Button, DatePicker, Input, Select, Drawer, Switch, Textarea } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  Checkbox,
+  Alert,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Drawer,
+  Switch,
+  Textarea,
+} from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BACKUP_STALE_THRESHOLD_HOURS,
@@ -223,29 +235,32 @@ export function PlatformBackupsPage({
   }
   return (
     <div className="pa-page" data-testid="page-platform-backups">
-      <header className="pa-heading">
-        <div>
-          <h1>备份与恢复演练</h1>
-          <p>全量备份超过 {BACKUP_STALE_THRESHOLD_HOURS} 小时或 WAL 归档异常时触发告警。</p>
-        </div>
-        {canEdit && onSaveBackupStatus && (
-          <div className="pa-actions">
-            <Button onClick={() => open('drill')}>登记六步恢复演练</Button>
-            <Button variant="primary" onClick={() => open('inspection')}>
-              更新备份巡检状态
-            </Button>
-          </div>
-        )}
-        {!onSaveBackupStatus && canEdit !== false && (!external || onUpdateWalHealth) && (
-          <Button data-testid="c18-toggle-wal-btn" onClick={simulate}>
-            {s.walArchiveHealthy ? '模拟 WAL 归档失败' : '恢复 WAL 归档健康'}
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        level={1}
+        title="备份与恢复演练"
+        subtitle={<>全量备份超过 {BACKUP_STALE_THRESHOLD_HOURS} 小时或 WAL 归档异常时触发告警。</>}
+        actions={
+          <>
+            {canEdit && onSaveBackupStatus && (
+              <div className="pa-actions">
+                <Button onClick={() => open('drill')}>登记六步恢复演练</Button>
+                <Button variant="primary" onClick={() => open('inspection')}>
+                  更新备份巡检状态
+                </Button>
+              </div>
+            )}
+            {!onSaveBackupStatus && canEdit !== false && (!external || onUpdateWalHealth) && (
+              <Button data-testid="c18-toggle-wal-btn" onClick={simulate}>
+                {s.walArchiveHealthy ? '模拟 WAL 归档失败' : '恢复 WAL 归档健康'}
+              </Button>
+            )}
+          </>
+        }
+      />
       {critical ? (
-        <div data-testid="c18-backup-alert-banner" role="alert">
+        <FormError data-testid="c18-backup-alert-banner" as="div">
           <Alert tone="warning">{report.alerts.join(' · ') || 'WAL 归档异常，请检查备份状态。'}</Alert>
-        </div>
+        </FormError>
       ) : (
         <p className="pa-healthy" data-testid="c18-backup-ok-banner" role="status">
           备份与 WAL 归档正常

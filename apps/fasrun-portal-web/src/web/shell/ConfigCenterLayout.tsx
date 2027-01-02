@@ -1,4 +1,5 @@
 import {
+  PageHeader,
   Button,
   Input,
   Select,
@@ -313,7 +314,7 @@ export function ConfigCenterLayout({
       data-theme={dark ? 'dark' : 'light'}
     >
       <header>
-        <h1>{title}</h1>
+        <PageHeader.Title>{title}</PageHeader.Title>
         {!platform && !team && center.orgs.length > 1 && (
           <Select
             aria-label="切换组织"

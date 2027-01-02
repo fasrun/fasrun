@@ -52,6 +52,17 @@ export default [
       'no-restricted-syntax': [
         'error',
         ...overlaySyntax,
+        { selector: "JSXAttribute[name.name='data-fasrun-page-tabs']", message: 'Use TabBar from @fasrun/ui.' },
+        {
+          selector:
+            "JSXAttribute[name.name='role'] :matches(Literal[value=/^(tab|tablist)$/], TemplateElement[value.raw=/^(tab|tablist)$/])",
+          message: 'Use TabBar from @fasrun/ui.',
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role'] :matches(Literal[value='alert'], TemplateElement[value.raw='alert'])",
+          message: 'Use Alert or FormError from @fasrun/ui.',
+        },
         {
           selector:
             "JSXAttribute[name.name='role'] :matches(Literal[value=/^(alert)?dialog$/], TemplateElement[value.raw=/^(alert)?dialog$/])",

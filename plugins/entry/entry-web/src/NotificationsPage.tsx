@@ -1,5 +1,5 @@
 import notificationsCss from './Notifications.module.css';
-import { Button, RefreshCw, Select, useFasrunLocale } from '@fasrun/ui';
+import { FormError, Button, RefreshCw, Select, useFasrunLocale } from '@fasrun/ui';
 // B17 Notifications Panel ("通知") separated from actionable todos, with unread/saved filters & channel delivery status badges (SF-7 T008, D-4, D-8, 1.6 Figma).
 import { useEffect, useState } from 'react';
 import type { NotificationItem, NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
@@ -181,12 +181,12 @@ export function NotificationsPage({
           </div>
         )}
         {error && (
-          <p role="alert">
+          <FormError as="p">
             {error}{' '}
             <Button variant="rimless" embedded onClick={onRefresh}>
               {msg('重试')}
             </Button>
-          </p>
+          </FormError>
         )}
         {[...groups].map(([day, entries]) => (
           <section key={day}>

@@ -1,5 +1,7 @@
 import sheet from './CreateWorkPage.module.css';
 import {
+  PageHeader,
+  FormError,
   Grid,
   Radio,
   Textarea,
@@ -358,31 +360,36 @@ function StandaloneWorkPage({
   const alerts = (
     <>
       {autonomyExceedsOrg ? (
-        <div role="alert" data-testid="create-work-autonomy-warning" className={sheet['create-work-autonomy-warning']}>
+        <FormError
+          data-testid="create-work-autonomy-warning"
+          className={sheet['create-work-autonomy-warning']}
+          as="div"
+        >
           当前所选自主等级 {autonomyLevel} 超出组织安全上限 {orgMaxAutonomyLevel}，无法提交。
-        </div>
+        </FormError>
       ) : null}
 
       {errorMessage ? (
-        <div role="alert" data-testid="create-work-error" className={sheet['create-work-error']}>
+        <FormError data-testid="create-work-error" className={sheet['create-work-error']} as="div">
           {errorMessage}
-        </div>
+        </FormError>
       ) : null}
     </>
   );
   return (
     <div data-testid="page-create-work" className={sheet['page-create-work']}>
-      <header data-fasrun-page-actions="" className={sheet['header']}>
-        <div>
-          <h1 className={sheet['title']}>发起工作</h1>
-          <p className={sheet['description']}>
-            {orgName} · 通过工作台直接创建新工作，提交即签发当前触发成员的不可变授权记录
-          </p>
-        </div>
-        <Button variant="secondary" onClick={onCancel}>
-          返回我的工作
-        </Button>
-      </header>
+      <PageHeader
+        level={1}
+        title="发起工作"
+        subtitle={<>{orgName} · 通过工作台直接创建新工作，提交即签发当前触发成员的不可变授权记录</>}
+        actions={
+          <>
+            <Button variant="secondary" onClick={onCancel}>
+              返回我的工作
+            </Button>
+          </>
+        }
+      />
 
       <form
         onSubmit={handleSubmit}

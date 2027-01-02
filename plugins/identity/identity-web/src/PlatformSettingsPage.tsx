@@ -1,4 +1,15 @@
-import { DataTable, ConfigSkeleton, Select, Input, Button, TabBar, Alert, Switch } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  DataTable,
+  ConfigSkeleton,
+  Select,
+  Input,
+  Button,
+  TabBar,
+  Alert,
+  Switch,
+} from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   RETENTION_MINIMUM_DAYS,
@@ -38,7 +49,7 @@ export function PlatformSettingsPage(props: PlatformSettingsPageProps) {
     };
   }, [props.api]);
   if (props.api && !doc)
-    return failed ? <p role="alert">平台设置加载失败，请刷新重试</p> : <ConfigSkeleton variant="form" />;
+    return failed ? <FormError as="p">平台设置加载失败，请刷新重试</FormError> : <ConfigSkeleton variant="form" />;
   return <SettingsForm {...props} {...(doc ? { initialSettings: doc } : {})} />;
 }
 const tabs = [
@@ -134,12 +145,7 @@ function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveS
   }
   return (
     <div className="pa-page" data-testid="page-platform-settings">
-      <header className="pa-heading">
-        <div>
-          <h1>平台基础设置</h1>
-          <p>管理平台访问、数据保留、通知与插件来源。</p>
-        </div>
-      </header>
+      <PageHeader level={1} title="平台基础设置" subtitle="管理平台访问、数据保留、通知与插件来源。" />
       <TabBar
         label="平台基础设置"
         tabs={tabs}

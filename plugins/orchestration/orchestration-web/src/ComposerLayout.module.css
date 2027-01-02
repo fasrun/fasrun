@@ -90,12 +90,6 @@
     & :global(.wc-actions) button {
       flex: none;
     }
-    & [role='alert'] {
-      padding: 8px;
-      color: var(--fasrun-color-text-primary);
-      background: var(--orch-tint);
-      overflow-wrap: anywhere;
-    }
     & :global(.wc-route) {
       padding: 8px 10px;
       border: 1px solid var(--orch-line);

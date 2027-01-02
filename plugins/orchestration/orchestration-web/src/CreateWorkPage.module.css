@@ -54,23 +54,6 @@
     display: grid;
     gap: var(--fasrun-space-4);
   }
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--fasrun-space-3);
-  }
-  .title {
-    margin: 0;
-    font-size: var(--fasrun-font-size-2xl);
-    font-weight: 600;
-  }
-  .description {
-    margin: var(--fasrun-space-1) 0 0;
-    font-size: var(--fasrun-font-size-sm);
-    color: var(--fasrun-color-text-secondary);
-  }
   .fields {
     display: grid;
     gap: 14px;

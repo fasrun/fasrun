@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Input, Select, Textarea } from '@fasrun/ui';
+import { FormError, Button, Checkbox, Input, Select, Textarea } from '@fasrun/ui';
 import {
   WorkflowNodeSchema,
   ConditionExpressionSchema,
@@ -109,7 +109,7 @@ function Mapping({
           </Button>
         </div>
       ))}
-      {issue && <small role="alert">{issue}</small>}
+      {issue && <FormError as="small">{issue}</FormError>}
       <Button
         onClick={() => {
           let n = rows.length + 1;
@@ -234,9 +234,9 @@ function JsonEditor({ title, value, commit }: { title: string; value: unknown; c
         }}
       />
       {error && (
-        <small role="alert" data-invalid-json>
+        <FormError data-invalid-json as="small">
           请修正 JSON 格式或字段
-        </small>
+        </FormError>
       )}
     </label>
   );

@@ -1,4 +1,4 @@
-import { DataTable, Input, Button, RefreshCw } from '@fasrun/ui';
+import { FormError, DataTable, Input, Button, RefreshCw } from '@fasrun/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { parse } from 'yaml';
 import type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
@@ -152,9 +152,9 @@ export function RepositoryMap({
         <p className="rt-sub">tree-sitter 确定性增量解析 · 不调用 LLM · 遵循内容排除规则</p>
         {loading && <p role="status">正在读取主干地图…</p>}
         {error && (
-          <p role="alert" className="rp-bad">
+          <FormError className="rp-bad" as="p">
             {error}
-          </p>
+          </FormError>
         )}
         {map ? (
           <>

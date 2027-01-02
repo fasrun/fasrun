@@ -1,4 +1,4 @@
-import { Select, Button, Input, DataTable } from '@fasrun/ui';
+import { FormError, Select, Button, Input, DataTable } from '@fasrun/ui';
 import { workTracePath as tracePath } from '@fasrun/plugin-orchestration-web';
 import { useEffect, useState } from 'react';
 import { AdminTracesPage } from '@fasrun/plugin-insight-web';
@@ -77,10 +77,10 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
   const { runtime: r, refresh } = exec;
   if (exec.error)
     return (
-      <p role="alert">
+      <FormError as="p">
         {exec.error}
         <Button onClick={refresh}>重试</Button>
-      </p>
+      </FormError>
     );
   if (!r) return <div aria-busy="true" />;
   const matches = (...parts: string[]) => parts.join(' ').toLowerCase().includes(q.trim().toLowerCase());
@@ -119,7 +119,7 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
         />
         <Button onClick={refresh}>刷新</Button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       <DataTable aria-label="排队与调度">
         <thead>
           <tr>
@@ -285,7 +285,7 @@ function TracesWorkbenchView({ scope, navigate, query, controls, visible, openWo
         )}
       </div>
       {result === null ? (
-        <p role="alert">链路或关卡指标加载失败，请刷新重试。</p>
+        <FormError as="p">链路或关卡指标加载失败，请刷新重试。</FormError>
       ) : result ? (
         <AdminTracesPage
           embedded

@@ -1,4 +1,4 @@
-import { WorkDetailLink, AlertTriangle } from '@fasrun/ui';
+import { Alert, WorkDetailLink } from '@fasrun/ui';
 import type { ReactNode } from 'react';
 import type { SpecDriftFindingView } from './types.js';
 
@@ -20,19 +20,22 @@ export function FailureCard({
   children?: ReactNode;
 }) {
   return (
-    <article className={'fail-callout' + (warning ? ' warn-type' : '')}>
-      <header className="fail-callout-title">
-        <strong>
-          <AlertTriangle size={14} aria-hidden="true" />
-          {title}
-        </strong>
-        {scenario && <span className={'pill mono ' + (warning ? 'pill-amber' : 'pill-red')}>{scenario}</span>}
-      </header>
+    <Alert
+      className={'fail-callout' + (warning ? ' warn-type' : '')}
+      density="compact"
+      tone={warning ? 'warning' : 'danger'}
+      title={
+        <div className="fail-callout-title">
+          <strong>{title}</strong>
+          {scenario && <span className={'pill mono ' + (warning ? 'pill-amber' : 'pill-red')}>{scenario}</span>}
+        </div>
+      }
+    >
       <div className="fail-source">检测来源：{source}</div>
       <p className="fail-callout-desc">{description}</p>
       {log && <pre className="fail-log-box">{log}</pre>}
       {children && <div className="fail-actions">{children}</div>}
-    </article>
+    </Alert>
   );
 }
 

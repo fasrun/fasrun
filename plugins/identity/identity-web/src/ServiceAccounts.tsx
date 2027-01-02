@@ -1,4 +1,4 @@
-import { Select, Input, Button, ConfirmDialog } from '@fasrun/ui';
+import { FormError, Select, Input, Button, ConfirmDialog } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import { TEAM_SERVICE_SCOPES, type ServiceAccountToken } from '@fasrun/plugin-identity-common';
 import type { MemberApi } from './MemberManagement.js';
@@ -67,7 +67,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
           创建服务账号
         </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <FormError as="p">{error}</FormError>}
       {secret && (
         <>
           <p>新 Token 仅展示一次，请立即复制并妥善保管。</p>

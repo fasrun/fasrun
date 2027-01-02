@@ -5,27 +5,6 @@
     gap: var(--fasrun-space-4);
     min-width: 0;
   }
-  .header {
-    display: grid;
-    gap: var(--fasrun-space-1);
-  }
-  .heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--fasrun-space-2);
-  }
-  .title {
-    margin: 0;
-    font: var(--fasrun-type-page-title);
-    color: var(--fasrun-color-text-primary);
-  }
-  .description {
-    margin: 0;
-    font-size: var(--fasrun-font-size-sm);
-    color: var(--fasrun-color-text-secondary);
-  }
   .scope {
     margin: 0;
     font-size: var(--fasrun-font-size-sm);

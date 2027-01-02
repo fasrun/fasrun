@@ -220,21 +220,6 @@
     max-width: 100%;
     overflow-x: auto;
   }
-  .page :global(.repo-tabs) button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 2px 2px 12px;
-    position: relative;
-    font-size: var(--fasrun-font-size-md);
-    line-height: 20px;
-    white-space: nowrap;
-    color: var(--fasrun-color-text-secondary);
-    font-weight: 500;
-  }
-  .page :global(.repo-tabs) button:focus-visible {
-    outline-offset: -2px;
-  }
   .page :global(.repo-tabs) button span {
     background: var(--fasrun-bg-subtle);
     color: var(--fasrun-color-text-muted);
@@ -610,12 +595,6 @@
   .page :global(.fr-drawer-heading) {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-  .page :global(.drawer-tab) i {
-    width: 6px;
-    height: 6px;
-    background: var(--fasrun-color-warning);
-    border-radius: 50%;
   }
   .page :global(.inspector-card) {
     container: details / inline-size;

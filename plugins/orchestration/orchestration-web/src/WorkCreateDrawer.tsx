@@ -1,4 +1,6 @@
 import {
+  PageHeader,
+  FormError,
   Textarea,
   Checkbox,
   Input,
@@ -571,7 +573,7 @@ function EditWorkForm({
         <div className="fr-form-body" data-testid="page-create-work" inert={!!busy}>
           <Step step={1} title="基础信息" hint="工作标题与说明" summary={edit.repo}>
             <WorkFields title={title} goal={goal} setTitle={setTitle} setGoal={setGoal} />
-            {goal.length > 4000 && <p role="alert">说明不能超过 4000 字。</p>}
+            {goal.length > 4000 && <FormError as="p">说明不能超过 4000 字。</FormError>}
             <p className="policy-note">保存仅更新工作标题和说明。仓库、已确认的规格和执行配置保持不变。</p>
           </Step>
         </div>
@@ -2679,19 +2681,19 @@ function NewWorkForm({
       (edit && (!dirty || !title.trim()));
     const notices = (
       <>
-        {goal.length > 4000 && <div role="alert">说明不能超过 4000 字。</div>}
+        {goal.length > 4000 && <FormError as="div">说明不能超过 4000 字。</FormError>}
         {failed && !locked && (
-          <div role="alert">
+          <FormError as="div">
             选项加载失败{' '}
             <Button type="button" onClick={reload}>
               重新加载
             </Button>
-          </div>
+          </FormError>
         )}
         {(error || previewMessage) && (
-          <div role="alert" data-testid="create-work-error">
+          <FormError data-testid="create-work-error" as="div">
             {error || previewMessage}
-          </div>
+          </FormError>
         )}
       </>
     );
@@ -2972,7 +2974,7 @@ function NewWorkForm({
                   <Button variant="rimless" embedded type="button" onClick={onCancel}>
                     <ArrowLeft size={14} aria-hidden /> 返回我的工作
                   </Button>
-                  <h1>新建工作</h1>
+                  <PageHeader.Title>新建工作</PageHeader.Title>
                 </div>
               )}
               {wizard && carried && (
@@ -3251,9 +3253,9 @@ function NewWorkForm({
           </Step>{' '}
         </div>
         {error && (
-          <div role="alert" data-testid="create-work-error">
+          <FormError data-testid="create-work-error" as="div">
             {error}
-          </div>
+          </FormError>
         )}
         <footer className="fr-form-footer">
           <div className="footer-summary">

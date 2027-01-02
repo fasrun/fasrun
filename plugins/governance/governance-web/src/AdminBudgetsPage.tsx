@@ -1,5 +1,17 @@
 import sheet from './AdminBudgetsPage.module.css';
-import { DataTable, AlertTriangle, Button, FormLabel, CheckCircle2, Alert, Input, Select, Drawer } from '@fasrun/ui';
+import {
+  PageHeader,
+  FormError,
+  DataTable,
+  AlertTriangle,
+  Button,
+  FormLabel,
+  CheckCircle2,
+  Alert,
+  Input,
+  Select,
+  Drawer,
+} from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
@@ -168,19 +180,24 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
 
   return (
     <div data-testid="page-admin-budgets" className={sheet['page-admin-budgets']}>
-      <header className={sheet['header']}>
-        <h1 className={sheet['title']}>{team ? '团队预算策略' : '组织预算策略'}</h1>
-        {!canManageBudgets && (
-          <span
-            data-testid="c6-readonly-badge"
-            title={readOnlyReason ?? '修改限额需预算管理员权限'}
-            className={sheet['readonly-badge']}
-          >
-            仅查看
-          </span>
-        )}
-        <div className={sheet['create']}>{createButton()}</div>
-      </header>
+      <PageHeader
+        level={1}
+        title={team ? '团队预算策略' : '组织预算策略'}
+        badge={
+          <>
+            {!canManageBudgets && (
+              <span
+                data-testid="c6-readonly-badge"
+                title={readOnlyReason ?? '修改限额需预算管理员权限'}
+                className={sheet['readonly-badge']}
+              >
+                仅查看
+              </span>
+            )}
+          </>
+        }
+        actions={<div className={sheet['create']}>{createButton()}</div>}
+      />
       {creating && canManageBudgets && onCreatePolicy && (
         <BudgetCreateDrawer
           key={props.teamId ?? props.orgId}
@@ -207,10 +224,10 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
       ) : null}
 
       {validationError ? (
-        <div role="alert" data-testid="c6-validation-error" className={sheet['validation-error']}>
+        <FormError data-testid="c6-validation-error" className={sheet['validation-error']} as="div">
           <AlertTriangle size={15} aria-hidden="true" />
           <span>{validationError}</span>
-        </div>
+        </FormError>
       ) : null}
 
       <div className="config-data-list">
@@ -547,9 +564,9 @@ function BudgetCreateDrawer({
               warning !== '80' ||
               (!parent && scope !== 'organization') ||
               duplicate))) && (
-          <div role="alert" className={sheet['error']}>
+          <FormError className={sheet['error']} as="div">
             {error || invalid}
-          </div>
+          </FormError>
         )}
         <div className={sheet['actions']}>
           <Button type="button" disabled={saving} onClick={close}>

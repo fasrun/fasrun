@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ConfigSkeleton, Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
+import { PageHeader, FormError, ConfigSkeleton, Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import type { Person } from './MemberManagement.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
@@ -133,9 +133,9 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
     : [];
   return (
     <div className="org-settings">
-      <h2>组织权限</h2>
+      <PageHeader level={2} title="组织权限" />
       {error && !pending && (
-        <p role="alert">
+        <FormError as="p">
           {error}{' '}
           <Button
             size="xs"
@@ -146,7 +146,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
           >
             重试
           </Button>
-        </p>
+        </FormError>
       )}
       {!members && !error && <ConfigSkeleton heading={false} />}
       {members &&
@@ -235,7 +235,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
               {pending.role === 'operator' ? '运维' : '日志'}权限。
             </p>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <FormError as="p">{error}</FormError>}
         </ConfirmDialog>
       )}
     </div>

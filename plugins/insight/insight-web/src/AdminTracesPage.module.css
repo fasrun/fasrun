@@ -5,16 +5,6 @@
     gap: var(--fasrun-space-4);
     min-width: 0;
   }
-  .header {
-    display: grid;
-    gap: var(--fasrun-space-1);
-  }
-  .title {
-    margin: 0;
-    font-size: var(--fasrun-font-size-2xl);
-    font-weight: 600;
-    color: var(--fasrun-color-text-primary);
-  }
   .description {
     margin: 0;
     font-size: var(--fasrun-font-size-sm);

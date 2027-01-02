@@ -1,4 +1,6 @@
 import {
+  FormError,
+  Alert,
   FormSection,
   StatusBadge,
   Inline,
@@ -331,9 +333,9 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
         canManageServiceAccounts={!!props.canManageServiceAccounts}
       />
     ) : props.directoryFailed ? (
-      <div role="alert">
+      <FormError as="div">
         成员与团队加载失败或无权访问。<Button onClick={props.retryDirectory}>重试</Button>
-      </div>
+      </FormError>
     ) : (
       <ConfigSkeleton />
     );
@@ -701,9 +703,9 @@ function PreviewMembers({
           >
             <div className={sheet['stack']}>
               {syncBanner ? (
-                <div role="status" data-testid="c4-sync-banner" className={sheet['sync-banner']}>
+                <Alert role="status" data-testid="c4-sync-banner" density="compact" tone="info">
                   {syncBanner}
-                </div>
+                </Alert>
               ) : null}
               {syncRuns.map((run) => (
                 <div key={run.id} className={sheet['syncRun']}>
@@ -774,9 +776,9 @@ function PreviewMembers({
       {activeTab === 'service-accounts' && canManageServiceAccounts ? (
         <div className={'mi-tools-panel ' + sheet['tab-sync']} data-testid="c4-tab-service-accounts">
           {rotatedTokenBanner ? (
-            <div role="status" data-testid="c4-sa-banner" className={sheet['sa-banner']}>
+            <Alert role="status" data-testid="c4-sa-banner" density="compact" tone="info">
               {rotatedTokenBanner}
-            </div>
+            </Alert>
           ) : null}
 
           {canManageServiceAccounts ? (
@@ -845,10 +847,10 @@ function PreviewMembers({
                 </label>
 
                 {saError ? (
-                  <div role="alert" data-testid="c4-sa-error" className={sheet['sa-error']}>
+                  <FormError data-testid="c4-sa-error" className={sheet['sa-error']} as="div">
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>{saError}</span>
-                  </div>
+                  </FormError>
                 ) : null}
 
                 <div>

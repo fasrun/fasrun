@@ -26,14 +26,6 @@
     display: grid;
     gap: 10px;
   }
-  .sync-banner {
-    padding: var(--fasrun-space-2) 10px;
-    border-radius: var(--fasrun-radius, 3px);
-    background-color: var(--fasrun-color-success-bg);
-    color: var(--fasrun-color-success-text);
-    font-size: var(--fasrun-font-size-xs);
-    font-weight: 600;
-  }
   .syncRun {
     display: flex;
     justify-content: space-between;
@@ -92,14 +84,6 @@
     background-color: var(--fasrun-color-surface);
     color: var(--fasrun-color-text-primary);
     font-size: var(--fasrun-font-size-xs);
-  }
-  .sa-banner {
-    padding: 10px var(--fasrun-space-3);
-    border-radius: var(--fasrun-radius, 3px);
-    background-color: var(--fasrun-color-success-bg);
-    color: var(--fasrun-color-success-text);
-    font-size: var(--fasrun-font-size-sm);
-    font-weight: 600;
   }
   .columns {
     display: grid;
