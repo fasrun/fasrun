@@ -1,5 +1,5 @@
+import { Checkbox, Input, Button, Check, Copy, Dialog, Search, Shield, useFasrunLocale } from '@fasrun/ui';
 import { PERMISSION_POINTS, type PermissionPoint } from '@fasrun/plugin-identity-common';
-import { Input, Button, Check, Copy, Dialog, Search, Shield, useFasrunLocale } from '@fasrun/ui';
 import { Fragment, useState } from 'react';
 
 const groups = {
@@ -152,12 +152,12 @@ export function RolePermissions({
         </div>
         {!admin && (
           <label>
-            <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />
+            <Checkbox labelled checked={only} onChange={(e) => setOnly(e.target.checked)} />
             {en ? 'Granted only' : '仅看已授予'}
           </label>
         )}
         <div className="fr-segmented" role="group" aria-label={en ? 'View' : '权限视图切换'}>
-          <button aria-pressed={!raw} onClick={() => setRaw(false)}>
+          <Button variant="rimless" embedded aria-pressed={!raw} onClick={() => setRaw(false)}>
             <svg
               width="13"
               height="13"
@@ -170,8 +170,8 @@ export function RolePermissions({
               <path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" />
             </svg>
             {en ? 'Groups' : '分组详情'}
-          </button>
-          <button aria-pressed={raw} onClick={() => setRaw(true)}>
+          </Button>
+          <Button variant="rimless" embedded aria-pressed={raw} onClick={() => setRaw(true)}>
             <svg
               width="13"
               height="13"
@@ -185,7 +185,7 @@ export function RolePermissions({
               <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
             </svg>
             {en ? 'Keys' : '原始标识'}
-          </button>
+          </Button>
         </div>
       </div>
       <span role="status" className="prm-status">
@@ -211,7 +211,7 @@ export function RolePermissions({
             return (
               <Fragment key={key}>
                 {i > 0 && ' · '}
-                <button onClick={() => void copy(key)}>
+                <Button onClick={() => void copy(key)}>
                   {query ? (
                     <>
                       {key.slice(0, pos)}
@@ -221,7 +221,7 @@ export function RolePermissions({
                   ) : (
                     key
                   )}
-                </button>
+                </Button>
               </Fragment>
             );
           })}
@@ -237,7 +237,9 @@ export function RolePermissions({
             </h3>
             <div>
               {items.map(({ key, desc, granted }) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={key}
                   data-granted={granted}
                   title={(en ? 'Copy ' : '点击复制 ') + key}
@@ -249,7 +251,7 @@ export function RolePermissions({
                     {!granted && <small>{en ? 'Not granted' : '未授予'}</small>}
                     <span>{desc}</span>
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           </section>

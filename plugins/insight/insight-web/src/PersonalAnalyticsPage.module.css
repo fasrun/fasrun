@@ -1,0 +1,75 @@
+@layer fasrun.page {
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fasrun-space-3);
+    margin-bottom: var(--fasrun-space-3);
+  }
+  .section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: var(--fasrun-space-3);
+  }
+  .stack {
+    display: grid;
+    gap: 10px;
+  }
+  .stage {
+    display: grid;
+    gap: var(--fasrun-space-1);
+  }
+  .stageLabels {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .track {
+    height: 6px;
+    border-radius: var(--fasrun-radius-full);
+    background-color: var(--fasrun-color-surface-elevated);
+    overflow: hidden;
+  }
+  .bar {
+    height: 100%;
+    background-color: var(--fasrun-color-accent);
+  }
+  .summary {
+    margin-top: 14px;
+    padding-top: var(--fasrun-space-3);
+    border-top: 1px solid var(--fasrun-color-border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fasrun-space-2);
+  }
+  .label {
+    padding: var(--fasrun-space-1) 10px;
+    border-radius: var(--fasrun-radius-full);
+    background-color: var(--fasrun-color-surface-elevated);
+    border: 1px solid var(--fasrun-color-border);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .scroll {
+    overflow-x: auto;
+  }
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .row {
+    border-bottom: 1px solid var(--fasrun-color-border);
+    text-align: left;
+  }
+  .heading {
+    padding: var(--fasrun-space-2) 10px;
+  }
+  .dataRow {
+    border-bottom: 1px solid var(--fasrun-color-border);
+  }
+  .passIcon {
+    vertical-align: middle;
+    margin-right: var(--fasrun-space-1);
+    color: var(--fasrun-color-success-text);
+  }
+}

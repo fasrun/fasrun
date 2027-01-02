@@ -1,3 +1,4 @@
+import { Checkbox, Alert, Button, DatePicker, Input, Select, SlideOverDrawer, Switch, Textarea } from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BACKUP_STALE_THRESHOLD_HOURS,
@@ -5,7 +6,6 @@ import {
   type UpdatePlatformBackupStatusPayload,
   type PlatformBackupHealthReport,
 } from '@fasrun/plugin-identity-common';
-import { Alert, Button, DatePicker, Input, Select, SlideOverDrawer, Switch, Textarea } from '@fasrun/ui';
 import { XINGHE_PLATFORM_BACKUP_REPORT } from './xinghe-platform-data.js';
 
 export interface PlatformBackupsPageProps {
@@ -43,7 +43,7 @@ function BackupTime({ name, value, label }: { name: string; value: string | null
           value={time.replace('T', ' ')}
           onValueChange={(v) => set(v.replace(' ', 'T'))}
         />
-        <input type="hidden" name={name} value={time} />
+        <Input type="hidden" name={name} value={time} />
       </div>
       <Button onClick={() => set(localTime(new Date().toISOString()))}>设为当前时间</Button>
     </div>
@@ -136,7 +136,7 @@ function BackupEditor({
               <legend>逐项核查实际演练结果</legend>
               {checks.map((step, i) => (
                 <label key={step}>
-                  <input type="checkbox" name="step" value={i} />
+                  <Checkbox labelled name="step" value={i} />
                   {i + 1}. {step}
                 </label>
               ))}

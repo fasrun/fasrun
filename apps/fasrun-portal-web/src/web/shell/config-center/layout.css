@@ -13,7 +13,7 @@ body:has(.config-center) {
   display: block;
   padding: 5px 0 0;
   color: var(--fasrun-color-text-primary);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 10%);
+  box-shadow: var(--fasrun-shadow-md);
 }
 .fr-shell .config-links > div {
   padding: 0;

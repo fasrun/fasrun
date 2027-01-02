@@ -1,5 +1,15 @@
+import {
+  DataTable,
+  ConfigSkeleton,
+  Button,
+  Select,
+  Input,
+  Search,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+} from '@fasrun/ui';
 import { Fragment, useEffect, useState } from 'react';
-import { ConfigSkeleton, Button, Select, Input, Search, RefreshCw, ChevronLeft, ChevronRight } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 
 const sources = { scim: 'SCIM 2.0', feishu: '飞书', slack: 'Slack' };
@@ -185,7 +195,7 @@ export function OrgSyncLogs({
       ) : (
         <div className="ods-log-results">
           <div className="ods-table">
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   {['同步时间', '来源', '同步动作', '结果摘要', '状态'].map((k) => (
@@ -206,9 +216,9 @@ export function OrgSyncLogs({
                           </span>
                         </td>
                         <td>
-                          <button type="button" aria-expanded={open}>
+                          <Button type="button" aria-expanded={open}>
                             {actions[r.action] ?? r.action}
-                          </button>
+                          </Button>
                         </td>
                         <td>{formatSummary(r)}</td>
                         <td>
@@ -237,7 +247,7 @@ export function OrgSyncLogs({
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           <div className="ods-pages">
             <span>共 {data.total} 条记录 · 点击行可展开详情</span>

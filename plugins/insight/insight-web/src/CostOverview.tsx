@@ -1,5 +1,6 @@
+import styles from './Reports.module.css';
+import { Button, Wallet, Users, KeyRound } from '@fasrun/ui';
 import { type CSSProperties } from 'react';
-import { Wallet, Users, KeyRound } from '@fasrun/ui';
 import type { PersonalCostsResponse, InsightBudget, InsightRun, InsightWork } from '@fasrun/plugin-insight-common';
 import { Meter, spanLabel } from './personal-insight-ui.js';
 import { colors, money, percentage, sum } from './cost-metrics.js';
@@ -107,22 +108,34 @@ export function CostOverview({
           </div>
           <div className="ip-meter ip-segments">
             {total ? (
-              data.map((x) => <i key={x.name} style={{ background: x.color, width: (100 * x.usd) / total + '%' }} />)
+              data.map((x) => (
+                <i
+                  key={x.name}
+                  className={styles['segment']}
+                  style={{ '--fr-fill': x.color, width: (100 * x.usd) / total + '%' } as React.CSSProperties}
+                />
+              ))
             ) : (
-              <i style={{ width: 0 }} />
+              <i className={styles['emptySegment']} />
             )}
           </div>
           <div className="ip-cost-bottom">
             {data.map((x) => (
-              <button className="ip-bare ip-executor" key={x.name} onClick={() => filter(x.name)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="ip-bare ip-executor"
+                key={x.name}
+                onClick={() => filter(x.name)}
+              >
                 <span>
-                  <i style={{ background: x.color }} />
+                  <i className={styles['segment']} style={{ '--fr-fill': x.color } as React.CSSProperties} />
                   {x.name}
                 </span>
                 <Meter ratio={x.usd / (total || 1)} tone={x.color} />
                 <b>{money(x.usd, currency, true)}</b>
                 <small>{percentage(x.usd, total)}%</small>
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -142,12 +155,12 @@ export function CostOverview({
             </span>
             <small>本时段已用</small>
           </div>
-          <Meter ratio={(subscriptionPct ?? 0) / 100} tone="var(--violet)" />
+          <Meter ratio={(subscriptionPct ?? 0) / 100} tone="var(--fasrun-color-discovery)" />
           <div className="ip-sub-list">
             {sub.map((w) => (
-              <button key={w.id} onClick={() => open(w.id)}>
+              <Button variant="rimless" embedded key={w.id} onClick={() => open(w.id)}>
                 {w.workKey ?? '—'} · 订阅执行明细 →
-              </button>
+              </Button>
             ))}
             {!sub.length && !calls && <small>本时段暂无使用个人订阅的执行</small>}
             <div data-testid="b14-team-sub-card">

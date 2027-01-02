@@ -57,7 +57,7 @@ export const homeStyles = `
 .hb-home button[aria-pressed='true'] {
   background: var(--hb-selected);
   color: var(--hb-blue);
-  border-color: var(--info-border, var(--hb-blue));
+  border-color: var(--fasrun-color-info-border, var(--hb-blue));
 }
 .hb-home button.hb-primary {
   background: var(--hb-blue);
@@ -206,7 +206,7 @@ export const homeStyles = `
   position: absolute;
   z-index: 2;
   inset: 36px 4px auto;
-  background: var(--bg-dark, #0f172a);
+  background: var(--fasrun-bg-dark, #0f172a);
   color: white;
   padding: 10px;
   border-radius: 8px;
@@ -660,7 +660,7 @@ export const homeStyles = `
 }
 .hb-home .hb-card-head button:hover,
 .hb-home button.hb-run:hover {
-  background: var(--bg-hover, var(--hb-selected));
+  background: var(--fasrun-bg-hover, var(--hb-selected));
   color: var(--fasrun-color-text-primary);
 }
 .hb-home .hb-card-head .hb-grip {
@@ -773,14 +773,14 @@ export const homeStyles = `
 }
 .hb-machine:hover,
 .hb-completed:hover {
-  background: var(--bg-hover, var(--hb-selected));
+  background: var(--fasrun-bg-hover, var(--hb-selected));
 }
 .hb-machine-dot {
   height: 7px;
   width: 7px;
   flex: none;
   border-radius: 50%;
-  background: var(--success, var(--fasrun-color-success));
+  background: var(--fasrun-color-success, var(--fasrun-color-success));
 }
 .hb-machine-dot[data-status='offline'] {
   background: #9ca3af;
@@ -819,8 +819,8 @@ export const homeStyles = `
   gap: 4px;
   flex: none;
   border-radius: 6px;
-  background: var(--warning-soft, #fffbeb);
-  border-color: var(--warning-border, #fde68a);
+  background: var(--fasrun-color-warning-bg, #fffbeb);
+  border-color: var(--fasrun-color-warning-border, #fde68a);
   color: var(--fasrun-color-warning);
 }
 .hb-home button.hb-machine-expiry:hover,
@@ -938,7 +938,7 @@ export const homeStyles = `
 .hb-card[data-drag-over='true'] {
   border-style: solid;
   border-color: var(--hb-blue);
-  box-shadow: 0 0 0 3px var(--brand-ring, var(--hb-selected));
+  box-shadow: 0 0 0 3px var(--fasrun-color-ring, var(--hb-selected));
 }
 .hb-card[data-dragging='true'] {
   opacity: 0.45;

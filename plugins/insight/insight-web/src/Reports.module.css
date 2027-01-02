@@ -1,0 +1,1781 @@
+@layer fasrun.page {
+  .segment {
+    background: var(--fr-fill, var(--fasrun-chart-1));
+  }
+  .emptySegment {
+    width: 0;
+  }
+
+  .page {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 16px;
+    font: var(--fasrun-type-body-sm);
+    color: var(--fasrun-color-text-primary);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .page,
+  .page * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  .page :is(:global(.ip-line), :global(.ip-between), :global(.ip-head), :global(.ip-switch)) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .page :is(:global(.ip-head), :global(.ip-between)) {
+    justify-content: space-between;
+  }
+  .page :global(.ip-sr) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .page :global(.ip-dot) {
+    flex: none;
+    border: 1px solid var(--fasrun-border-default);
+    background: var(--fasrun-color-primary-weak);
+    color: var(--fasrun-color-primary-text);
+    display: inline-grid;
+    place-items: center;
+  }
+  .page :global(.ip-actions) {
+    gap: 10px;
+    margin-left: auto;
+  }
+  .analytics :global(.ip-head) {
+    gap: 10px 20px;
+    padding: 10px 20px;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius);
+    box-shadow: var(--fasrun-shadow-sm);
+  }
+  .analytics :global(.ip-heading) {
+    flex: 1 1 320px;
+  }
+  .analytics :global(.ip-heading) h1 {
+    font-size: var(--fasrun-font-size-xl);
+    line-height: 1.35;
+    font-weight: 600;
+    margin: 0 0 3px;
+  }
+  .analytics :global(.ip-heading) :global(.ip-sub) {
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .page:is(.costs, .activity) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: 0;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+    box-shadow: var(--fasrun-shadow-sm);
+    overflow: auto;
+  }
+  .page:is(.costs, .activity) > :global(.ip-head) {
+    flex: none;
+    min-height: 49px;
+    padding-inline: 20px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .page :global(.ip-tabs) {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .page :global(.ip-tabs) button {
+    flex: none;
+    padding: 0 10px;
+    height: 48px;
+  }
+  .page :global(.ip-tabs) button:focus-visible {
+    outline-offset: -2px;
+  }
+  .page :global(.ip-tabs) :is(small, :global(.ip-count)) {
+    font-size: var(--fasrun-font-size-2xs);
+    color: inherit;
+  }
+  .page :global(.ip-tabs) + :global(.ip-actions) {
+    gap: 10px;
+    max-width: 100%;
+    flex-shrink: 0;
+    padding-block: 8px;
+  }
+  .page [role='alert'] {
+    padding: 8px 20px;
+    color: var(--fasrun-color-danger);
+  }
+  .page details > summary {
+    padding: 14px 20px;
+    font-weight: 600;
+    font-size: var(--fasrun-font-size-md);
+  }
+  .analytics > details {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+  }
+  .page :global(.ip-sub),
+  .page small,
+  .page :global(.ip-empty) {
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--fasrun-color-text-muted);
+  }
+  .page h2,
+  .page h3 {
+    font-size: var(--fasrun-font-size-md);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+    line-height: 1.5;
+    margin: 0;
+  }
+  .page.costs h3 {
+    font-size: var(--fasrun-font-size-md);
+  }
+  .page :where(input, select, textarea, button) {
+    max-width: 100%;
+  }
+  .page button:focus-visible,
+  .page summary:focus-visible {
+    outline: 2px solid var(--fasrun-color-primary);
+    outline-offset: 1px;
+  }
+  .page button:global(.ip-bare) {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    height: auto;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .page :global(.ip-switch) {
+    background: var(--fasrun-color-surface-elevated);
+    padding: 2px;
+    border-radius: var(--fasrun-radius);
+    border: 1px solid var(--fasrun-border-default);
+    gap: 1px;
+  }
+  .page :global(.ip-switch) button {
+    height: 24px;
+    padding: 0 10px;
+    color: var(--fasrun-color-text-muted);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    font-size: var(--fasrun-font-size-xs);
+    border-radius: var(--fasrun-radius);
+  }
+  .page :global(.ip-switch) [aria-pressed='true'] {
+    background: var(--fasrun-bg-surface);
+    color: var(--fasrun-color-text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--fasrun-color-text-primary) 6%, transparent);
+  }
+  .page :global(.ip-tag) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: 500 var(--fasrun-font-size-2xs)/1.45 system-ui;
+    padding: 2px 7px;
+    border-radius: var(--fasrun-radius);
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+    border: 1px solid var(--fasrun-border-default);
+    vertical-align: middle;
+  }
+  .page :global(.ip-box) {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+    box-shadow: var(--fasrun-shadow-xs);
+  }
+  .page :global(.ip-pad) {
+    padding: 16px;
+  }
+  .page :global(.ip-trio),
+  .page :global(.ip-pair) {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .page :global(.ip-pair) {
+    gap: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page :global(.ip-number) {
+    font: var(--fasrun-type-metric);
+    letter-spacing: -0.025em;
+  }
+  .page :global(.ip-scroll) {
+    overflow: auto;
+  }
+  .page table {
+    border-collapse: collapse;
+    width: 100%;
+    font: inherit;
+    font-size: var(--fasrun-font-size-xs);
+    text-align: left;
+    color: var(--fasrun-color-text-primary);
+    white-space: nowrap;
+  }
+  .page :is(td, th) {
+    border: 0;
+    border-top: 1px solid var(--fasrun-border-default);
+    padding: 0 16px;
+    height: 47px;
+    text-align: left;
+  }
+  .page th {
+    height: 39px;
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+  }
+  .page :global(.ip-meter) {
+    flex: 1;
+    display: block;
+    min-width: 48px;
+    height: 7px;
+    border-radius: var(--fasrun-radius);
+    background: var(--fasrun-color-surface-elevated);
+    overflow: hidden;
+  }
+  .page :global(.ip-meter) i {
+    display: block;
+    height: 100%;
+    background: var(--fr-fill, var(--fasrun-chart-1));
+    border-radius: inherit;
+  }
+  .page :global(.ip-empty) {
+    padding: 36px 12px;
+    text-align: center;
+  }
+  .page :global(.ip-stack) {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+  }
+  .page :global(.ip-drawer) h2 {
+    font-size: var(--fasrun-font-size-xl);
+  }
+  .page :global(.ip-drawer) textarea {
+    height: 100px;
+    width: 100%;
+    padding: 10px;
+  }
+  .page summary {
+    cursor: pointer;
+  }
+  .page :global(.ip-link) {
+    color: var(--fasrun-color-primary-text);
+    font-weight: 600;
+  }
+  .page :global(.ip-popup) {
+    position: relative;
+  }
+  .page :global(.ip-menu) {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: min(280px, 80vw);
+    z-index: 5;
+    max-height: 330px;
+    overflow: auto;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    padding: 12px;
+    border-radius: var(--fasrun-radius);
+    box-shadow: 0 8px 30px color-mix(in srgb, var(--fasrun-color-text-primary) 13%, transparent);
+  }
+  .page :global(.ip-menu) label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px;
+    cursor: pointer;
+  }
+  .page :global(.ip-bars) {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    height: 198px;
+    margin-top: 15px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .page :global(.ip-bars) button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 100%;
+    gap: 5px;
+  }
+  .page :global(.ip-bars) button[aria-pressed='true'] {
+    background: var(--fasrun-color-primary-weak);
+  }
+  .page :global(.ip-bars) i {
+    display: block;
+    background: var(--fasrun-color-primary);
+    width: min(36px, 72%);
+    border-radius: 6px 6px 0 0;
+  }
+  @media (max-width: 1080px) {
+    .page :global(.ip-trio) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .page :global(.ip-pair) {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 700px) {
+    .page :global(.ip-trio) {
+      grid-template-columns: 1fr;
+    }
+    .page :global(.ip-pad) {
+      padding: 14px;
+    }
+    .page :global(.ip-menu) {
+      position: fixed;
+      top: 30%;
+      left: 10vw;
+    }
+    .page :global(.ip-bars) small {
+      font-size: var(--fasrun-font-size-2xs);
+    }
+  }
+  .page :global(.ip-scope) {
+    padding: 10px 20px;
+  }
+  .analytics :global(.ip-kpis) {
+    gap: 1px;
+    background: var(--fasrun-border-default);
+    overflow: hidden;
+  }
+  .analytics :global(.ip-kpis) :global(.ip-number) {
+    font: var(--fasrun-type-metric);
+  }
+  .analytics :global(.ip-kpis) small {
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .page :global(.ip-scope) :global(.ip-popup) > button {
+    width: 208px;
+    justify-content: space-between;
+  }
+  .page button:global(.ip-stat) {
+    position: relative;
+    padding: var(--fasrun-card-padding);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .page button:global(.ip-stat):focus-visible {
+    outline-offset: -2px;
+  }
+  .page :global(.ip-stat) :global(.ip-dot) {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--fasrun-radius);
+  }
+  .page :global(.ip-stat) :global(.ip-tag) {
+    position: absolute;
+    right: 14px;
+    top: 15px;
+    color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+  }
+  .page :global(.ip-stat):nth-child(3) :global(.ip-dot),
+  .page :global(.ip-stat):nth-child(5) :global(.ip-dot) {
+    color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+  }
+  .page :global(.ip-stat):nth-child(4) :global(.ip-dot) {
+    color: var(--fasrun-color-success-text);
+  }
+  .page :global(.ip-stat) small strong {
+    font-weight: 600;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .page button:global(.ip-stage) {
+    display: grid;
+    grid-template-columns: 75px minmax(0, 1fr) 48px;
+    gap: 12px;
+    width: 100%;
+    font-size: var(--fasrun-font-size-sm);
+  }
+
+  .analytics :global(.ip-scroll) > :global(.ip-pad) {
+    padding-block: 13px;
+  }
+  .analytics :global(.ip-scroll) tbody tr {
+    cursor: pointer;
+  }
+  .analytics :global(.ip-scroll) tbody tr:hover {
+    background: var(--fasrun-color-primary-weak);
+  }
+  .analytics :global(.ip-scroll) td:first-child button {
+    font-weight: 600;
+  }
+  .analytics :global(.ip-scroll) :is(td, th):last-child {
+    text-align: right;
+  }
+  .analytics :global(.ip-scroll) td :global(.ip-meter) {
+    max-width: 112px;
+  }
+  .analytics :global(.ip-stat):has(:global(.ip-tag)) {
+    border-color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+  }
+  .analytics :global(.ip-stat):has(:global(.ip-tag)) :global(.ip-number) {
+    color: var(--fasrun-color-warning-text);
+  }
+  .analytics :global(.ip-stat) :global(.ip-number) small {
+    font-size: var(--fasrun-font-size-md);
+    color: inherit;
+    font-weight: 600;
+  }
+
+  .analytics :global(.ip-legend) {
+    gap: 14px;
+  }
+  .analytics :global(.ip-legend) i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    background: var(--fasrun-color-primary);
+    margin-right: 6px;
+  }
+  .analytics :global(.ip-stage-times) :global(.ip-legend) small + small i {
+    background: var(--fasrun-color-needs-human);
+  }
+  .analytics :global(.ip-stage-times) {
+    gap: 8px;
+    align-content: space-between;
+  }
+  .analytics :global(.ip-stage-times) button:global(.ip-stage) {
+    grid-template-columns: 74px 1fr 49px 35px;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+  }
+  .analytics :global(.ip-stage) b,
+  .analytics :global(.ip-stage) small {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .analytics :global(.ip-stage) b {
+    color: var(--fasrun-color-text-primary);
+  }
+  .analytics :global(.ip-stage)[data-peak='true'] :is(span, b) {
+    color: var(--fasrun-color-warning-text);
+    font-weight: 600;
+  }
+  .analytics :global(.ip-meter) {
+    border-radius: 10px;
+  }
+  .analytics :global(.ip-stage) :global(.ip-meter) {
+    height: 10px;
+    min-width: 0;
+  }
+  .analytics :global(.ip-stage)[data-nonzero='true'] :global(.ip-meter) i {
+    min-width: 9px;
+  }
+  .analytics :global(.ip-stage)[data-peak='true'] :global(.ip-meter) i {
+    background: linear-gradient(90deg, var(--fasrun-color-needs-human), var(--fasrun-color-needs-human));
+  }
+  .analytics :global(.ip-note) {
+    display: flex;
+    align-items: center;
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+    padding: 9px 12px;
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: 10px;
+    gap: 7px;
+    font-size: var(--fasrun-font-size-2xs);
+    margin-top: 6px;
+  }
+  .analytics :global(.ip-note) svg,
+  .analytics :global(.ip-note) button {
+    flex: none;
+  }
+  .analytics :global(.ip-note) button {
+    margin-left: auto;
+    height: 26px;
+    border-radius: 7px;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .analytics :global(.ip-note.ip-peak) {
+    background: var(--fasrun-color-warning-bg);
+    color: var(--fasrun-color-warning-text);
+    border-color: color-mix(in srgb, var(--fasrun-color-needs-human) 50%, var(--fasrun-border-default));
+  }
+  .analytics :global(.ip-throughput) {
+    display: flex;
+    flex-direction: column;
+    overflow-x: auto;
+  }
+  .analytics :global(.ip-throughput) :global(.ip-bars) {
+    position: relative;
+    flex: 1;
+    min-height: 190px;
+    height: auto;
+    margin-bottom: 30px;
+    gap: 0;
+  }
+  .analytics :global(.ip-throughput) :global(.ip-bars) button {
+    position: relative;
+    height: auto;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+    justify-content: end;
+    gap: 6px;
+    padding: 0;
+  }
+  .analytics :global(.ip-throughput) :global(.ip-bars) button:hover {
+    background: none;
+    color: var(--fasrun-color-primary-text);
+  }
+  .analytics :global(.ip-bars) button:hover i {
+    filter: brightness(0.9);
+  }
+  .analytics :global(.ip-bars) i {
+    background: linear-gradient(var(--fasrun-color-primary), var(--fasrun-color-primary));
+    width: min(34px, 72%);
+    border-radius: 7px 7px 2px 2px;
+    z-index: 1;
+  }
+  .analytics i:global(.ip-current) {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--fasrun-color-primary-text) 0 4px,
+      var(--fasrun-brand-200) 4px 8px
+    );
+    border: 1px dashed var(--fasrun-color-primary);
+  }
+  .analytics :global(.ip-bars) small {
+    position: absolute;
+    top: calc(100% + 5px);
+    white-space: nowrap;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .analytics :global(.ip-bars) [data-active='true'] small {
+    color: var(--fasrun-color-primary-text);
+    font-weight: 600;
+  }
+  .analytics :global(.ip-bars) b {
+    z-index: 2;
+    background: var(--fasrun-bg-surface);
+    padding-inline: 2px;
+  }
+  .analytics :global(.ip-mean) {
+    position: absolute;
+    right: 0;
+    left: 0;
+    border-bottom: 1px dashed var(--fasrun-color-primary);
+    color: var(--fasrun-color-primary-text);
+    font-size: var(--fasrun-font-size-2xs);
+    text-align: right;
+    pointer-events: none;
+    font-weight: 600;
+  }
+  .analytics :global(.ip-mean) span {
+    position: relative;
+    z-index: 3;
+    background: var(--fasrun-bg-surface);
+    padding-inline: 4px;
+    border-radius: 3px;
+  }
+  .analytics :global(.ip-funnel) :global(.ip-tag),
+  .analytics :global(.ip-funnel) > small b {
+    color: var(--fasrun-color-success-text);
+  }
+  .analytics :global(.ip-funnel) :global(.ip-tag) {
+    background: color-mix(in srgb, var(--fasrun-color-success) 9%, var(--fasrun-bg-surface));
+    border-color: color-mix(in srgb, var(--fasrun-color-success) 35%, var(--fasrun-border-default));
+    border-radius: 6px;
+  }
+  .analytics :global(.ip-funnel) button:global(.ip-bare) {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+    margin-top: 11px;
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+  }
+  .analytics :global(.ip-funnel) button > span:first-child {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .analytics :global(.ip-funnel) button svg {
+    color: var(--fasrun-color-text-muted);
+  }
+  .analytics :global(.ip-funnel) button em {
+    font: 500 11px/1.5 var(--fasrun-font-sans);
+    padding: 0 6px;
+    background: var(--fasrun-color-warning-bg);
+    color: var(--fasrun-color-warning-text);
+    border: 1px solid color-mix(in srgb, var(--fasrun-color-warning) 40%, transparent);
+    border-radius: 5px;
+    margin-left: auto;
+  }
+  .analytics :global(.ip-funnel) button span:not(:has(em)) b {
+    margin-left: auto;
+  }
+  .analytics :global(.ip-funnel) button :global(.ip-meter) {
+    height: 9px;
+  }
+  .analytics :global(.ip-funnel) button :global(.ip-meter) i {
+    background: linear-gradient(90deg, var(--fasrun-color-primary), var(--fasrun-color-primary));
+  }
+  .analytics :global(.ip-funnel) button:last-of-type :global(.ip-meter) i {
+    background: linear-gradient(90deg, var(--fasrun-color-success), var(--fasrun-color-success));
+  }
+  .analytics :global(.ip-funnel) :global(.ip-note) {
+    margin-top: 15px;
+  }
+  .analytics :global(.ip-pass-table) {
+    overflow: hidden;
+  }
+  .analytics :global(.ip-pass-table) > :global(.ip-between) {
+    padding: 12px;
+  }
+  .analytics :global(.ip-pass-table) :is(td, th) {
+    padding-inline: 12px;
+  }
+  .analytics :global(.ip-pass-table) :global(.ip-scroll) td:first-child button {
+    white-space: normal;
+    min-width: 90px;
+  }
+  .analytics :global(.ip-pass-table) :is(tfoot, th) {
+    background: var(--fasrun-bg-subtle);
+  }
+  .analytics :global(.ip-pass-table) tfoot {
+    font-weight: 600;
+  }
+  .analytics :global(.ip-pass) {
+    display: grid;
+    grid-template-columns: minmax(64px, 140px) 44px;
+    gap: 12px;
+    align-items: center;
+  }
+  .analytics :global(.ip-pass) :global(.ip-meter) {
+    height: 8px;
+    max-width: none;
+  }
+  .analytics :global(.ip-pass)[data-level='high'] {
+    color: var(--fasrun-color-success-text);
+  }
+  .analytics :global(.ip-pass)[data-level='high'] i {
+    background: var(--fasrun-color-success);
+  }
+  .analytics :global(.ip-pass)[data-level='low'] {
+    color: var(--fasrun-color-warning-text);
+  }
+  .analytics :global(.ip-pass)[data-level='low'] i {
+    background: var(--fasrun-color-needs-human);
+    min-width: 4px;
+  }
+  @media (max-width: 700px) {
+    .analytics :global(.ip-stage-times) button:global(.ip-stage) {
+      grid-template-columns: 58px 1fr 38px 33px;
+      gap: 6px;
+    }
+    .analytics :global(.ip-bars) small {
+      font-size: 9px;
+    }
+    .analytics :global(.ip-note) {
+      flex-wrap: wrap;
+    }
+  }
+  .costs :global(.ip-cost-content) {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .costs :global(.ip-cost-content) > section,
+  .costs :global(.ip-cost-content) > div > section {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .costs :global(.ip-cost-content) > * + * {
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  .costs :global(.ip-cost-content) > :global(.ip-scroll) {
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  .costs :global(.ip-cost-content) :is(:global(.ip-overview), :global(.ip-trends)) {
+    gap: 1px;
+    background: var(--fasrun-border-default);
+  }
+  .costs {
+    --subtle: color-mix(in srgb, var(--fasrun-color-text-muted) 76%, var(--fasrun-bg-surface));
+    --wash: color-mix(in srgb, var(--fasrun-bg-subtle) 55%, var(--fasrun-bg-surface));
+  }
+  .costs :global(.ip-overview) > section {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    min-height: 212px;
+    gap: 10px;
+  }
+  .costs :global(.ip-tag),
+  .costs :global(.ip-switch) {
+    border-radius: 6px;
+  }
+  .costs :global(.ip-cost-icon) {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--fasrun-color-primary-weak);
+    color: var(--fasrun-color-primary-text);
+  }
+  .costs :global(.ip-amount) {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  .costs :global(.ip-number) {
+    font: 600 28px/1.1 var(--fasrun-font-mono);
+  }
+  .costs :global(.ip-overview) :global(.ip-meter) {
+    flex: none;
+    height: 6px;
+    border-radius: 12px;
+    background: var(--fasrun-bg-subtle);
+  }
+  .costs :global(.ip-overview) :global(.ip-segments) {
+    display: flex;
+  }
+  .costs :global(.ip-segments) i {
+    border-radius: 0;
+  }
+  .costs :global(.ip-cost-bottom) {
+    border-top: 1px solid var(--fasrun-border-default);
+    margin-top: auto;
+    padding-top: 10px;
+    display: grid;
+    gap: 11px;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-overview) :global(.ip-executor) {
+    display: grid;
+    grid-template-columns: 96px minmax(28px, 1fr) auto 36px;
+    width: 100%;
+    gap: 6px;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .costs :global(.ip-executor) i,
+  .costs :global(.ip-totals) i,
+  .costs :global(.ip-plot) i {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 100%;
+    margin-right: 6px;
+    vertical-align: 2px;
+  }
+  .costs :global(.ip-executor) :global(.ip-meter) {
+    height: 5px;
+    min-width: 0;
+    margin-right: 4px;
+  }
+  .costs :global(.ip-executor) :global(.ip-meter) i {
+    height: 100%;
+    vertical-align: top;
+    border-radius: inherit;
+  }
+  .costs :global(.ip-executor) b,
+  .costs :global(.ip-executor) small,
+  .costs :global(.ip-work-total) span {
+    font-family: var(--fasrun-font-mono);
+  }
+  .costs :global(.ip-subscription) {
+    background: linear-gradient(
+      color-mix(in srgb, var(--fasrun-color-waiting) 4%, var(--fasrun-bg-surface)),
+      var(--fasrun-bg-surface) 45%
+    );
+  }
+  .costs :global(.ip-subscription) :is(:global(.ip-tag), :global(.ip-cost-icon)) {
+    color: var(--fasrun-color-waiting);
+    background: color-mix(in srgb, var(--fasrun-color-waiting) 8%, var(--fasrun-bg-surface));
+    border-color: color-mix(in srgb, var(--fasrun-color-waiting) 23%, var(--fasrun-bg-surface));
+  }
+  .costs :global(.ip-subscription) :global(.ip-number) {
+    color: var(--fasrun-color-waiting);
+  }
+  .costs :global(.ip-sub-list) {
+    max-height: 86px;
+    overflow: auto;
+    display: grid;
+    gap: 4px;
+  }
+  .costs :global(.ip-sub-list) > small,
+  .costs :global(.ip-sub-list) button {
+    border: 1px dashed color-mix(in srgb, var(--fasrun-color-waiting) 25%, var(--fasrun-bg-surface));
+    padding: 8px 10px;
+    border-radius: 8px;
+    height: auto;
+  }
+  .costs :global(.ip-sub-list) > div:empty {
+    display: none;
+  }
+  .costs :global(.ip-team-budget) :global(.ip-cost-icon) {
+    color: var(--fasrun-color-success-text);
+    background: color-mix(in srgb, var(--fasrun-color-success) 9%, var(--fasrun-bg-surface));
+  }
+  .costs :global(.ip-team-budget) button,
+  .costs :global(.ip-work-costs) :global(.ip-empty) button {
+    height: 25px;
+    font-size: var(--fasrun-font-size-2xs);
+    padding-inline: 9px;
+    border-radius: 7px;
+  }
+  .costs :global(.ip-warning) {
+    position: relative;
+    margin: 10px 0 26px;
+    color: var(--fasrun-color-warning-text);
+    font: 500 11px/1.5 var(--fasrun-font-sans);
+  }
+  .costs :global(.ip-warning) > i {
+    position: absolute;
+    left: var(--threshold);
+    top: -1px;
+    width: 2px;
+    height: 22px;
+    background: var(--fasrun-color-needs-human);
+  }
+  .costs :global(.ip-warning) > span:last-child {
+    position: absolute;
+    left: clamp(32px, var(--threshold), 100% - 32px);
+    top: 9px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .costs :global(.ip-warning) + :global(.ip-between) {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  .costs :global(.ip-warning) + :global(.ip-between) b {
+    color: var(--fasrun-color-text-primary);
+  }
+  .costs :global(.ip-panel-title) {
+    padding: 9px 12px;
+    min-height: 58px;
+  }
+  .costs :global(.ip-panel-title) small {
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-panel-title) small b {
+    color: var(--fasrun-color-text-primary);
+    font-family: var(--fasrun-font-mono);
+  }
+  .page :global(.ip-trends) {
+    grid-template-columns: minmax(0, 1.56fr) minmax(0, 1fr);
+  }
+  .costs :global(.ip-totals) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--fasrun-border-default);
+    background: var(--wash);
+  }
+  .costs :global(.ip-totals) > div {
+    padding: 11px 14px;
+  }
+  .costs :global(.ip-totals) > div + div {
+    border-left: 1px solid var(--fasrun-border-default);
+  }
+  .costs :global(.ip-totals) b {
+    font: 600 19px/1.5 var(--fasrun-font-mono);
+  }
+  .costs :global(.ip-totals) span,
+  :global(.ip-budget-badges) span {
+    background: var(--fasrun-bg-subtle);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: var(--fasrun-font-size-2xs);
+    color: var(--fasrun-color-text-muted);
+    margin-left: 6px;
+    white-space: nowrap;
+  }
+  .costs :global(.ip-totals) > div:nth-child(3) span {
+    color: var(--fasrun-color-success-text);
+    background: color-mix(in srgb, var(--fasrun-color-success) 8%, var(--fasrun-bg-surface));
+  }
+  .costs :global(.ip-totals) small:last-child,
+  .costs :global(.ip-executor) small,
+  .costs :global(.ip-plot) small {
+    color: var(--subtle);
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-plot) {
+    overflow-x: auto;
+    padding: 16px 12px 35px;
+    font: 400 var(--fasrun-font-size-2xs)/1.5 var(--fasrun-font-sans);
+    color: var(--fasrun-color-text-muted);
+  }
+  .costs :global(.ip-plot) i {
+    border-radius: 2px;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    vertical-align: 0;
+  }
+  .costs :global(.ip-chart) {
+    position: relative;
+    margin: 17px 0 0 54px;
+    height: 134px;
+    font-family: var(--fasrun-font-mono);
+  }
+  .costs :global(.ip-chart) > div:not(:last-child) {
+    position: relative;
+    height: 50%;
+    border-top: 1px dashed var(--fasrun-border-default);
+  }
+  .costs :global(.ip-chart) > div:nth-child(3) {
+    height: 0;
+    border-top-style: solid;
+  }
+  .costs :global(.ip-chart) > div > span {
+    position: absolute;
+    right: calc(100% + 8px);
+    top: -9px;
+    color: var(--subtle);
+    white-space: nowrap;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-chart) > div:last-child {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: space-around;
+  }
+  .costs :global(.ip-chart) button {
+    position: relative;
+    height: 100%;
+    flex: 1;
+    align-items: end;
+  }
+  .costs :global(.ip-chart) button[aria-pressed='true'] {
+    background: var(--fasrun-color-primary-weak);
+  }
+  .costs :global(.ip-chart) button small {
+    position: absolute;
+    top: calc(100% + 7px);
+    font-family: var(--fasrun-font-mono);
+    color: var(--fasrun-color-text-muted);
+    white-space: nowrap;
+  }
+  .costs :global(.ip-column) {
+    min-height: 1px;
+    background: var(--fasrun-border-default);
+    width: min(34px, 72%);
+    display: flex;
+    flex-direction: column-reverse;
+    border-radius: 4px 4px 0 0;
+    overflow: hidden;
+  }
+  .costs :global(.ip-model-panel) {
+    display: flex;
+    flex-direction: column;
+  }
+  .costs :global(.ip-model-list) {
+    flex: 1 1 180px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  .costs button:global(.ip-model) {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+    height: auto;
+    gap: 5px;
+    padding: 10px 12px;
+    text-align: left;
+    background: var(--wash);
+  }
+  .costs button:global(.ip-model)[aria-pressed='true'] {
+    background: var(--fasrun-color-primary-weak);
+    border-color: var(--fasrun-color-primary);
+  }
+  .costs :global(.ip-efficiency) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--wash);
+    padding: 10px;
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  .costs :global(.ip-efficiency) b {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: 600 13px/1.5 var(--fasrun-font-mono);
+  }
+  .costs :global(.ip-efficiency) > div:first-child b,
+  .costs :global(.ip-work-total) small {
+    color: var(--fasrun-color-success-text);
+  }
+  .costs :global(.ip-efficiency) small {
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-work-costs) :global(.ip-tools) {
+    padding: 10px;
+    background: var(--wash);
+  }
+  .costs :global(.ip-work-costs) :global(.ip-tools) :is(input, select, button):not(:where(:global(.fr-date-picker) *)) {
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .costs :global(.ip-tools) :global(.ip-switch) button {
+    padding-inline: 9px;
+  }
+  .costs :global(.ip-tools) :global(.ip-switch) small {
+    font-size: var(--fasrun-font-size-2xs);
+    padding: 1px 5px;
+  }
+  .costs :global(.ip-switch) [aria-pressed='true'] small {
+    color: var(--fasrun-color-primary-text);
+    border-radius: 12px;
+    background: var(--fasrun-color-primary-weak);
+  }
+  .costs :global(.ip-work-costs) :is(td, th) {
+    padding-inline: 10px;
+    border: 0;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .costs :global(.ip-work-costs) th {
+    height: 38px;
+    font-size: var(--fasrun-font-size-2xs);
+    background: var(--wash);
+  }
+  .costs :global(.ip-work-costs) :is(td, th):first-child {
+    width: 28%;
+  }
+  .costs :global(.ip-work-costs) td:first-child button {
+    display: flex;
+    justify-content: start;
+    color: var(--fasrun-color-primary-text);
+  }
+  .costs :global(.ip-work-costs) td:first-child span {
+    max-width: min(26vw, 430px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .costs :global(.ip-work-costs) :global(.ip-empty) {
+    min-height: 198px;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 10px;
+    background: var(--wash);
+  }
+  .costs :global(.ip-work-total) {
+    display: grid;
+    grid-template-columns: 2fr 1.4fr 1fr auto;
+    padding: 12px 5% 12px 10px;
+    gap: 8px;
+    background: var(--wash);
+    border-top: 1px solid var(--fasrun-border-default);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .costs :global(.ip-work-total) span {
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.ip-budget-badges) {
+    display: flex;
+    gap: 7px;
+    margin-bottom: 6px;
+  }
+  :global(.ip-budget-badges) span,
+  :global(.ip-budget-fields) b span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    border: 1px solid var(--fasrun-border-default);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: var(--fasrun-font-size-2xs);
+    font-weight: 500;
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.ip-budget-badges) span:first-child {
+    color: var(--fasrun-color-accent);
+    background: color-mix(in srgb, currentColor 7%, var(--fasrun-bg-surface));
+  }
+  :global(.ip-budget-drawer) form {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+  }
+  :global(.ip-budget-fields) {
+    flex: 1;
+    overflow: auto;
+    padding: 18px;
+    background: var(--fasrun-bg-subtle);
+  }
+  :global(.ip-budget-fields) section {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    padding: 15px 16px;
+    border-radius: 12px;
+    margin-bottom: 14px;
+  }
+  :global(.ip-budget-fields) b {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--fasrun-font-size-sm);
+  }
+  :global(.ip-budget-fields) b span {
+    margin-left: auto;
+  }
+  :global(.ip-budget-fields) b span:not(:global(.ip-tag)) {
+    color: var(--fasrun-color-success-text);
+    background: var(--fasrun-color-success-bg);
+    border-color: var(--fasrun-color-success-border);
+  }
+  :global(.ip-budget-fields) label {
+    display: grid;
+    gap: 6px;
+    margin: 12px 0 6px;
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 600;
+  }
+  :global(.ip-budget-fields) input {
+    border-radius: 8px;
+    padding: 6px 10px;
+    height: 32px;
+    border: 1px solid var(--fasrun-border-control);
+    background: var(--fasrun-bg-surface);
+    color: var(--fasrun-color-text-primary);
+    font: 13px var(--fasrun-font-mono);
+  }
+  :global(.ip-budget-fields) input:disabled {
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+  }
+  :global(.ip-budget-drawer) small {
+    font-size: var(--fasrun-font-size-2xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.ip-budget-drawer) footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  :global(.ip-budget-drawer) footer small {
+    margin-right: auto;
+  }
+  @media (max-width: 700px) {
+    .costs :global(.ip-tools) > :global(.ip-line) {
+      width: 100%;
+    }
+    .costs :global(.ip-work-total) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .costs :global(.ip-chart) {
+      margin-left: 39px;
+    }
+    .costs :global(.ip-chart) button small {
+      font-size: 9px;
+    }
+    .costs :global(.ip-efficiency) {
+      grid-template-columns: 1fr;
+    }
+    .costs :global(.ip-model-list) {
+      flex-basis: auto;
+    }
+    .costs :global(.ip-totals) > div {
+      padding: 8px;
+    }
+  }
+  .page :global(.ip-tools) {
+    padding: 9px 20px;
+    min-height: 49px;
+    gap: 10px;
+    border-block: 1px solid var(--fasrun-border-default);
+  }
+  .activity :global(.ip-live) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  .activity :global(.ip-live)::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fasrun-color-success);
+    box-shadow: 0 0 0 3px var(--fasrun-color-success-bg);
+  }
+  .activity :global(.ip-live)[data-error='true'] {
+    color: var(--fasrun-color-danger);
+  }
+  .activity :global(.ip-live)[data-error='true']::before {
+    background: currentColor;
+    box-shadow: none;
+  }
+  .page :global(.ip-head) button:global(.fr-select) {
+    width: 120px;
+    height: 30px;
+    justify-content: space-between;
+  }
+  .activity :global(.ip-tabs-meta) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .activity :global(.ip-tabs-meta) strong,
+  .activity :global(.ip-tabs) :global(.ip-count)[data-pending='true'] {
+    color: var(--fasrun-color-warning-text);
+    font-weight: 600;
+  }
+  .activity :global(.ip-tools) {
+    border-top: 0;
+  }
+  .activity :global(.ip-tools) > :global(.ip-line) {
+    flex: 1 1 260px;
+    container: activity-filters / inline-size;
+  }
+  .page :global(.ip-search) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 250px;
+    max-width: 100%;
+    padding: 0 7px 0 10px;
+    height: 30px;
+    background: var(--fasrun-bg-subtle);
+    border-radius: var(--fasrun-radius);
+  }
+  .page :global(.ip-search) input[type='search'] {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .page :global(.ip-search) kbd {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: 4px;
+    padding: 0 4px;
+    font: 10px/1.5 var(--fasrun-font-sans);
+  }
+  .page :global(.ip-search) :is(kbd, svg) {
+    flex: none;
+  }
+  .activity :global(.ip-work-picker) {
+    width: 227px;
+  }
+  .activity :global(.ip-repo-picker) {
+    width: 118px;
+  }
+  .activity :global(.ip-type-picker) {
+    width: 228px;
+  }
+  .activity :global(.ip-popup) {
+    max-width: 100%;
+  }
+  .activity :global(.ip-popup) > button {
+    font-weight: 400;
+    width: 100%;
+    justify-content: space-between;
+    box-shadow: none;
+    gap: 5px;
+    padding-inline: 10px;
+  }
+  .activity :global(.ip-popup) > button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .activity :global(.ip-popup) > button svg {
+    flex: none;
+  }
+  .activity :global(.ip-popup) > button[aria-expanded='true'] svg:last-child {
+    transform: rotate(180deg);
+  }
+  .activity :global(.ip-type-picker) > button {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  @container activity-filters (max-width:510px) {
+    .activity :global(.ip-search),
+    .activity :global(.ip-type-picker) {
+      width: 100%;
+    }
+    .activity :global(.ip-work-picker) {
+      flex: 1 1 135px;
+    }
+    .activity :global(.ip-repo-picker) {
+      flex: 1 1 110px;
+    }
+  }
+  .activity :global(.ip-tools) :global(.ip-switch) {
+    flex-wrap: nowrap;
+    background: var(--fasrun-bg-subtle);
+    margin-left: auto;
+  }
+  .activity :global(.ip-switch) button {
+    white-space: nowrap;
+    gap: 5px;
+    font-weight: 500;
+  }
+  .activity :global(.ip-audit) {
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+    font-size: var(--fasrun-font-size-xs);
+    padding: 8px 20px;
+    gap: 9px;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+  }
+  .activity :global(.ip-audit) span {
+    flex: 1 1 270px;
+  }
+  .activity :global(.ip-audit) a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+    color: var(--fasrun-color-primary-text);
+    text-decoration: none;
+    margin-left: auto;
+  }
+  .activity :global(.ip-audit) a:hover {
+    text-decoration: underline;
+  }
+  .activity :global(.ip-type-picker) > button {
+    font-weight: 400;
+    padding-inline: 8px;
+    gap: 4px;
+    letter-spacing: 0;
+  }
+  .activity :global(.ip-type-picker) > button[data-filtered='true'] {
+    color: var(--fasrun-color-primary-text);
+    background: var(--fasrun-color-primary-weak);
+    border-color: var(--fasrun-color-primary);
+  }
+  .activity :global(.ip-type-picker) :global(.ip-menu) {
+    padding: 7px;
+    width: min(224px, 80vw);
+    border-radius: var(--fasrun-radius);
+  }
+  .activity :global(.ip-type-picker) :global(.ip-menu) label {
+    border-radius: var(--fasrun-radius);
+    font-size: var(--fasrun-font-size-xs);
+    padding: 8px;
+    min-height: 34px;
+  }
+  .activity :global(.ip-type-picker) :global(.ip-menu) label:hover {
+    background: var(--fasrun-bg-subtle);
+  }
+  .activity :global(.ip-type-picker) input {
+    margin: 0;
+    width: 13px;
+    height: 13px;
+    accent-color: var(--fasrun-color-primary);
+  }
+  .activity :global(.ip-type-picker) label small {
+    margin-left: auto;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .activity :global(.ip-type-picker) :global(.ip-between) {
+    margin-top: 5px;
+    padding: 6px 2px 0;
+    border-top: 1px solid var(--fasrun-border-subtle);
+  }
+  .activity :global(.ip-type-picker) :global(.ip-between) button {
+    height: 26px;
+    padding: 0 8px;
+    font-size: var(--fasrun-font-size-2xs);
+    border-radius: var(--fasrun-radius);
+  }
+  .activity :global(.ip-feed) {
+    flex: 1 0 245px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .activity :global(.ip-feed) > * {
+    flex: none;
+  }
+  .activity :global(.ip-feed-scroll) {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: 36px;
+  }
+  .activity :global(.ip-feed-scroll)[data-grouped='true'] {
+    padding: 14px 16px 16px;
+    scroll-padding-top: 48px;
+  }
+  .activity [data-grouped='true'] :global(.ip-group) {
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+    overflow: clip;
+  }
+  .activity [data-grouped='true'] :global(.ip-group) + :global(.ip-group) {
+    margin-top: 12px;
+  }
+  .activity :is(:global(.ip-day), :global(.ip-work-head)) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    background: var(--fasrun-bg-subtle);
+    min-height: 35px;
+    padding: 7px 18px;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+    font-weight: 600;
+  }
+  .activity :global(.ip-day) {
+    background: color-mix(in srgb, var(--fasrun-bg-subtle) 65%, var(--fasrun-bg-surface));
+  }
+  .activity :global(.ip-work-head) {
+    min-height: 44px;
+    padding: 10px 15px;
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-primary);
+  }
+  .activity :global(.ip-work-head) small {
+    margin-left: auto;
+  }
+  .activity :is(:global(.ip-kind), :global(.ip-work-key), :global(.ip-repo), :global(.ip-answer)) {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--fasrun-color-text-muted);
+    background: var(--fasrun-bg-subtle);
+    border: 1px solid var(--fasrun-border-subtle);
+    font: 400 var(--fasrun-font-size-2xs)/1.45 var(--fasrun-font-mono);
+    padding: 1px 7px;
+    border-radius: var(--fasrun-radius);
+  }
+  .activity :global(.ip-kind) {
+    background: var(--fasrun-bg-subtle);
+    font-family: inherit;
+    font-weight: 500;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .activity :is(:global(.ip-work-key), :global(.ip-kind)[data-kind='部署']) {
+    color: var(--fasrun-color-primary-text);
+    background: var(--fasrun-color-primary-weak);
+    border-color: color-mix(in srgb, var(--fasrun-color-primary) 18%, var(--fasrun-bg-surface));
+  }
+  .activity :global(.ip-kind):is([data-kind='规格'], [data-kind='评审']) {
+    background: color-mix(in srgb, var(--fasrun-color-success-text) 8%, var(--fasrun-bg-surface));
+    color: var(--fasrun-color-success-text);
+  }
+  .activity :global(.ip-answer) {
+    font-family: inherit;
+    color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+    border-color: color-mix(in srgb, var(--fasrun-color-needs-human) 36%, var(--fasrun-bg-surface));
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .activity button:global(.ip-event) {
+    --row-inset: 18px;
+    --dot-size: 30px;
+    --dot-top: 13px;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    width: 100%;
+    padding: var(--dot-top) var(--row-inset) 12px;
+    gap: 13px;
+    min-height: 71px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    color: var(--fasrun-color-text-muted, var(--fasrun-color-text-muted));
+    --tone: var(--fasrun-color-primary-text);
+    --accent: var(--tone);
+  }
+
+  .activity [data-grouped='true'] :global(.ip-event):last-child {
+    border-bottom: 0;
+  }
+  .activity :global(.ip-event)[data-pending='true'] {
+    background: linear-gradient(90deg, var(--fasrun-color-warning-bg), transparent 26%);
+  }
+  .activity button:global(.ip-event):enabled:hover {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-muted);
+  }
+  .activity button:global(.ip-event)[data-pending='true']:enabled:hover {
+    background: var(--fasrun-color-warning-bg);
+  }
+  .activity button:global(.ip-event):is([data-active='true'], :focus-visible) {
+    background: color-mix(in srgb, var(--fasrun-color-primary-weak) 70%, var(--fasrun-bg-surface));
+    box-shadow: inset 3px 0 var(--fasrun-color-primary);
+    outline: 0;
+  }
+  .activity button:global(.ip-event)[data-pending='true']:is([data-active='true'], :focus-visible) {
+    background: var(--fasrun-color-warning-bg);
+  }
+  .activity button:global(.ip-event):focus-visible {
+    outline: 2px solid var(--fasrun-color-primary);
+    outline-offset: -2px;
+  }
+  .activity :global(.ip-event):is([data-tone='completed'], [data-tone='部署']) {
+    --tone: var(--fasrun-color-success-text);
+  }
+  .activity :global(.ip-event)[data-tone='started'] {
+    --tone: var(--fasrun-color-waiting);
+  }
+  .activity :global(.ip-event)[data-tone='failed'] {
+    --tone: var(--fasrun-color-danger);
+  }
+  .activity :global(.ip-event)[data-tone='cancelled'] {
+    --tone: var(--fasrun-color-text-muted);
+    --accent: var(--fasrun-border-default);
+  }
+  .activity :global(.ip-event)[data-tone='question'] {
+    --tone: var(--fasrun-color-warning-text);
+  }
+  .activity :global(.ip-event)[data-pending='true'] {
+    --accent: var(--fasrun-color-needs-human);
+  }
+  .activity :global(.ip-event) :global(.ip-dot) {
+    position: relative;
+    border-radius: 50%;
+    width: var(--dot-size);
+    height: var(--dot-size);
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 7%, var(--fasrun-bg-surface));
+    border-color: color-mix(in srgb, var(--tone) 24%, var(--fasrun-bg-surface));
+  }
+  .activity :global(.ip-event)[data-pending='true'] :global(.ip-dot):after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 5px;
+    height: 5px;
+    background: var(--fasrun-color-needs-human);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--fasrun-bg-surface);
+  }
+  /* Each row paints its own segments so hover backgrounds never cover a neighbour's connector. */
+  .activity :global(.ip-event) + :global(.ip-event)::before,
+  .activity :global(.ip-event)[data-last='false']::after {
+    content: '';
+    position: absolute;
+    left: calc(var(--row-inset) + var(--dot-size) / 2 - 1px);
+    width: 2px;
+    pointer-events: none;
+    background: var(--fasrun-border-default);
+  }
+  .activity :global(.ip-event) + :global(.ip-event)::before {
+    top: 0;
+    height: var(--dot-top);
+  }
+  .activity :global(.ip-event)[data-last='false']::after {
+    top: calc(var(--dot-top) + var(--dot-size));
+    bottom: -1px;
+  }
+  .activity :global(.ip-description) {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .activity :global(.ip-headline) b {
+    color: var(--fasrun-color-text-primary);
+    font-weight: 600;
+  }
+  .activity :global(.ip-run) {
+    font-family: var(--fasrun-font-mono);
+  }
+  .activity :global(.ip-quote) {
+    padding: 6px 10px;
+    font-size: var(--fasrun-font-size-xs);
+    line-height: 1.45;
+    border-radius: var(--fasrun-radius);
+    border: 1px solid var(--fasrun-border-subtle);
+    border-left: 3px solid var(--accent);
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-primary);
+    max-width: 100%;
+    white-space: pre-wrap;
+  }
+  .activity [data-tone='failed'] :global(.ip-quote) {
+    border-color: color-mix(in srgb, var(--tone) 30%, var(--fasrun-bg-surface));
+    border-left-color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 4%, var(--fasrun-bg-surface));
+    color: var(--tone);
+  }
+  .activity :global(.ip-event-meta) {
+    flex-wrap: nowrap;
+    color: var(--fasrun-color-primary-text);
+    font: 400 12px/1.5 var(--fasrun-font-mono);
+    max-width: 100%;
+  }
+  .activity :global(.ip-event-meta) :global(.ip-kind) {
+    flex: none;
+    font-family: var(--fasrun-font-sans);
+  }
+  .activity :global(.ip-event-meta) :is(:global(.ip-event-work), :global(.ip-repo)) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .activity :global(.ip-event-meta) :global(.ip-repo) {
+    flex: none;
+    max-width: 35%;
+  }
+  .activity :global(.ip-event-end) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fasrun-color-text-muted);
+    padding-top: 2px;
+    font: 400 12px/1.5 var(--fasrun-font-mono);
+    flex: none;
+  }
+  .activity :global(.ip-event-end) :global(.ip-answer) {
+    font-family: var(--fasrun-font-sans);
+    padding: 3px 8px;
+  }
+  .activity :global(.ip-event):hover :global(.ip-event-end) {
+    color: var(--fasrun-color-primary-text);
+  }
+  .activity :global(.ip-feed-footer) {
+    background: var(--fasrun-bg-subtle);
+    border-top: 1px solid var(--fasrun-border-subtle);
+    border-radius: 0 0 var(--fasrun-radius) var(--fasrun-radius);
+    font-size: var(--fasrun-font-size-xs);
+    min-height: 39px;
+    padding: 8px 18px;
+    color: var(--fasrun-color-text-muted);
+  }
+  .activity :global(.ip-feed-footer) button {
+    color: var(--fasrun-color-primary-text);
+  }
+  .activity :global(.ip-keys) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  .activity :global(.ip-keys) kbd {
+    font: 11px/1.15 var(--fasrun-font-mono);
+    border: 1px solid var(--fasrun-border-default);
+    background: var(--fasrun-bg-surface);
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+  .activity :global(.ip-keys) kbd:nth-child(n + 3) {
+    margin-left: 6px;
+  }
+  @media (max-width: 700px) {
+    .activity :global(.ip-keys) {
+      display: none;
+    }
+    .activity :global(.ip-feed) {
+      flex-basis: 410px;
+    }
+    .activity :global(.ip-feed-scroll)[data-grouped='true'] {
+      padding: 8px;
+      scroll-padding-top: 110px;
+    }
+    .activity :global(.ip-event-end) {
+      flex-direction: column;
+      gap: 5px;
+      align-items: flex-end;
+    }
+    .activity :global(.ip-event-end) > svg {
+      display: none;
+    }
+    .activity :global(.ip-event-meta) {
+      gap: 4px;
+    }
+    .activity :global(.ip-event-end) :global(.ip-answer) {
+      padding: 2px 4px;
+    }
+    .activity :global(.ip-audit) {
+      padding: 9px;
+    }
+    .activity :global(.ip-audit) span {
+      flex-basis: 190px;
+    }
+  }
+  @media (max-width: 1080px) {
+    .page :global(.ip-pair.ip-trends) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .page:is(.costs, .activity) > :global(.ip-head) {
+      flex-wrap: wrap;
+      gap: 0;
+      padding-inline: 12px;
+    }
+    .page :global(.ip-tabs) + :global(.ip-actions) {
+      padding-block: 8px;
+      flex-shrink: 1;
+      gap: 8px;
+    }
+    .page :global(.ip-tools) {
+      padding-inline: 12px;
+    }
+    .costs :global(.ip-overview) {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 700px) {
+    .activity button:global(.ip-event) {
+      gap: 6px;
+      --row-inset: 10px;
+    }
+    .page :global(.ip-totals) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .page :global(.ip-tabs) button {
+      font-size: var(--fasrun-font-size-xs);
+      padding-inline: 6px;
+    }
+  }
+}

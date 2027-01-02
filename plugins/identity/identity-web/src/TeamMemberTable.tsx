@@ -1,20 +1,25 @@
-import { TeamMemberDetail } from './TeamMemberDetail.js';
-import { TeamMemberPicker } from './TeamMemberPicker.js';
-import { useId, useState, useRef, type ReactNode, type FormEvent } from 'react';
-import { personName } from '@fasrun/plugin-identity-common';
+import members from './Members.module.css';
 import {
+  Action,
+  DataTable,
+  Checkbox,
   Button,
   Dialog,
   Input,
-  UserAvatar,
+  Avatar,
   ConfirmDialog,
   Search,
   Select,
   Plus,
-  SlideOverDrawer,
+  DetailDrawer,
   PenLine,
   PanelLeft,
 } from '@fasrun/ui';
+import sheet from './TeamMemberTable.module.css';
+import { TeamMemberDetail } from './TeamMemberDetail.js';
+import { TeamMemberPicker } from './TeamMemberPicker.js';
+import { useId, useState, useRef, type ReactNode, type FormEvent } from 'react';
+import { personName } from '@fasrun/plugin-identity-common';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
 import { memberName, roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode, teamRoster } from './TeamMemberTree.js';
@@ -55,14 +60,16 @@ function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => 
             {r.source === 'group' && ' · 组：' + r.groupName}
           </span>
           {revoke && r.source !== 'group' && r.scopeType === 'team' && r.roleCode !== 'machine_owner' && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
-              style={{ color: 'var(--fasrun-color-danger)' }}
+              className={sheet['trigger']}
               aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
               onClick={() => revoke(r.assignmentId)}
             >
               ×
-            </button>
+            </Button>
           )}
         </span>
       ))}
@@ -85,9 +92,9 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
   const person = 'personId' in panel ? data.members.find((p) => p.id === panel.personId) : undefined;
   if ('personId' in panel && !person)
     return (
-      <SlideOverDrawer title={title} onClose={close}>
+      <DetailDrawer mask title={title} onClose={close}>
         该成员已移出团队
-      </SlideOverDrawer>
+      </DetailDrawer>
     );
   const departments = data.departments ?? [];
   function canParent(id: string) {
@@ -278,13 +285,14 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
   }
   return (
     <>
-      <SlideOverDrawer
+      <DetailDrawer
+        mask
         title={title}
         onClose={() => {
           if (!busy) close();
         }}
       >
-        <div className="mi mi-panel tm-editor">
+        <div className={'mi mi-panel tm-editor ' + members['editor']}>
           {panel.kind === 'manage' && person ? (
             <MemberDetails api={api} data={data} person={person} act={act} badges={<Badges person={person} />} />
           ) : (
@@ -316,7 +324,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                   <p>已选择 {panel.people.length} 位成员</p>
                   <label>
                     主属部门
-                    <select name="department" required defaultValue="">
+                    <Select native name="department" required defaultValue="">
                       <option value="" disabled>
                         请选择部门
                       </option>
@@ -326,25 +334,25 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                         </option>
                       ))}
                       <option value="unassigned">移出部门，保留团队成员身份</option>
-                    </select>
+                    </Select>
                   </label>
                 </>
               )}
               {error && <p role="alert">{error}</p>}
               {panel.kind !== 'manage' && (
                 <footer>
-                  <button type="button" disabled={busy} onClick={close}>
+                  <Button variant="rimless" embedded type="button" disabled={busy} onClick={close}>
                     取消
-                  </button>
-                  <button className="tm-primary" type="submit" disabled={busy}>
+                  </Button>
+                  <Button variant="primary" className="tm-primary" type="submit" disabled={busy}>
                     {busy ? '保存中…' : panel.kind === 'rename' ? '保存姓名' : '确认分配'}
-                  </button>
+                  </Button>
                 </footer>
               )}
             </form>
           )}
         </div>
-      </SlideOverDrawer>
+      </DetailDrawer>
     </>
   );
 }
@@ -438,10 +446,10 @@ export function TeamMemberTable(props: Props) {
     <div className="tm-tools">
       {orgTools}
       {onManage && (
-        <button className="tm-primary" onClick={() => onManage('邀请成员', team?.id)}>
+        <Button variant="primary" className="tm-primary" onClick={() => onManage('邀请成员', team?.id)}>
           <Plus size={14} />
           邀请成员
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -512,7 +520,9 @@ export function TeamMemberTable(props: Props) {
             <header>
               <div className="tm-heading">
                 {treeClosed && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     aria-expanded={false}
                     aria-label="展开组织架构"
@@ -520,7 +530,7 @@ export function TeamMemberTable(props: Props) {
                     onClick={() => setTreeClosed(false)}
                   >
                     <PanelLeft size={15} />
-                  </button>
+                  </Button>
                 )}
                 <h2>{label}的成员列表</h2>
               </div>
@@ -530,14 +540,18 @@ export function TeamMemberTable(props: Props) {
               {compact ? (
                 <>
                   <div className="tm-member-actions">
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       disabled={!selected.length}
                       onClick={() => show({ kind: 'assign', people: selected })}
                     >
                       加入部门
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       className="tm-remove"
                       disabled={!selected.length}
@@ -547,7 +561,7 @@ export function TeamMemberTable(props: Props) {
                       }}
                     >
                       删除成员
-                    </button>
+                    </Button>
                   </div>
                   <Select
                     aria-label="快捷筛选"
@@ -634,23 +648,32 @@ export function TeamMemberTable(props: Props) {
               <div className="tm-batch">
                 已选 {selected.length} 人
                 {!compact && (
-                  <button className="tm-primary" onClick={() => show({ kind: 'assign', people: selected })}>
+                  <Button
+                    variant="primary"
+                    className="tm-primary"
+                    onClick={() => show({ kind: 'assign', people: selected })}
+                  >
                     分配部门
-                  </button>
+                  </Button>
                 )}
-                <button onClick={() => show({ kind: 'batch', people: selected })}>批量叠加授角色</button>
-                <button onClick={() => select([])}>取消选择</button>
+                <Button variant="rimless" embedded onClick={() => show({ kind: 'batch', people: selected })}>
+                  批量叠加授角色
+                </Button>
+                <Button variant="rimless" embedded onClick={() => select([])}>
+                  取消选择
+                </Button>
               </div>
             )}
             {api && !team && <small>请选择团队或部门后，再批量分配部门或授予角色。</small>}
             <div className="tm-scroll" ref={table}>
-              <table aria-label="团队成员">
+              <DataTable aria-label="团队成员">
                 <thead>
                   <tr>
                     {api && team && (
                       <th>
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                          labelled
+
                           aria-label="选择本页成员"
                           checked={!!available.length && selected.length === available.length}
                           disabled={!available.length}
@@ -704,9 +727,10 @@ export function TeamMemberTable(props: Props) {
                       >
                         {api && team && (
                           <td onClick={(e) => e.stopPropagation()}>
-                            <input
+                            <Checkbox
+                              labelled
                               aria-label={'选择 ' + label}
-                              type="checkbox"
+
                               disabled={!available.includes(m)}
                               checked={checked}
                               onChange={(e) =>
@@ -717,7 +741,7 @@ export function TeamMemberTable(props: Props) {
                         )}
                         <td>
                           <div className="tm-person">
-                            <UserAvatar
+                            <Avatar.Member
                               decorative
                               size={compact ? 'compact' : 'member'}
                               name={avatar ?? label}
@@ -727,14 +751,16 @@ export function TeamMemberTable(props: Props) {
                               <div className="tm-person-name">
                                 {compact ? (
                                   <>
-                                    <button
+                                    <Button
+                                      variant="rimless"
+                                      embedded
                                       type="button"
                                       className="tm-open-person"
                                       title={label}
                                       aria-label={'管理 ' + label}
                                     >
                                       {label}
-                                    </button>
+                                    </Button>
                                     {active ? (
                                       lead && <small>团队负责人</small>
                                     ) : (
@@ -745,7 +771,9 @@ export function TeamMemberTable(props: Props) {
                                   <strong title={label}>{label}</strong>
                                 )}
                                 {api && team && data.canAdmin && active && m.membershipId && m.memberVersion && (
-                                  <button
+                                  <Button
+                                    variant="rimless"
+                                    embedded
                                     type="button"
                                     className="tm-rename"
                                     title="编辑姓名"
@@ -756,7 +784,7 @@ export function TeamMemberTable(props: Props) {
                                     }}
                                   >
                                     <PenLine size={15} />
-                                  </button>
+                                  </Button>
                                 )}
                               </div>
                               {!compact && <small title={summary}>{summary}</small>}
@@ -820,7 +848,11 @@ export function TeamMemberTable(props: Props) {
                                   {props.rowActions(m.id)}
                                 </details>
                               )}
-                              <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
+                              <Action.Group>
+                                <Action stopPropagation={false} aria-label={'管理 ' + label}>
+                                  {data.canAdmin && api ? '管理' : '查看'}
+                                </Action>
+                              </Action.Group>
                             </td>
                           </>
                         )}
@@ -828,11 +860,13 @@ export function TeamMemberTable(props: Props) {
                     );
                   })}
                 </tbody>
-              </table>
+              </DataTable>
               {!rows.length && (
                 <div className="tm-empty">
                   没有符合条件的成员
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     onClick={() => {
                       choose('root');
                       search('');
@@ -842,7 +876,7 @@ export function TeamMemberTable(props: Props) {
                     }}
                   >
                     重置筛选条件
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -855,19 +889,25 @@ export function TeamMemberTable(props: Props) {
                     .join(' · ')}
                 </span>
                 <div>
-                  <button disabled={number === 1} onClick={() => reset(number - 1)}>
+                  <Button variant="rimless" embedded disabled={number === 1} onClick={() => reset(number - 1)}>
                     上一页
-                  </button>
+                  </Button>
                   {Array.from({ length: pages }, (_, i) => i + 1)
                     .filter((n) => Math.abs(n - number) <= 2)
                     .map((n) => (
-                      <button key={n} aria-current={n === number ? 'page' : undefined} onClick={() => reset(n)}>
+                      <Button
+                        variant="rimless"
+                        embedded
+                        key={n}
+                        aria-current={n === number ? 'page' : undefined}
+                        onClick={() => reset(n)}
+                      >
                         {n}
-                      </button>
+                      </Button>
                     ))}
-                  <button disabled={number === pages} onClick={() => reset(number + 1)}>
+                  <Button variant="rimless" embedded disabled={number === pages} onClick={() => reset(number + 1)}>
                     下一页
-                  </button>
+                  </Button>
                 </div>
               </footer>
             )}

@@ -1,3 +1,5 @@
+import sheet from './MemberManagement.module.css';
+import { Checkbox, Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
 import { OrgSyncManual } from './OrgSyncManual.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
@@ -15,13 +17,12 @@ import type { InvitationSummary } from '@fasrun/plugin-identity-common';
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
-import { Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
 import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
-import { memberStyles } from './member-styles.js';
+import styles from './Members.module.css';
 export interface Person {
   companyName?: string | null;
   employeeNumber?: string | null;
@@ -402,8 +403,9 @@ function MemberWorkspace({
           <div className="mi-row">
             {providerField}
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 checked={deactivateMissing}
                 onChange={(e) => setDeactivateMissing(e.target.checked)}
               />
@@ -501,10 +503,9 @@ function MemberWorkspace({
   const showOrganizationMembers = organizationDirectory;
   return (
     <section
-      className={showOrganizationMembers ? 'fr-list-page member-directory' : 'mi fr-list-page member-directory'}
+      className={(showOrganizationMembers ? '' : 'mi ') + 'fr-list-page member-directory ' + styles['directory']}
       data-testid="page-admin-members"
     >
-      <style>{memberStyles}</style>
       {teamMembers ? (
         <>
           <MemberHeader
@@ -596,13 +597,15 @@ function MemberWorkspace({
                 r.source !== 'group' &&
                 !r.systemDefault &&
                 !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
-                  <button
-                    style={{ color: 'var(--fasrun-color-danger)' }}
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className={sheet['trigger']}
                     aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
                     onClick={() => show('撤销角色', r.assignmentId)}
                   >
                     ×
-                  </button>
+                  </Button>
                 )}
             </>
           )}
@@ -635,9 +638,9 @@ function MemberWorkspace({
                       <Button size="xs" onClick={() => show('授角色', v.id)}>
                         ＋ 授角色
                       </Button>
-                      <button className="mi-risk" onClick={() => show('5 步离职', v.id)}>
+                      <Button variant="rimless" embedded className="mi-risk" onClick={() => show('5 步离职', v.id)}>
                         5 步离职
-                      </button>
+                      </Button>
                     </>
                   ) : (
                     <Button size="xs" onClick={() => show('重新激活', v.id)}>
@@ -648,9 +651,15 @@ function MemberWorkspace({
           }
           editTeam={(t) =>
             t.canManage !== false && (
-              <button className="mi-edit" aria-label={'编辑团队 ' + t.name} onClick={() => show('编辑团队', t.id)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="mi-edit"
+                aria-label={'编辑团队 ' + t.name}
+                onClick={() => show('编辑团队', t.id)}
+              >
                 <Pencil size={16} strokeWidth={2.5} />
-              </button>
+              </Button>
             )
           }
           teamActions={(t) =>
@@ -683,9 +692,9 @@ function MemberWorkspace({
                       ＋ 邀请入组
                     </Button>
                     {admin && (
-                      <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                      <Button variant="rimless" embedded className="mi-risk" onClick={() => show('停用团队', t.id)}>
                         停用
-                      </button>
+                      </Button>
                     )}
                   </>
                 )}
@@ -828,9 +837,9 @@ function MemberWorkspace({
                   {panel === '授角色' ? (
                     <label>
                       追加角色
-                      <select aria-label="追加角色" value={roles} onChange={(e) => setRole(e.target.value)}>
+                      <Select native aria-label="追加角色" value={roles} onChange={(e) => setRole(e.target.value)}>
                         <RoleOptions canAdmin={admin} />
-                      </select>
+                      </Select>
                     </label>
                   ) : (
                     <>
@@ -838,7 +847,7 @@ function MemberWorkspace({
                       {!!directory.departments?.length && (
                         <label>
                           预选主部门
-                          <select name="departmentId">
+                          <Select native name="departmentId">
                             <option value="">未分配部门</option>
                             {directory.departments.map((d) => (
                               <option value={d.id} key={d.id}>
@@ -848,7 +857,7 @@ function MemberWorkspace({
                                 {departmentPath(directory, d.id)}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </label>
                       )}
                     </>
@@ -856,7 +865,8 @@ function MemberWorkspace({
                   {panel === '授角色' ? (
                     <label>
                       授权范围
-                      <select
+                      <Select
+                        native
                         defaultValue={directory.teamId && !organizationOnlyRoles.has(roles) ? directory.teamId : ''}
                         key={roles}
                         name="scope"
@@ -865,7 +875,7 @@ function MemberWorkspace({
                       >
                         {admin && !teamOnlyRoles.has(roles) && <option value="">全组织</option>}
                         {!organizationOnlyRoles.has(roles) && teamOptions}
-                      </select>
+                      </Select>
                       {teamOnlyRoles.has(roles) && !teams.length && <small>暂无活跃团队，请先新建团队。</small>}
                     </label>
                   ) : (
@@ -873,8 +883,9 @@ function MemberWorkspace({
                       <legend>加入团队</legend>
                       {teams.map((t) => (
                         <label key={t.id}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            labelled
+
                             value={t.id}
                             name="teams"
                             disabled={!!directory.teamId}
@@ -895,14 +906,16 @@ function MemberWorkspace({
                       <div className="mi-row" key={v.id}>
                         <span className="mi-grow">{v.name}</span>
                         {(admin || canRemove(v, target)) && (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             disabled={busy}
                             type="button"
                             className="mi-risk"
                             onClick={() => void send('teams/' + target + '/members/' + v.id, {}, 'DELETE', true)}
                           >
                             移出团队
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}

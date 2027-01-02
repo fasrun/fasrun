@@ -3,7 +3,36 @@ import { configCenterPages } from './ConfigCenterPages.js';
 import { workflowStudioApi } from './api/portal-api.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
-import { MemberSearchOnly } from '@fasrun/ui';
+import {
+  MemberSearchOnly,
+  Dialog,
+  SlideOverDrawer,
+  PageToolbar,
+  useFasrunLocale,
+  FASRUN_EDITION,
+  FasrunBrandMark,
+  TopProgressBar,
+  ToastStack,
+  SystemBanner,
+  Badge,
+  Button,
+  Clock,
+  ConfirmDialog,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Plus,
+  Settings,
+  Bell,
+  FasrunConfigProvider,
+  formatCostDisplay,
+  Menu,
+  Search,
+  ShellIcon,
+  Tooltip,
+  type ResolvedTheme,
+} from '@fasrun/ui';
 import { ScreenWatermark } from './shell/ScreenWatermark.js';
 import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
 import { defaultWatermark } from '@fasrun/plugin-identity-common';
@@ -15,7 +44,6 @@ import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
 import { createPortal } from 'react-dom';
-import { Dialog, SlideOverDrawer, PageToolbar, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { WorkbenchBanner } from './shell/WorkbenchBanner.js';
 import { preferenceKey, readTheme, storePreference } from './shell/language.js';
@@ -142,31 +170,6 @@ import {
   type SpecDriftFindingView,
   type SpecWebStateSnapshot,
 } from '@fasrun/plugin-spec-web';
-import {
-  FASRUN_EDITION,
-  FasrunBrandMark,
-  TopProgressBar,
-  ToastStack,
-  SystemBanner,
-  Badge,
-  Button,
-  Clock,
-  ConfirmDialog,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  CircleHelp,
-  Plus,
-  Settings,
-  Bell,
-  FasrunConfigProvider,
-  formatCostDisplay,
-  Menu,
-  Search,
-  ShellIcon,
-  Tooltip,
-  type ResolvedTheme,
-} from '@fasrun/ui';
 
 export type PortalRolePreset =
   | 'team_lead'
@@ -452,9 +455,9 @@ function LiveAbout({ home }: { home: () => void }) {
     return (
       <section role="alert">
         无法读取版本与许可信息。
-        <button type="button" onClick={home}>
+        <Button variant="rimless" embedded type="button" onClick={home}>
           返回首页
-        </button>
+        </Button>
       </section>
     );
   return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
@@ -3052,13 +3055,15 @@ function Workspace({
           testId="global-backup-alert-banner"
           action={
             currentPath !== '/admin/platform/backups' ? (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 data-testid="global-backup-alert-goto"
                 onClick={() => navigate('/admin/platform/backups')}
               >
                 {msg('查看备份状态')}
-              </button>
+              </Button>
             ) : null
           }
         >
@@ -3167,7 +3172,9 @@ function Workspace({
       currentPath === item.path ||
       (item.path === '/works' && ['/works/detail', '/executions/detail', '/works/new'].includes(currentPath));
     return (
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         key={item.id}
         style={{ order }}
@@ -3193,7 +3200,7 @@ function Workspace({
             testId={'nav-badge-' + item.id}
           />
         )}
-      </button>
+      </Button>
     );
   };
   const mark = watermarkOrg?.watermark ?? defaultWatermark;
@@ -3201,7 +3208,9 @@ function Workspace({
     <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
       {!isMobile && (
         <div className="sidebar-edge-wrap">
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="sidebar-edge-btn"
             data-testid="sidebar-toggle"
@@ -3214,11 +3223,13 @@ function Workspace({
             }}
           >
             {mini ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-          </button>
+          </Button>
         </div>
       )}
       <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="nav-item sidebar-search"
           data-testid="sidebar-search-trigger"
@@ -3230,7 +3241,7 @@ function Workspace({
           <Search size={16} />
           <span className="nav-item-label">{msg('搜索')}</span>
           {!mini && <kbd aria-hidden="true">⌘K</kbd>}
-        </button>
+        </Button>
         <AgentEntry
           active={agentActive}
           visit={() => {
@@ -3263,7 +3274,9 @@ function Workspace({
       </div>
       <div className="sidebar-footer">
         <div className="fr-anchor" data-popup="help">
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="fr-footer-action"
             aria-label={helpLabel}
@@ -3277,12 +3290,14 @@ function Workspace({
               <CircleHelp size={16} />
             </span>
             <span className="fr-footer-label">{helpLabel}</span>
-          </button>
+          </Button>
           {popup === 'help' && (
             <div className="shell-pop fr-help">
               {guideEnabled && (
                 <>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     aria-label={msg('新手入门')}
                     onClick={() => {
@@ -3292,8 +3307,10 @@ function Workspace({
                   >
                     {msg('新手入门')}
                     <small>{guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}</small>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     onClick={() => {
                       closeFooterMenu();
@@ -3301,8 +3318,10 @@ function Workspace({
                     }}
                   >
                     {msg('查看欢迎引导')}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     onClick={() => {
                       closeFooterMenu();
@@ -3310,11 +3329,13 @@ function Workspace({
                     }}
                   >
                     {msg('重置新手引导进度')}
-                  </button>
+                  </Button>
                   <hr />
                 </>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 onClick={() => {
                   closeFooterMenu();
@@ -3323,8 +3344,10 @@ function Workspace({
                 }}
               >
                 {msg('使用指南')}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 onClick={() => {
                   closeFooterMenu();
@@ -3333,13 +3356,21 @@ function Workspace({
               >
                 {msg('快捷键一览')}
                 <kbd className="kbd-cap">?</kbd>
-              </button>
-              <button type="button" data-testid="help-about" onClick={() => navigate('/about')}>
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                data-testid="help-about"
+                onClick={() => navigate('/about')}
+              >
                 {msg('版本更新日志')}
                 <small>v2.4</small>
-              </button>
+              </Button>
               <hr />
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 onClick={() => {
                   closeFooterMenu();
@@ -3347,7 +3378,7 @@ function Workspace({
                 }}
               >
                 {msg('问题反馈')}
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -3419,7 +3450,9 @@ function Workspace({
             />
           </div>
           {!standalone && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className={'tool-icon-btn sidebar-notifications' + (notificationsActive ? ' active' : '')}
               aria-current={notificationsActive ? 'page' : undefined}
@@ -3433,7 +3466,7 @@ function Workspace({
               {unreadNotificationCount > 0 && (
                 <Badge className="notif-badge" count={unreadNotificationCount} testId="sidebar-unread-badge" />
               )}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -3515,7 +3548,9 @@ function Workspace({
           <header className="topbar">
             <div className="topbar-brand-zone" data-testid="brand-zone">
               {isMobile && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="tool-icon-btn"
                   aria-label={msg('打开导航菜单')}
                   type="button"
@@ -3523,9 +3558,11 @@ function Workspace({
                   onClick={() => setDrawerOpen(!drawerOpen)}
                 >
                   <Menu size={16} />
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="brand-lockup"
                 aria-label={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION}`}
                 data-shell-tip={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + msg('个人工作台')}
@@ -3542,7 +3579,7 @@ function Workspace({
                   <span className="brand-wordmark">{msg('Fasrun 帆驭')}</span>
                   <span className="brand-edition-pill">{FASRUN_EDITION}</span>
                 </span>
-              </button>
+              </Button>
             </div>
             {toolbar !== 'none' && toolbar !== 'standard' && (
               <div
@@ -3558,7 +3595,9 @@ function Workspace({
                 ) : section ? (
                   <nav aria-label="知识与工作流" className="knowledge-sections">
                     {(['workflow', 'library'] as const).map((id) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         key={id}
                         type="button"
                         className={section === id ? 'works-toolbar-current' : undefined}
@@ -3568,7 +3607,7 @@ function Workspace({
                         }}
                       >
                         {id === 'workflow' ? msg('工作流') : msg('知识库')}
-                      </button>
+                      </Button>
                     ))}
                   </nav>
                 ) : (
@@ -3578,7 +3617,9 @@ function Workspace({
                 )}
                 {taskTray}
                 {toolbar === 'works' && showCreateWork && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     aria-label={msg('发起工作')}
                     data-testid="topbar-create-work"
@@ -3587,7 +3628,7 @@ function Workspace({
                     onClick={handleCreateWork}
                   >
                     <Plus size={16} aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -3613,7 +3654,9 @@ function Workspace({
                   )}
                 </div>
                 <div className="topbar-search-wrap">
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     className="search-trigger"
                     data-testid="topbar-search-trigger"
@@ -3624,13 +3667,15 @@ function Workspace({
                     <Search size={16} />
                     <span className="search-trigger-text">{msg('搜索工作、规格、执行或输入命令...')}</span>
                     <kbd className="kbd-cap">⌘K</kbd>
-                  </button>
+                  </Button>
                 </div>
                 <div ref={topbarActions} className="topbar-actions">
                   {taskTray}
                   {!live && (
                     <div className="fr-anchor" data-popup="health">
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         data-shell-tip={healthLabel}
                         aria-label={healthLabel + ' ' + latency}
@@ -3642,7 +3687,7 @@ function Workspace({
                         <i className={'health-dot ' + health} />
                         <span>{healthLabel}</span>
                         <span className="health-latency">{latency}</span>
-                      </button>
+                      </Button>
                       {popup === 'health' && (
                         <div className="shell-pop">
                           <strong>
@@ -3656,9 +3701,9 @@ function Workspace({
                                 : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
                             </span>
                           ))}
-                          <button type="button" data-testid="health-check" onClick={inspect}>
+                          <Button variant="rimless" embedded type="button" data-testid="health-check" onClick={inspect}>
                             {msg('一键自检')}
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -3676,7 +3721,9 @@ function Workspace({
                             : msg('只读角色无发起权限')
                       }
                     >
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         disabled={!showCreateWork}
                         className="primary-action-btn"
@@ -3686,8 +3733,10 @@ function Workspace({
                       >
                         <Plus size={15} />
                         <span>{msg('发起工作')}</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         disabled={!showCreateWork}
                         data-testid="quick-actions"
@@ -3697,13 +3746,15 @@ function Workspace({
                         onClick={() => shell.toggle('quick')}
                       >
                         <ChevronDown size={14} />
-                      </button>
+                      </Button>
                       {popup === 'quick' && (
                         <div className="shell-pop fr-quick">
                           {quick.map(
                             ([label, hint, path, icon]) =>
                               path && (
-                                <button
+                                <Button
+                                  variant="rimless"
+                                  embedded
                                   type="button"
                                   key={path}
                                   disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
@@ -3714,7 +3765,7 @@ function Workspace({
                                     <b>{label}</b>
                                     <small>{hint}</small>
                                   </span>
-                                </button>
+                                </Button>
                               ),
                           )}
                         </div>
@@ -3722,7 +3773,9 @@ function Workspace({
                     </div>
                   )}
                   <span className="topbar-divider" />
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     className="tool-icon-btn"
                     aria-label={assistantLabel}
@@ -3731,7 +3784,7 @@ function Workspace({
                     onClick={() => shell.open('assistant')}
                   >
                     <ShellIcon name="sparkle" size={16} />
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -3771,9 +3824,9 @@ function Workspace({
                 tone="offline"
                 title={msg('当前离线')}
                 action={
-                  <button type="button" onClick={inspect}>
+                  <Button variant="rimless" embedded type="button" onClick={inspect}>
                     {msg('重新检查')}
-                  </button>
+                  </Button>
                 }
               >
                 {msg('节点暂不可用。')}
@@ -3815,9 +3868,9 @@ function Workspace({
                         {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
                       </strong>
                       <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
-                      <button type="button" onClick={() => setPure(false)}>
+                      <Button variant="rimless" embedded type="button" onClick={() => setPure(false)}>
                         {msg('返回业务页面')}
-                      </button>
+                      </Button>
                     </section>
                   </>
                 ) : (
@@ -3827,7 +3880,9 @@ function Workspace({
                         toolbar === 'library' && toolbarTarget && !scopePending
                           ? ({ label, onClick, disabled }) =>
                               createPortal(
-                                <button
+                                <Button
+                                  variant="rimless"
+                                  embedded
                                   type="button"
                                   data-testid="toolbar-create"
                                   aria-label={label}
@@ -3836,7 +3891,7 @@ function Workspace({
                                   disabled={disabled}
                                 >
                                   <Plus size={16} aria-hidden="true" />
-                                </button>,
+                                </Button>,
                                 toolbarTarget,
                               )
                           : null
@@ -3896,7 +3951,9 @@ function Workspace({
                                 ? (discovering, select, extra) =>
                                     createPortal(
                                       <>
-                                        <button
+                                        <Button
+                                          variant="rimless"
+                                          embedded
                                           type="button"
                                           data-testid="work-section-list"
                                           className={
@@ -3906,8 +3963,10 @@ function Workspace({
                                           onClick={() => select(false)}
                                         >
                                           {msg('工作管理')}
-                                        </button>
-                                        <button
+                                        </Button>
+                                        <Button
+                                          variant="rimless"
+                                          embedded
                                           type="button"
                                           data-testid="work-filter-proactive"
                                           className={discovering ? 'works-toolbar-current' : undefined}
@@ -3915,10 +3974,12 @@ function Workspace({
                                           onClick={() => select(true)}
                                         >
                                           {msg('主动发现')}
-                                        </button>
+                                        </Button>
                                         {extra &&
                                           ['queue', ...(extra.canTrace ? ['traces'] : [])].map((tab) => (
-                                            <button
+                                            <Button
+                                              variant="rimless"
+                                              embedded
                                               type="button"
                                               key={tab}
                                               className={extra.active === tab ? 'works-toolbar-current' : undefined}
@@ -3932,7 +3993,7 @@ function Workspace({
                                               ) : (
                                                 '执行链路'
                                               )}
-                                            </button>
+                                            </Button>
                                           ))}
                                       </>,
                                       workTabsTarget,
@@ -3956,9 +4017,9 @@ function Workspace({
                         ) : live && !admin && currentPath !== '/settings' && currentPath !== '/specimen' ? (
                           <section>
                             <h1>{msg('当前页面暂不可用')}</h1>
-                            <button type="button" onClick={() => navigate('/')}>
+                            <Button variant="rimless" embedded type="button" onClick={() => navigate('/')}>
                               {msg('前往仪表盘')}
-                            </button>
+                            </Button>
                           </section>
                         ) : resolution.status === 'ok' ? (
                           resolution.page.render(ctx)

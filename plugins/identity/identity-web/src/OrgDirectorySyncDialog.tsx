@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  DataTable,
   ConfigSkeleton,
   Button,
   Dialog,
@@ -15,6 +15,7 @@ import {
   RefreshCw,
   X,
 } from '@fasrun/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MemberApi } from './MemberManagement.js';
 import { OrgSyncLogs, useSyncSummary, formatSyncDate } from './OrgSyncLogs.js';
 interface Token {
@@ -145,7 +146,9 @@ export function OrgDirectorySyncDialog({
           <p>统一管理 SCIM 2.0 自动化同步配置、第三方通讯录关联及同步执行审计日志</p>
           <div role="tablist" aria-label="同步管理" className="os-tabs">
             {['同步配置详情', '同步日志'].map((label, n) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={label}
                 type="button"
                 role="tab"
@@ -159,7 +162,7 @@ export function OrgDirectorySyncDialog({
               >
                 {label}
                 {n === 1 && summary.first.data && <span>{summary.first.data.total}</span>}
-              </button>
+              </Button>
             ))}
           </div>
         </header>
@@ -259,7 +262,7 @@ export function OrgDirectorySyncDialog({
                     </h4>
                     {status.tokens.length ? (
                       <div className="ods-table">
-                        <table>
+                        <DataTable>
                           <thead>
                             <tr>
                               {['令牌', '服务账号 ID', '状态', '创建时间', '失效时间', '操作'].map((k) => (
@@ -310,7 +313,7 @@ export function OrgDirectorySyncDialog({
                               );
                             })}
                           </tbody>
-                        </table>
+                        </DataTable>
                       </div>
                     ) : (
                       <div className="ods-empty">
@@ -442,17 +445,17 @@ function CopyField({ value, token = false }: { value: string; token?: boolean })
     <div>
       <div className="ods-copy">
         <span>{token ? 'Bearer' : 'Base URL'}</span>
-        <input
+        <Input
           aria-label={token ? 'SCIM Token' : 'Base URL'}
           ref={input}
           readOnly
           value={value}
           onFocus={(e) => e.target.select()}
         />
-        <button type="button" onClick={() => void copy()}>
+        <Button type="button" onClick={() => void copy()}>
           {feedback === '已复制' ? <Check size={14} /> : <Copy size={14} />}
           {token ? '复制令牌' : '复制 URL'}
-        </button>
+        </Button>
       </div>
       {feedback && <small role="status">{feedback}</small>}
     </div>

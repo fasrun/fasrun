@@ -1,8 +1,20 @@
-import { UserAvatar, useFasrunLocale } from '@fasrun/ui';
+import sheet from './UserMenu.module.css';
+import {
+  Button,
+  Avatar,
+  useFasrunLocale,
+  Check,
+  Copy,
+  ChevronRight,
+  Moon,
+  ShieldCheck,
+  Sun,
+  UserCheck,
+  type ResolvedTheme,
+} from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared User Menu opened from topbar avatar and sidebar footer card (SF-7 T008, D-8, 1.6 Figma 个人设置).
 import { type ReactNode, useEffect, useState } from 'react';
-import { Check, Copy, ChevronRight, Moon, ShieldCheck, Sun, UserCheck, type ResolvedTheme } from '@fasrun/ui';
 
 export interface UserMenuProps {
   readonly scopeSwitcher?: ReactNode;
@@ -87,38 +99,36 @@ export function UserMenu({
     run?.();
   }
   return (
-    <div style={{ position: 'relative' }} data-testid={`user-menu-${placement}`}>
-      <button
+    <div className={sheet['root']} data-testid={`user-menu-${placement}`}>
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         data-testid={`user-menu-trigger-${placement}`}
         aria-expanded={open}
-        className={sideAction ? 'fr-footer-action' : compact ? 'fr-avatar' : undefined}
+        className={[
+          sideAction ? 'fr-footer-action' : compact ? 'fr-avatar' : undefined,
+          !sideAction && sheet['trigger'],
+        ]
+          .filter(Boolean)
+          .join(' ')}
         aria-haspopup="menu"
         onClick={() => setOpen(!open)}
         aria-label={memberDisplayName}
-        style={
-          sideAction
-            ? undefined
-            : {
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                background: 'none',
-                color: 'inherit',
-                border: 0,
-                padding: 0,
-                cursor: 'pointer',
-              }
-        }
       >
-        <UserAvatar decorative name={memberDisplayName} memberId={memberId} size={sideAction ? 'sidebar' : 'member'} />
+        <Avatar.Member
+          decorative
+          name={memberDisplayName}
+          memberId={memberId}
+          size={sideAction ? 'sidebar' : 'member'}
+        />
         {placement === 'sidebar' && (
           <span className="fr-footer-label">
             {memberDisplayName}
             {!compact && ' · ' + roleSummary}
           </span>
         )}
-      </button>
+      </Button>
 
       {compact && (
         <span className="fr-sr" role="status">
@@ -136,11 +146,13 @@ export function UserMenu({
           <div className="fr-account-scroll">
             <section>
               <div className="fr-account-info">
-                <UserAvatar decorative name={memberDisplayName} memberId={memberId} size="account" />
+                <Avatar.Member decorative name={memberDisplayName} memberId={memberId} size="account" />
                 <strong>{memberDisplayName}</strong>
                 <span className="fr-id-role">{roleSummary}</span>
                 {memberEmail && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     role="menuitem"
                     className="fr-id-mail"
@@ -150,7 +162,7 @@ export function UserMenu({
                   >
                     {memberEmail}
                     {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
-                  </button>
+                  </Button>
                 )}
                 <span className="fr-copy-feedback">
                   {copyState === 'copied'
@@ -161,7 +173,9 @@ export function UserMenu({
                 </span>
               </div>
             </section>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               data-testid="open-profile"
               role="menuitem"
@@ -169,10 +183,12 @@ export function UserMenu({
               onClick={() => select(onOpenSettings)}
             >
               {msg('个人中心')}
-            </button>
+            </Button>
             {scopeSwitcher}
             {onQuota && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 role="menuitem"
                 className="fr-id-quota"
@@ -203,16 +219,18 @@ export function UserMenu({
                     {quota?.example && <span>{msg('示例数据')}</span>}
                   </small>
                 </span>
-              </button>
+              </Button>
             )}
 
             {onShortcuts && (
-              <button type="button" role="menuitem" onClick={() => select(onShortcuts)}>
+              <Button variant="rimless" embedded type="button" role="menuitem" onClick={() => select(onShortcuts)}>
                 {msg('快捷键一览')}
                 <kbd className="kbd-cap">?</kbd>
-              </button>
+              </Button>
             )}
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               role="menuitem"
               className="fr-logout"
@@ -221,7 +239,7 @@ export function UserMenu({
             >
               {confirming ? msg('再次点击确认退出') : msg('退出登录')}
               {confirming && <small>{msg('防误触保护')}</small>}
-            </button>
+            </Button>
             <div className="fr-id-version" data-testid={`user-menu-version-${placement}`}>
               {msg('当前版本：')} {productVersion ? 'v' + productVersion.replace(/^v/i, '') : '—'}
             </div>
@@ -232,36 +250,14 @@ export function UserMenu({
           role="menu"
           aria-label={msg('用户菜单')}
           data-testid={`user-menu-popover-${placement}`}
-          style={{
-            position: 'absolute',
-            ...(placement === 'sidebar'
-              ? { bottom: 'calc(100% + 6px)', left: 0 }
-              : { top: 'calc(100% + 6px)', right: 0 }),
-            zIndex: 60,
-            width: '256px',
-            maxHeight: '80dvh',
-            overflowY: 'auto',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-            boxShadow: 'var(--fasrun-shadow-lg)',
-            padding: 'var(--fasrun-space-2)',
-            display: 'grid',
-            gap: '4px',
-          }}
+          className={[sheet['popover'], placement === 'sidebar' ? sheet['above'] : sheet['below']]
+            .filter(Boolean)
+            .join(' ')}
         >
-          <div
-            style={{
-              padding: '6px 8px',
-              borderBottom: '1px solid var(--fasrun-color-border)',
-              marginBottom: '4px',
-            }}
-          >
-            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fasrun-color-text-primary)' }}>
-              {memberDisplayName}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>{memberEmail}</div>
-            <div style={{ fontSize: '11px', color: 'var(--fasrun-color-info)', marginTop: '2px' }}>{roleSummary}</div>
+          <div className={sheet['account']}>
+            <div className={sheet['name']}>{memberDisplayName}</div>
+            <div className={sheet['address']}>{memberEmail}</div>
+            <div className={sheet['role']}>{roleSummary}</div>
           </div>
 
           {[
@@ -270,34 +266,40 @@ export function UserMenu({
           ].map(
             ({ label, run }) =>
               run && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={label}
                   role="menuitem"
                   type="button"
-                  style={menuItemStyle}
+                  className={sheet['menuItem']}
                   onClick={() => {
                     setOpen(false);
                     run();
                   }}
                 >
                   {label}
-                </button>
+                </Button>
               ),
           )}
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             role="menuitem"
             onClick={() => {
               onOpenSettings?.();
               setOpen(false);
             }}
-            style={menuItemStyle}
+            className={sheet['menuItem']}
           >
             <UserCheck size={14} aria-hidden="true" />
             <span>{msg('个人信息中心 · 个人设置')}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             role="menuitem"
             data-testid={`user-menu-theme-${placement}`}
@@ -305,16 +307,18 @@ export function UserMenu({
               onToggleTheme();
               setOpen(false);
             }}
-            style={menuItemStyle}
+            className={sheet['menuItem']}
           >
             {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
             <span>
               {msg('切换主题（当前：')}
               {theme === 'light' ? msg('浅色') : msg('深色')}）
             </span>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             role="menuitem"
             data-testid={`user-menu-about-${placement}`}
@@ -322,40 +326,27 @@ export function UserMenu({
               onOpenAbout();
               setOpen(false);
             }}
-            style={menuItemStyle}
+            className={sheet['menuItem']}
           >
             <ShieldCheck size={14} aria-hidden="true" />
             <span>{msg('关于 Fasrun')}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             role="menuitem"
             onClick={() => {
               onLogout?.();
               setOpen(false);
             }}
-            style={{ ...menuItemStyle, color: 'var(--fasrun-color-danger)' }}
+            className={sheet['logout']}
           >
             <span>{msg('退出登录')}</span>
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
   );
 }
-
-const menuItemStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '8px',
-  width: '100%',
-  padding: '7px 10px',
-  border: 'none',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  backgroundColor: 'transparent',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-  cursor: 'pointer',
-  textAlign: 'left',
-};

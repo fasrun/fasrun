@@ -1,3 +1,4 @@
+import { Button } from '@fasrun/ui';
 import { allowedExtensionSlot } from '@fasrun/frontend-plugin-api';
 import type { TenantData, WorkbenchCard } from './api/portal-api.js';
 import type { ExecutionScope } from './ExecutionScope.js';
@@ -79,9 +80,9 @@ export function WorkbenchPluginCards({
             <b>{card.title}</b>
             {card.badgeText && <span className="ext-tag">{card.badgeText}</span>}
             {data.permissions.has('plugin.approve') && (
-              <button className="ext-link" onClick={() => navigate('/admin/plugins')}>
+              <Button variant="rimless" embedded className="ext-link" onClick={() => navigate('/admin/plugins')}>
                 配置 ↗
-              </button>
+              </Button>
             )}
           </header>
           {card.pluginName === 'fasrun.builtin.release-readiness' ? (
@@ -99,13 +100,15 @@ export function WorkbenchPluginCards({
                     return null;
                   if (url.startsWith('/') && !url.startsWith('//'))
                     return (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         key={i}
                         className="ext-link"
                         onClick={() => navigate(url.startsWith('/admin/') ? url : scope.href(url))}
                       >
                         {label}
-                      </button>
+                      </Button>
                     );
                   return /^https:\/\/[^/]/i.test(url) ? (
                     <a key={i} href={url} target="_blank" rel="noopener noreferrer">

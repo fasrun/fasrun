@@ -8,18 +8,31 @@ import {
   type CSSProperties,
 } from 'react';
 export interface CheckboxProps extends Omit<ComponentPropsWithRef<'input'>, 'type'> {
+  /** Set when an existing label already wraps the control. */
+  labelled?: boolean;
   indeterminate?: boolean;
 }
 export type CheckboxInstance = HTMLInputElement;
-function Check({ indeterminate = false, ref, style, className, children, ...props }: CheckboxProps) {
+function Check({ labelled, indeterminate = false, ref, style, className, children, ...props }: CheckboxProps) {
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!, []);
   useLayoutEffect(() => {
     if (input.current) input.current.indeterminate = indeterminate;
   });
+  const inputControl = (
+    <input
+      className={labelled ? className : undefined}
+      style={labelled ? style : undefined}
+      {...props}
+      ref={input}
+      type="checkbox"
+      aria-checked={indeterminate ? 'mixed' : undefined}
+    />
+  );
+  if (labelled) return inputControl;
   return (
     <label className={['fr-check', className].filter(Boolean).join(' ')} style={style}>
-      <input {...props} ref={input} type="checkbox" aria-checked={indeterminate ? 'mixed' : undefined} />
+      {inputControl}
       {children}
     </label>
   );

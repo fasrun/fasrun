@@ -1,6 +1,6 @@
+import { Checkbox, Button, ChevronRight, ConfirmDialog, Input, Select, Avatar } from '@fasrun/ui';
 import { useState } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Button, ChevronRight, ConfirmDialog, Input, Select, UserAvatar } from '@fasrun/ui';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
 import { departmentPath } from './MemberGovernance.js';
 import { memberName } from './role-labels.js';
@@ -127,9 +127,9 @@ export function TeamMemberDetail({ data, member, api, back, permissions, remove 
   return (
     <div className="om-page om-detail tm-detail">
       <nav aria-label="团队成员详情导航">
-        <button type="button" disabled={busy} onClick={back}>
+        <Button variant="rimless" embedded type="button" disabled={busy} onClick={back}>
           {team.name}的成员列表
-        </button>
+        </Button>
         <ChevronRight size={16} />
         <h2>成员详情</h2>
         {api && (
@@ -139,7 +139,7 @@ export function TeamMemberDetail({ data, member, api, back, permissions, remove 
         )}
       </nav>
       <section className="om-profile" aria-label="成员信息">
-        <UserAvatar size="detail" decorative name={memberName(saved)} memberId={member.id} />
+        <Avatar.Member size="detail" decorative name={memberName(saved)} memberId={member.id} />
         <h3>{memberName(saved)}</h3>
         <p>{member.email}</p>
         <div className="om-attributes">
@@ -186,8 +186,9 @@ export function TeamMemberDetail({ data, member, api, back, permissions, remove 
                 </summary>
                 {data.departments.map((d) => (
                   <label key={d.id}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      labelled
+
                       disabled={busy}
                       checked={draft.departments.includes(d.id)}
                       onChange={() => toggleDepartment(d.id)}

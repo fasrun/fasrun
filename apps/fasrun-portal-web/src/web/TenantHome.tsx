@@ -1,12 +1,11 @@
+import { Button, useFasrunLocale, WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import { ScopedTaskTray } from './TaskTray.js';
 import { ScopeModelProvider, DeclarativeCardRenderer } from '@fasrun/frontend-app';
 import { useMemo } from 'react';
 import { gateWorkStatus, isArchivedWork } from '@fasrun/plugin-orchestration-web';
-import { useFasrunLocale } from '@fasrun/ui';
 import { personName } from './member-display.js';
 import { messages } from './messages.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
-import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import { dashboardApi, livePaths, type TenantData, type Work } from './api/portal-api.js';
 
@@ -191,9 +190,16 @@ export function TenantHome({
           <>
             <ScopedTaskTray session={session} />
             {scope.filter}
-            <button type="button" className="hb-link" aria-pressed={auto} onClick={() => toggle(!auto)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              className="hb-link"
+              aria-pressed={auto}
+              onClick={() => toggle(!auto)}
+            >
               {auto ? '每 30 秒刷新 · 暂停' : '恢复自动刷新'}
-            </button>
+            </Button>
           </>
         }
         executionOverview={

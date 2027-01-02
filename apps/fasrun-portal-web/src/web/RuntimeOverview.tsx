@@ -1,3 +1,4 @@
+import { Button } from '@fasrun/ui';
 import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 import type { TenantData } from './api/portal-api.js';
 export function RuntimeOverview({
@@ -16,7 +17,7 @@ export function RuntimeOverview({
     return (
       <p role="alert">
         {error}
-        <button onClick={exec.refresh}>重试</button>
+        <Button onClick={exec.refresh}>重试</Button>
       </p>
     );
   if (!r) return <section aria-busy="true" aria-label="实时运行概况" style={{ minHeight: 160 }} />;
@@ -46,13 +47,13 @@ export function RuntimeOverview({
         <aside role="alert" key={t.teamId}>
           {t.teamName} 待决定积压已达上限 {t.pendingCount} / {t.pendingLimit}
           ，已暂停主动与定时发起。人工发起的工作不受影响。
-          <button onClick={() => navigate('/todos?team=' + encodeURIComponent(t.teamId))}>前往收件箱 →</button>
+          <Button onClick={() => navigate('/todos?team=' + encodeURIComponent(t.teamId))}>前往收件箱 →</Button>
         </aside>
       ))}
       {(r.operational || r.completedToday !== undefined) && (
         <div>
           {kpis.map(([label, n, path]) => (
-            <button className="ex-kpi" key={label} onClick={() => go(path)}>
+            <Button variant="rimless" embedded className="ex-kpi" key={label} onClick={() => go(path)}>
               {label}
               <strong
                 data-testid={
@@ -66,7 +67,7 @@ export function RuntimeOverview({
                 {n ?? '—'}
               </strong>
               {label === '等待人处理' && r.escalations.length > 0 && <small>含 {r.escalations.length} 项升级</small>}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -82,13 +83,13 @@ export function RuntimeOverview({
               );
               const online = nodes.filter((n) => ['online', 'busy'].includes(n.status)).length;
               return (
-                <button key={t.teamId} onClick={() => navigate('/machines?team=' + encodeURIComponent(t.teamId))}>
+                <Button key={t.teamId} onClick={() => navigate('/machines?team=' + encodeURIComponent(t.teamId))}>
                   {t.name} · {online} / {nodes.length} {nodes.some((n) => n.paused) && '维护中'}{' '}
                   {nodes.some(
                     (n) => n.mtlsCertExpiresAt && Date.parse(n.mtlsCertExpiresAt) < Date.now() + 7 * 86400000,
                   ) && '证书即将到期'}
                   <progress value={online} max={nodes.length || 1} />
-                </button>
+                </Button>
               );
             })}
           </article>
@@ -97,7 +98,7 @@ export function RuntimeOverview({
           <article>
             <b>本月额度水位 · 团队 API</b>
             {budgets.map((b) => (
-              <button
+              <Button
                 key={b.teamId}
                 onClick={() =>
                   navigate(
@@ -111,7 +112,7 @@ export function RuntimeOverview({
                 {b.limit.toFixed(2)}{' '}
                 {b.limit > 0 && b.spent * 100 >= b.limit * threshold && `已达 ${threshold}% 降级阈值`}
                 <progress max={b.limit || 1} value={b.spent} />
-              </button>
+              </Button>
             ))}
           </article>
         )}
@@ -120,17 +121,17 @@ export function RuntimeOverview({
             <b>待放行与升级</b>
             {!releases.length && !r.escalations.length && <p>暂无待处理事项</p>}
             {releases.slice(0, 3).map((b) => (
-              <button key={b.id} onClick={() => go('/todos?filter=budget_release&release=' + encodeURIComponent(b.id))}>
+              <Button key={b.id} onClick={() => go('/todos?filter=budget_release&release=' + encodeURIComponent(b.id))}>
                 超预算放行 · {b.workTitle} · {b.teamName}
-              </button>
+              </Button>
             ))}
             {r.escalations.slice(0, 3).map((t) => (
-              <button key={t.todoId} onClick={() => go('/todos?todo=' + encodeURIComponent(t.todoId))}>
+              <Button key={t.todoId} onClick={() => go('/todos?todo=' + encodeURIComponent(t.todoId))}>
                 L{t.escalationLevel} · {t.title} · {t.escalatedTo}
-              </button>
+              </Button>
             ))}
             {data.permissions.has('schedule.dispatch') && (
-              <button onClick={() => go('/admin/team/execution-policy')}>执行策略设置 ↗</button>
+              <Button onClick={() => go('/admin/team/execution-policy')}>执行策略设置 ↗</Button>
             )}
           </article>
         )}

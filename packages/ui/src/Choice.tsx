@@ -16,24 +16,32 @@ type SelectEvent = ChangeEvent<HTMLInputElement>;
 type Choice = { name: string; value: Value | undefined; disabled: boolean; select: (e: SelectEvent, v: Value) => void };
 const Context = createContext<Choice | null>(null);
 export interface RadioProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'value' | 'size'> {
+  /** Set when an existing label already wraps the control. */
+  labelled?: boolean;
   value?: Value;
 }
-function RadioInput({ children, style, className, onChange, value = '', ...rest }: RadioProps) {
+function RadioInput({ labelled, children, style, className, onChange, value = '', ...rest }: RadioProps) {
   const group = useContext(Context);
+  const inputControl = (
+    <input
+      className={labelled ? className : undefined}
+      style={labelled ? style : undefined}
+      {...rest}
+      name={group?.name ?? rest.name}
+      type="radio"
+      value={value}
+      checked={group ? value === group.value : rest.checked}
+      disabled={group?.disabled || rest.disabled}
+      onChange={(event) => {
+        onChange?.(event);
+        group?.select(event, value);
+      }}
+    />
+  );
+  if (labelled) return inputControl;
   return (
     <label className={['fr-radio', className].filter(Boolean).join(' ')} style={style}>
-      <input
-        {...rest}
-        name={group?.name ?? rest.name}
-        type="radio"
-        value={value}
-        checked={group ? value === group.value : rest.checked}
-        disabled={group?.disabled || rest.disabled}
-        onChange={(event) => {
-          onChange?.(event);
-          group?.select(event, value);
-        }}
-      />
+      {inputControl}
       {children}
     </label>
   );

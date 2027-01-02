@@ -1,5 +1,5 @@
+import { Button, ArrowRight, SystemBanner, useFasrunLocale } from '@fasrun/ui';
 import { useState } from 'react';
-import { ArrowRight, SystemBanner, useFasrunLocale } from '@fasrun/ui';
 import type { WorkbenchSummary } from '../api/portal-api.js';
 import { messages } from '../messages.js';
 
@@ -61,9 +61,9 @@ export function WorkbenchBanner({
     >
       <span className="fr-workbench-alerts">
         {alerts.map((a) => (
-          <button type="button" key={a.label} onClick={() => navigate(a.path)}>
+          <Button type="button" key={a.label} onClick={() => navigate(a.path)}>
             {a.label} <ArrowRight size={14} aria-hidden="true" />
-          </button>
+          </Button>
         ))}
       </span>
     </SystemBanner>

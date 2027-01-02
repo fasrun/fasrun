@@ -1,3 +1,4 @@
+import { Button, useFasrunLocale } from '@fasrun/ui';
 import { managesOrg } from '../config-scope.js';
 import { useExecutionScope, useExecutionRuntime } from './ExecutionScope.js';
 import { governanceShortcuts, sameAdminAccess } from './config-window.js';
@@ -11,7 +12,6 @@ import {
 } from '@fasrun/plugin-entry-common';
 import { ScopeChanged } from './api/login.js';
 import { TodoConflict, WorkEditConflict } from './api/portal-api.js';
-import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { CurrentSpecsPage } from '@fasrun/plugin-spec-web';
 import {
@@ -105,7 +105,7 @@ const PullIssues = ({
   const [pending, show] = useState(false);
   return (
     <>
-      <button
+      <Button
         type="button"
         onClick={() =>
           run(async () => {
@@ -123,7 +123,7 @@ const PullIssues = ({
         }
       >
         {msg('同步仓库 Issue')}
-      </button>
+      </Button>
       {pending && <a href="/settings">{msg('前往个人信息中心关联 GitHub')}</a>}
     </>
   );
@@ -1134,9 +1134,9 @@ export function TenantPage(props: Props) {
         {scope.filter}
         <article>
           <h2>{msg('还没有接入仓库')}</h2>
-          <button className="primary" onClick={() => navigate(scope.href('/repos'))}>
+          <Button variant="primary" className="primary" onClick={() => navigate(scope.href('/repos'))}>
             {msg('前往仓库')}
-          </button>
+          </Button>
         </article>
       </div>
     );
@@ -1180,9 +1180,9 @@ export function TenantPage(props: Props) {
             {scope.filter}
             <article>
               <h2>{msg('当前仓库尚无现行规格或尚未同步')}</h2>
-              <button className="primary" onClick={() => navigate(scope.href('/repos'))}>
+              <Button variant="primary" className="primary" onClick={() => navigate(scope.href('/repos'))}>
                 {msg('前往仓库同步 / 发起存量接入')}
-              </button>
+              </Button>
             </article>
           </div>
         )
@@ -1395,9 +1395,9 @@ export function TenantPage(props: Props) {
                 <fieldset disabled={busy} aria-label={msg('仓库操作')}>
                   <div className="tenant-actions">
                     {data.permissions.has('repo.settings') && (
-                      <button type="button" onClick={() => syncRepository(repo)}>
+                      <Button type="button" onClick={() => syncRepository(repo)}>
                         {msg('同步 Fasfile 与规格')}
-                      </button>
+                      </Button>
                     )}
                     {id &&
                       (data.providers[repo] ?? 'github') === 'github' &&
@@ -1415,9 +1415,9 @@ export function TenantPage(props: Props) {
   return (
     <section className="tenant-page">
       <h1>{titles[path]}</h1>
-      <button type="button" onClick={refresh}>
+      <Button type="button" onClick={refresh}>
         {msg('重新加载')}
-      </button>
+      </Button>
     </section>
   );
 }

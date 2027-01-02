@@ -27,7 +27,18 @@ import {
   FASRUN_DARK_TOKENS,
   FASRUN_TOKENS_CSS,
 } from '../src/index.js';
-import { PageShell, FilterBar, PageSkeleton, StatusBadge, DataTable } from '../src/patterns/index.js';
+import {
+  DetailDrawer,
+  SectionCard,
+  MetricCard,
+  StatStrip,
+  StateView,
+  PageShell,
+  FilterBar,
+  PageSkeleton,
+  StatusBadge,
+  DataTable,
+} from '../src/patterns/index.js';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const cleanup: Array<() => void> = [];
@@ -308,4 +319,50 @@ it('uses legible ink for all palette pairs and transient primary and danger fill
       check(c === 'primary' ? 'color-primary-active-contrast' : 'color-text-inverse', 'color-' + c + '-active');
     }
   }
+});
+it('renders metrics, actions and a detail drawer with separate tabs and footer', () => {
+  const close = vi.fn();
+  const el = mount(
+    <SectionCard title="交付" subtitle="本周" actions={<Button>刷新</Button>}>
+      <StatStrip>
+        <MetricCard label="调用" value={0} delta="12%" deltaTone="success" hint="昨日" icon="✓" />
+      </StatStrip>
+      <DetailDrawer
+        open
+        title="任务"
+        icon="★"
+        subtitle="说明"
+        badges="进行中"
+        actions="编辑"
+        tabs="日志"
+        onClose={close}
+        footer={<Button onClick={close}>完成</Button>}
+      >
+        详细记录
+      </DetailDrawer>
+    </SectionCard>,
+  );
+  expect(el.querySelector('h2')?.textContent).toBe('交付');
+  expect(el.querySelector('.fr-stat-strip .fasrun-tabular-nums')?.textContent).toBe('0');
+  expect(el.querySelector('.fr-metric-delta')?.getAttribute('style')).toContain('success-text');
+  const dialog = document.querySelector('[role=dialog]')!;
+  expect(dialog.querySelector('header')?.textContent).toContain('进行中');
+  expect(dialog.querySelector('.fr-detail-tabs')?.textContent).toBe('日志');
+  act(() => dialog.querySelector<HTMLButtonElement>('footer button')!.click());
+  expect(close).toHaveBeenCalledOnce();
+});
+it.each([
+  ['en', 'No data', 'Failed to load', 'Access denied'],
+  ['zh-TW', '暫無資料', '載入失敗', '無權存取'],
+  ['zh-CN', '暂无数据', '加载失败', '无权访问'],
+] as const)('localizes state views in %s', (locale, ...labels) => {
+  const el = mount(
+    <FasrunConfigProvider locale={locale}>
+      <StateView variant="empty" compact />
+      <StateView variant="error" action={<Button>重试</Button>} />
+      <StateView variant="forbidden" description="权限" compact />
+    </FasrunConfigProvider>,
+  );
+  for (const label of labels) expect(el.textContent).toContain(label);
+  expect(el.querySelector('[role=alert] button')?.textContent).toBe('重试');
 });

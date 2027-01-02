@@ -1,0 +1,5 @@
+@layer fasrun.page {
+  .stack {
+    display: grid;
+  }
+}

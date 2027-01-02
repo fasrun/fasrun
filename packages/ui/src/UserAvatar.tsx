@@ -212,6 +212,10 @@ function Face({
 /** @deprecated Use Avatar. */
 export function UserAvatar(props: UserAvatarProps) {
   warnDeprecated('UserAvatar', '请使用 Avatar 替代 UserAvatar。');
+  return <MemberFace {...props} />;
+}
+
+function MemberFace(props: UserAvatarProps) {
   return (
     <Face
       member={{ ...props, size: props.size ?? 'member' }}
@@ -286,5 +290,5 @@ export const Avatar = Object.assign(
   function Avatar(props: AvatarProps) {
     return <Face {...props} />;
   },
-  { Group },
+  { Group, Member: MemberFace },
 );

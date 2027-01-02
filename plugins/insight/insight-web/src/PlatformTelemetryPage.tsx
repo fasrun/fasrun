@@ -1,3 +1,4 @@
+import { Radio, DataTable, Alert, Button, Input } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import {
   buildLevel1TelemetryPayload,
@@ -9,7 +10,6 @@ import {
   type TelemetryGroupSnapshot,
   type TelemetryReportRecord,
 } from '@fasrun/plugin-insight-common';
-import { Alert, Button, Input } from '@fasrun/ui';
 import { XINGHE_TELEMETRY_CONFIG, XINGHE_TELEMETRY_GROUP_SNAPSHOTS } from './xinghe-usage-data.js';
 
 export interface PlatformTelemetryPageProps {
@@ -139,8 +139,9 @@ export function PlatformTelemetryPage({
             <legend>遥测级别</legend>
             {levels.map(([title, description], i) => (
               <label key={i}>
-                <input
-                  type="radio"
+                <Radio
+                  labelled
+
                   name="level"
                   data-testid={'c16-level-radio-' + i}
                   checked={level === i}
@@ -220,7 +221,7 @@ export function PlatformTelemetryPage({
           </div>
           {reports?.length ? (
             <div className="pa-scroll">
-              <table>
+              <DataTable>
                 <thead>
                   <tr>
                     <th>时间</th>
@@ -243,7 +244,7 @@ export function PlatformTelemetryPage({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           ) : (
             <p>{reports ? '暂无记录' : '记录暂不可用，请刷新。'}</p>

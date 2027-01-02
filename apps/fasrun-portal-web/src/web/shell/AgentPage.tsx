@@ -85,7 +85,9 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
   const gradient = useId();
   const title = 'AI工作台 · ' + msg(status);
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       data-testid="agent-entry"
       className={'nav-item' + (active ? ' active' : '')}
@@ -109,7 +111,7 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
       </svg>
       <span className="nav-item-label">AI工作台</span>
       <span className="fr-agent-dot" data-state={status} aria-hidden="true" />
-    </button>
+    </Button>
   );
 }
 
@@ -357,11 +359,13 @@ function History({
     <aside hidden={collapsed} className="agent-history" data-testid="agent-history">
       <header>
         <strong>Fasrun AI 助手</strong>
-        <button type="button" aria-label="收起历史对话" onClick={hide}>
+        <Button type="button" aria-label="收起历史对话" onClick={hide}>
           <PanelLeft size={15} />
-        </button>
+        </Button>
       </header>
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="agent-new"
         data-testid="agent-new"
@@ -373,8 +377,10 @@ function History({
         }}
       >
         <PenLine size={14} /> 新建对话
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="agent-skills"
         data-testid="agent-skills"
@@ -382,7 +388,7 @@ function History({
         onClick={() => switchView(!skillsOpen)}
       >
         <Workflow size={14} /> 技能中心 <span>{skillCount}</span>
-      </button>
+      </Button>
       <label className="field-frame">
         <Search size={14} />
         <Input
@@ -397,9 +403,9 @@ function History({
         <kbd>/</kbd>
       </label>
       {(only || history.some((c) => c.hasPendingAction)) && (
-        <button className="agent-pending" aria-pressed={only} onClick={() => toggle(!only)}>
+        <Button variant="rimless" embedded className="agent-pending" aria-pressed={only} onClick={() => toggle(!only)}>
           {only ? '显示全部对话' : '仅看待确认'}
-        </button>
+        </Button>
       )}
       <div className="agent-threads">
         {historyError && <Button onClick={retry}>重新加载会话</Button>}
@@ -410,7 +416,7 @@ function History({
               <section key={group}>
                 <h3>{group}</h3>
                 {list.map(({ c, time, waiting }) => (
-                  <button
+                  <Button
                     type="button"
                     key={c.id}
                     aria-current={!skillsOpen && thread?.id === c.id}
@@ -428,7 +434,7 @@ function History({
                       {c.surface === 'admin' ? '管理台' : '工作台'} ·{' '}
                       {c.contextRef.repo ?? c.contextRef.entityId ?? c.contextRef.page} · {time}
                     </small>
-                  </button>
+                  </Button>
                 ))}
               </section>
             )
@@ -476,7 +482,7 @@ function Welcome() {
       <AssistantComposer landing />
       <div className="agent-shortcuts">
         {shortcuts.slice(0, more ? shortcuts.length : 4).map(([label, prompt, Icon]) => (
-          <button
+          <Button
             type="button"
             key={label}
             disabled={!!busy}
@@ -487,21 +493,21 @@ function Welcome() {
           >
             <Icon size={13} />
             {label}
-          </button>
+          </Button>
         ))}
-        <button aria-expanded={more} onClick={() => expand(!more)}>
+        <Button aria-expanded={more} onClick={() => expand(!more)}>
           {more ? '收起工具' : '更多工具'}
           <ChevronDown size={13} />
-        </button>
+        </Button>
       </div>
       <AssistantTrustBar />
       <div className="agent-recent">
         <h3>{spec || visits.length ? '最近查看' : '最近更新'}</h3>
         <div>
           {['工作项', '现行规格'].map((label, i) => (
-            <button key={label} aria-pressed={spec === !!i} onClick={() => toggle(!!i)}>
+            <Button variant="rimless" embedded key={label} aria-pressed={spec === !!i} onClick={() => toggle(!!i)}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -510,7 +516,7 @@ function Welcome() {
         {cards.slice(0, 3).map((item) => {
           const [code, ...title] = item.label.split(' · ');
           return (
-            <button key={item.ref.entityId} disabled={!!busy} onClick={() => attach(item)} title={item.label}>
+            <Button key={item.ref.entityId} disabled={!!busy} onClick={() => attach(item)} title={item.label}>
               <span>
                 <b>{code}</b>
                 {item.statusLabel && (
@@ -522,7 +528,7 @@ function Welcome() {
               </span>
               <strong>{title.join(' · ')}</strong>
               <small>{context?.ref.entityId === item.ref.entityId ? '已挂载' : '点击挂载上下文'}</small>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -533,7 +539,7 @@ function Welcome() {
             <div>
               {!list.length && <small>{i ? '暂无规格与工作流' : '暂无工作'}</small>}
               {list.slice(0, 5).map((item) => (
-                <button key={item.ref.entityId} title={item.label} disabled={!!busy} onClick={() => attach(item)}>
+                <Button key={item.ref.entityId} title={item.label} disabled={!!busy} onClick={() => attach(item)}>
                   {i === 1 && <BookOpen size={13} />}
                   <span>{item.label}</span>
                   {item.statusLabel && (
@@ -542,7 +548,7 @@ function Welcome() {
                       {item.statusLabel}
                     </em>
                   )}
-                </button>
+                </Button>
               ))}
             </div>
           </section>
@@ -580,7 +586,7 @@ function SessionInfo() {
       <section>
         <h3>操作与提案 · {cards.length}</h3>
         {cards.map((card) => (
-          <button
+          <Button
             type="button"
             key={card.id}
             onClick={() =>
@@ -590,7 +596,7 @@ function SessionInfo() {
             {card.actionLabel} ·{' '}
             {conflicts[card.id] ??
               { pending: '待确认', confirmed: '已确认', rejected: '已取消', drafted: '已草拟' }[card.status]}
-          </button>
+          </Button>
         ))}
       </section>
       <small>
@@ -643,7 +649,7 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
       <div className="agent-main" ref={main}>
         <div className="agent-top">
           {left && (
-            <button
+            <Button
               type="button"
               aria-expanded={!left}
               aria-label="切换历史对话"
@@ -653,7 +659,7 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
               }}
             >
               <PanelLeft size={16} />
-            </button>
+            </Button>
           )}
           <strong>{skillsOpen ? '技能中心' : (thread?.title ?? '新对话')}</strong>
           <span className="agent-gateway" data-ready={gateway === 'ready'}>
@@ -668,12 +674,21 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
             }
           </span>
           {skillsOpen ? (
-            <button type="button" className="agent-command" aria-label="打开命令面板" onClick={onSearch}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              className="agent-command"
+              aria-label="打开命令面板"
+              onClick={onSearch}
+            >
               ⌘K
-            </button>
+            </Button>
           ) : (
             <>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 aria-label="伴随抽屉模式"
                 title="伴随抽屉模式"
@@ -681,8 +696,8 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
                 onClick={() => visit(dest)}
               >
                 <MessageSquare size={15} />
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 aria-expanded={!right}
                 aria-label="会话信息"
@@ -690,7 +705,7 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
                 onClick={() => hide(!right)}
               >
                 <Info size={15} />
-              </button>
+              </Button>
             </>
           )}
         </div>

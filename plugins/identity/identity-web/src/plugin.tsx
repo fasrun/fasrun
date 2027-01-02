@@ -1,4 +1,4 @@
-import { ConfigSkeleton } from '@fasrun/ui';
+import { Button, ConfigSkeleton } from '@fasrun/ui';
 // @fasrun/plugin-identity-web frontend plugin manifest (SF-7 T008, D-2, D-8).
 import {
   createFrontendPlugin,
@@ -199,7 +199,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                 if (api === null || (teamInfo.api && !api))
                   return memberProps?.directoryFailed ? (
                     <div role="alert">
-                      团队权限加载失败。<button onClick={memberProps.retryDirectory}>重试</button>
+                      团队权限加载失败。<Button onClick={memberProps.retryDirectory}>重试</Button>
                     </div>
                   ) : (
                     <ConfigSkeleton />

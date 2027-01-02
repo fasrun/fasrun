@@ -37,7 +37,7 @@ export interface InputProps extends Omit<
   ComponentPropsWithRef<'input'>,
   'type' | 'value' | 'defaultValue' | 'size' | 'prefix' | 'onChange'
 > {
-  type?: 'text' | 'email' | 'tel' | 'url' | 'search' | 'password' | 'number' | 'time';
+  type?: 'text' | 'email' | 'tel' | 'url' | 'search' | 'password' | 'number' | 'time' | 'hidden';
   value?: string | number | undefined;
   defaultValue?: string | number | undefined;
   size?: number | SizeInput;
@@ -187,13 +187,13 @@ function TextInput({
   const input = (
     <input
       {...props}
-      id={props.id ?? context?.id}
+      id={props.id ?? (props.type === 'hidden' ? undefined : context?.id)}
       name={props.name ?? context?.name}
       disabled={context?.disabled || props.disabled}
       aria-required={props['aria-required'] ?? context?.required}
       ref={field}
       size={typeof size === 'number' ? size : undefined}
-      data-fr-input={framed ? undefined : variant}
+      data-fr-input={framed || props.type === 'hidden' ? undefined : variant}
       data-fasrun-control-size={!framed ? controlSize : undefined}
       data-borderless={(!framed && !bordered) || undefined}
       aria-invalid={invalid || props['aria-invalid']}

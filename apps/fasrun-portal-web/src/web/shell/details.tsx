@@ -1,9 +1,9 @@
+import { Button, useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
 import type { NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
 import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
 import { Fragment, useEffect, useState } from 'react';
 import { messages } from '../messages.js';
-import { useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
 import {
   NotificationContent,
   notificationDestination,
@@ -166,14 +166,16 @@ export function StatusBar({
   return (
     <footer className="statusbar" data-testid="global-status-bar" data-popup={selected?.title}>
       <div className="status-left">
-        <button type="button" onClick={scope}>
+        <Button type="button" onClick={scope}>
           <strong>{state.teamId === null ? '全组织' : state.teamName}</strong>
-        </button>
+        </Button>
         <span className="status-sep" />
         {metrics.map(({ title, icon, value, color, id }) => (
           <Fragment key={title}>
             {(icon === 'server' || icon === 'alertTriangle') && <span className="status-sep" />}
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className={icon === 'alertTriangle' ? 'warning' : ''}
               aria-expanded={selected?.title === title}
@@ -184,7 +186,7 @@ export function StatusBar({
               <strong style={icon === 'xCircle' ? { color } : undefined} data-testid={id}>
                 {value}
               </strong>
-            </button>
+            </Button>
           </Fragment>
         ))}
       </div>
@@ -196,7 +198,9 @@ export function StatusBar({
           {selected.detail.length ? selected.detail.map((line, n) => <div key={n}>{line}</div>) : <div>暂无记录</div>}
         </div>
       )}
-      <button
+      <Button
+        variant="rimless"
+        embedded
         className="refresh-btn"
         data-shell-tip="立即手动刷新"
         type="button"
@@ -206,7 +210,7 @@ export function StatusBar({
         <i />
         {refreshLabel}
         <ShellIcon name="refresh" size={14} />
-      </button>
+      </Button>
     </footer>
   );
 }
@@ -281,9 +285,15 @@ export function NotificationDrawer({
       onClose={close}
       actions={
         <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
-          <button type="button" aria-pressed={alertsOnly} onClick={() => setAlertsOnly(!alertsOnly)}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            aria-pressed={alertsOnly}
+            onClick={() => setAlertsOnly(!alertsOnly)}
+          >
             {msg('仅看告警')}
-          </button>
+          </Button>
         </div>
       }
     >
@@ -299,14 +309,14 @@ export function NotificationDrawer({
           )}
           {error && <p role="alert">{error}</p>}
           {login && (
-            <button type="button" onClick={login}>
+            <Button type="button" onClick={login}>
               {msg('重新登录')}
-            </button>
+            </Button>
           )}
           {retry && (
-            <button type="button" onClick={retry}>
+            <Button type="button" onClick={retry}>
               {msg('重新加载通知')}
-            </button>
+            </Button>
           )}
           {!error && !retry && !loading && !visible.length && !more && (
             <p className="fr-notice-empty" role="status">
@@ -327,41 +337,45 @@ export function NotificationDrawer({
                 {...(destinationFor(n) ? { onOpen: () => openNotification(n) } : {})}
               >
                 <div className="fr-notice-actions">
-                  <button type="button" disabled={busy} onClick={() => read([n.id])}>
+                  <Button type="button" disabled={busy} onClick={() => read([n.id])}>
                     {msg('标为已读')}
-                  </button>
+                  </Button>
                   {change && (
-                    <button type="button" disabled={busy} onClick={() => change(n.id, 'archive')}>
+                    <Button type="button" disabled={busy} onClick={() => change(n.id, 'archive')}>
                       {msg('归档')}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </NotificationContent>
             </article>
           ))}
           {more && (
-            <button type="button" disabled={busy} onClick={more}>
+            <Button type="button" disabled={busy} onClick={more}>
               {msg('加载更多')}
-            </button>
+            </Button>
           )}
         </section>
         <footer>
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="fr-read-all"
             type="button"
             disabled={busy || !!error || !(counts?.[category] ?? visible.length)}
             onClick={() => (readAll ? readAll(category) : read(visible.map((n) => n.id)))}
           >
             {msg('全部标为已读')}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="fr-all-notices"
             data-testid="view-all-notifications"
             onClick={() => navigate('/notifications')}
           >
             {msg('查看全部通知')} <ChevronRight size={15} aria-hidden="true" />
-          </button>
+          </Button>
         </footer>
       </div>
     </SlideOverDrawer>

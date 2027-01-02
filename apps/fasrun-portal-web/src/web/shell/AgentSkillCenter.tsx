@@ -1,5 +1,5 @@
+import { Button, Input, Search } from '@fasrun/ui';
 import { useState } from 'react';
-import { Input, Search } from '@fasrun/ui';
 
 const categories = ['全部', '研发协作', '规格与知识', '执行与排障', '效率分析'] as const;
 type Category = (typeof categories)[number];
@@ -87,9 +87,16 @@ export function AgentSkillCenter({ busy, onApply }: { busy: boolean; onApply: (p
         </header>
         <div className="skill-categories" role="group" aria-label="技能分类">
           {categories.map((name) => (
-            <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              key={name}
+              aria-pressed={category === name}
+              onClick={() => setCategory(name)}
+            >
               {name}
-            </button>
+            </Button>
           ))}
         </div>
         <div className="skill-grid">
@@ -100,14 +107,14 @@ export function AgentSkillCenter({ busy, onApply }: { busy: boolean; onApply: (p
                 <span>{skill.category}</span>
               </div>
               <p>{skill.description}</p>
-              <button
+              <Button
                 type="button"
                 disabled={busy}
                 aria-label={'使用技能 ' + skill.name}
                 onClick={() => onApply(skill.prompt)}
               >
                 使用技能 →
-              </button>
+              </Button>
             </article>
           ))}
         </div>

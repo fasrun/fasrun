@@ -1,5 +1,5 @@
+import { Button, Select, DataTable, AlertTriangle, Layers, ShieldCheck } from '@fasrun/ui';
 import { useState } from 'react';
-import { AlertTriangle, Layers, ShieldCheck } from '@fasrun/ui';
 import type { InsightWork, PersonalAnalyticsResponse } from '@fasrun/plugin-insight-common';
 import { Meter } from './personal-insight-ui.js';
 import { hours, metrics, pct, stage } from './personal-insight-metrics.js';
@@ -63,7 +63,9 @@ export function WeeklyThroughput({
       </div>
       <div className="ip-bars" style={weeks.length > 8 ? { minWidth: weeks.length * 60 } : undefined}>
         {weeks.map(({ key, rows, active }) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="ip-bare"
             data-active={active}
             key={key}
@@ -72,7 +74,7 @@ export function WeeklyThroughput({
             <b>{rows.length}</b>
             <i className={active && rows.length ? 'ip-current' : ''} style={{ height: (rows.length / max) * 140 }} />
             <small>{key.slice(5)}</small>
-          </button>
+          </Button>
         ))}
         <span className="ip-mean" style={{ bottom: (mean / max) * 140 }}>
           <span>周均 {mean.toFixed(1)} 项</span>
@@ -124,7 +126,9 @@ export function StageTimes({ done, open }: { done: InsightWork[]; open: Open }) 
         </small>
       </div>
       {stages.map((x, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={x.label}
           className="ip-bare ip-stage"
           data-peak={x === longest && total > 0}
@@ -135,7 +139,7 @@ export function StageTimes({ done, open }: { done: InsightWork[]; open: Open }) 
           <Meter ratio={x.n / (longest.n || 1)} tone={i % 3 ? 'var(--fasrun-chart-2)' : 'var(--fasrun-chart-1)'} />
           <b>{x.n ? x.n.toFixed(1) : '—'}</b>
           <small>{pct(x.n, total)}</small>
-        </button>
+        </Button>
       ))}
       {total > 0 && (
         <div className="ip-note ip-peak">
@@ -144,9 +148,13 @@ export function StageTimes({ done, open }: { done: InsightWork[]; open: Open }) 
             {longest.label} {longest.n.toFixed(1)} 小时，{longest.label === '评审验收' && '主要在等评审与验收，'}
             是周期中最长的一段
           </span>
-          <button onClick={() => open({ title: longest.label + ' · 阻塞明细', rows: longest.rows })}>
+          <Button
+            variant="rimless"
+            embedded
+            onClick={() => open({ title: longest.label + ' · 阻塞明细', rows: longest.rows })}
+          >
             查看阻塞明细 →
-          </button>
+          </Button>
         </div>
       )}
     </section>
@@ -200,7 +208,13 @@ export function DeliveryFunnel({
       {stages.map((x, i) => {
         const diff = (stages[i - 1]?.count ?? 0) - x.count;
         return (
-          <button className="ip-bare" key={x.name} onClick={() => open({ title: x.name, rows: x.rows })}>
+          <Button
+            variant="rimless"
+            embedded
+            className="ip-bare"
+            key={x.name}
+            onClick={() => open({ title: x.name, rows: x.rows })}
+          >
             <span>
               <Layers size={14} />
               {i + 1}. {x.name}
@@ -209,7 +223,7 @@ export function DeliveryFunnel({
               <small>({rate(x.count)})</small>
             </span>
             <Meter ratio={first ? x.count / first : 0} />
-          </button>
+          </Button>
         );
       })}
       <div className="ip-note">
@@ -259,14 +273,14 @@ export function ProcessPassRates({ done, open }: { done: InsightWork[]; open: Op
           <h3>按处理流程统计的一次通过率</h3>
           <small>点击任意流程行查看对应工作的检查通过与续修记录</small>
         </div>
-        <select aria-label="流程排序" value={sort} onChange={(e) => order(e.target.value)}>
+        <Select native aria-label="流程排序" value={sort} onChange={(e) => order(e.target.value)}>
           {['按完成数降序', '按一次通过率降序', '按平均续修降序'].map((s) => (
             <option key={s}>{s}</option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="ip-scroll">
-        <table>
+        <DataTable>
           <thead>
             <tr>
               {['处理流程', '完成', '一次通过', '一次通过率', '平均续修'].map((h) => (
@@ -278,7 +292,9 @@ export function ProcessPassRates({ done, open }: { done: InsightWork[]; open: Op
             {groups.map((g) => (
               <tr key={g.name} onClick={() => open({ title: g.name + ' · 检查与续修', rows: g.done })}>
                 <td>
-                  <button className="ip-bare">{g.name}</button>
+                  <Button variant="rimless" embedded className="ip-bare">
+                    {g.name}
+                  </Button>
                 </td>
                 {cells(g)}
               </tr>
@@ -290,7 +306,7 @@ export function ProcessPassRates({ done, open }: { done: InsightWork[]; open: Op
               {cells(metrics(done))}
             </tr>
           </tfoot>
-        </table>
+        </DataTable>
       </div>
     </section>
   );

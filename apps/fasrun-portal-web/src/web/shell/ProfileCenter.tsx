@@ -1,12 +1,6 @@
-import { TimezoneSelect } from '@fasrun/plugin-identity-web';
-import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import {
-  defaultNotificationChannels,
-  mandatoryNotification,
-  optionalFeishuDelivery,
-} from '@fasrun/plugin-entry-common';
-import { useEffect, useRef, useState } from 'react';
-import {
+  DataTable,
+  Checkbox,
   Input,
   Loading,
   UserAvatar,
@@ -30,6 +24,14 @@ import {
   Terminal,
   useFasrunLocale,
 } from '@fasrun/ui';
+import { TimezoneSelect } from '@fasrun/plugin-identity-web';
+import type { MemberOptions } from '@fasrun/plugin-identity-common';
+import {
+  defaultNotificationChannels,
+  mandatoryNotification,
+  optionalFeishuDelivery,
+} from '@fasrun/plugin-entry-common';
+import { useEffect, useRef, useState } from 'react';
 import type { MemberConnectionsResponse, ExternalAccountLink } from '@fasrun/plugin-identity-common';
 import { profileApi as api } from '../api/portal-api.js';
 import { permissionDescription, RolePermissions } from './RolePermissions.js';
@@ -305,7 +307,9 @@ export function ProfileCenter(props: Props) {
   const nav = (
     <nav className="pc-nav" role="tablist" aria-orientation={full ? 'vertical' : 'horizontal'} aria-label={title}>
       {tabs.map((id, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={id}
           type="button"
           role="tab"
@@ -333,7 +337,7 @@ export function ProfileCenter(props: Props) {
         >
           {labels[i]}
           {data && (i === 1 || i === 2) && <small>{i === 1 ? tokens.length : clients.length}</small>}
-        </button>
+        </Button>
       ))}
     </nav>
   );
@@ -400,9 +404,9 @@ export function ProfileCenter(props: Props) {
                 <b>{name}</b> <span className="pc-blue">{summary}</span>
                 <small>{email}</small>
               </div>
-              <button className="pc-entry" onClick={() => show(true)}>
+              <Button variant="rimless" embedded className="pc-entry" onClick={() => show(true)}>
                 {t('角色与权限', 'Roles & permissions', '角色與權限')} <ChevronRight size={14} aria-hidden="true" />
-              </button>
+              </Button>
             </div>
             <div className="fr-profile-preferences">
               <div className="fr-setting-row">
@@ -411,7 +415,9 @@ export function ProfileCenter(props: Props) {
               </div>
               <div className="fr-setting-row">
                 {msg('外观')}
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   role="switch"
                   data-testid="profile-theme-toggle"
                   aria-checked={theme === 'dark'}
@@ -420,7 +426,7 @@ export function ProfileCenter(props: Props) {
                   {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
                   {msg('深色模式')}
                   <span aria-hidden="true" className="pc-track" />
-                </button>
+                </Button>
               </div>
             </div>
           </section>
@@ -447,7 +453,9 @@ export function ProfileCenter(props: Props) {
                   <small>{t('用于关联工单和识别提交人', 'Identify issue authors', '用於關聯工單與識別提交人')}</small>
                 </div>
                 {github ? (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="pc-danger"
                     onClick={() =>
                       ask({
@@ -457,15 +465,17 @@ export function ProfileCenter(props: Props) {
                     }
                   >
                     {t('解除关联', 'Unlink', '解除關聯')}
-                  </button>
+                  </Button>
                 ) : (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="pc-entry"
                     disabled={busy}
                     onClick={() => void perform(async () => pair(await api.start()), '')}
                   >
                     {t('立即关联', 'Link account', '立即關聯')} <ChevronRight size={14} aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -490,12 +500,12 @@ export function ProfileCenter(props: Props) {
                   {oauth.externalUsername && <small>@{oauth.externalUsername}</small>}
                 </div>
                 {!oauth.authorized && (
-                  <button disabled={busy} onClick={() => void perform(api.authorizeGithub, '')}>
+                  <Button disabled={busy} onClick={() => void perform(api.authorizeGithub, '')}>
                     {t('授权 GitHub', 'Authorize GitHub', '授權 GitHub')}
-                  </button>
+                  </Button>
                 )}
                 {oauth.externalUsername && (
-                  <button
+                  <Button
                     disabled={busy}
                     onClick={() =>
                       ask({
@@ -505,7 +515,7 @@ export function ProfileCenter(props: Props) {
                     }
                   >
                     {t('解除授权', 'Revoke', '解除授權')}
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -556,7 +566,7 @@ export function ProfileCenter(props: Props) {
                     {github?.issuesRepository}
                   </small>
                 </div>
-                {github && <button onClick={() => manage(github)}>{t('管理', 'Manage', '管理')}</button>}
+                {github && <Button onClick={() => manage(github)}>{t('管理', 'Manage', '管理')}</Button>}
               </div>
             )}
           </section>
@@ -600,7 +610,9 @@ export function ProfileCenter(props: Props) {
                   {t('通过浏览器授权登录的客户端', 'Clients authorized in the browser', '瀏覽器授權的用戶端')}
                 </small>
                 {!!clients.length && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="pc-danger"
                     onClick={() =>
                       ask({
@@ -610,7 +622,7 @@ export function ProfileCenter(props: Props) {
                     }
                   >
                     {t('全部撤销', 'Revoke all', '全部撤銷')}
-                  </button>
+                  </Button>
                 )}
               </div>
               {clients.map((c) => (
@@ -625,14 +637,16 @@ export function ProfileCenter(props: Props) {
                       {c.lastUsedAt ? new Date(c.lastUsedAt).toLocaleString() : '—'}
                     </small>
                   </div>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="pc-danger"
                     onClick={() =>
                       ask({ label: t('撤销', 'Revoke', '撤銷') + ' ' + c.clientName, run: () => remove([c.clientId]) })
                     }
                   >
                     {t('撤销', 'Revoke', '撤銷')}
-                  </button>
+                  </Button>
                 </div>
               ))}
               {!clients.length && (
@@ -650,9 +664,9 @@ export function ProfileCenter(props: Props) {
               )}
             </section>
           )}
-          <button className="pc-logout" data-testid="settings-logout-btn" onClick={logout}>
+          <Button variant="rimless" embedded className="pc-logout" data-testid="settings-logout-btn" onClick={logout}>
             {t('退出登录', 'Sign out', '登出')}
-          </button>
+          </Button>
         </>
       )}
       {tab === 'notifications' && (data || !live) && (
@@ -675,11 +689,13 @@ export function ProfileCenter(props: Props) {
               </small>
             </div>
             {navigation.failed ? (
-              <button type="button" onClick={navigation.retry}>
+              <Button type="button" onClick={navigation.retry}>
                 {t('重新加载', 'Retry', '重新載入')}
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 role="switch"
                 aria-labelledby="pc-notification-navigation"
@@ -690,11 +706,11 @@ export function ProfileCenter(props: Props) {
                 onClick={() => void navigation.toggle()}
               >
                 <span aria-hidden="true" className="pc-track" />
-              </button>
+              </Button>
             )}
           </div>
           {data && (
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   {[
@@ -759,9 +775,10 @@ export function ProfileCenter(props: Props) {
                       </td>
                       {(['workbench', 'feishu', 'email'] as const).map((ch) => (
                         <td key={ch}>
-                          <input
+                          <Checkbox
+                            labelled
                             aria-label={event + ' ' + ch}
-                            type="checkbox"
+
                             disabled={
                               ch === 'workbench' ||
                               busy ||
@@ -784,7 +801,7 @@ export function ProfileCenter(props: Props) {
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           )}
           {live && (
             <>
@@ -853,8 +870,9 @@ export function ProfileCenter(props: Props) {
             }}
           >
             <label className="pc-check">
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 checked={issues.issuesEnabled !== false}
                 onChange={(e) => manage({ ...issues, issuesEnabled: e.target.checked })}
               />{' '}
@@ -901,9 +919,9 @@ export function ProfileCenter(props: Props) {
               GitHub 用户名
               <Input name="login" required />
             </label>
-            <button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy}>
               验证并关联
-            </button>
+            </Button>
           </form>
         </Dialog>
       )}
@@ -944,7 +962,15 @@ export function ProfileCenter(props: Props) {
             {t('收起为抽屉', 'Open as drawer', '收合為抽屜')}
           </Button>
         ) : (
-          <button type="button" className="pc-expand" data-icon-only="" aria-label={expand} onClick={view}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="pc-expand"
+            data-icon-only=""
+            aria-label={expand}
+            onClick={view}
+          >
             <svg
               aria-hidden="true"
               width="16"
@@ -958,7 +984,7 @@ export function ProfileCenter(props: Props) {
             >
               <path d="M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6" />
             </svg>
-          </button>
+          </Button>
         )
       }
     >
@@ -968,9 +994,9 @@ export function ProfileCenter(props: Props) {
       </div>
       {!full && (
         <footer className="pc-foot fr-form-footer">
-          <button onClick={view}>
+          <Button onClick={view}>
             {expand} <ArrowRight size={14} />
-          </button>
+          </Button>
           <span role="status">
             {busy || loading ? t('同步中…', 'Saving…', '同步中…') : t('偏好设置', 'Preferences', '偏好設定')}
           </span>
@@ -1008,10 +1034,18 @@ function Tokens({
   const list = data.personalAccessTokens?.filter((p) => !p.revokedAt) ?? [];
   const add = t('新建令牌', 'New token', '新增權杖');
   const begin = (primary: boolean) => (
-    <button type="button" className="pc-new-token" data-primary={primary} disabled={busy} onClick={() => create(true)}>
+    <Button
+      variant="rimless"
+      embedded
+      type="button"
+      className="pc-new-token"
+      data-primary={primary}
+      disabled={busy}
+      onClick={() => create(true)}
+    >
       <Plus size={14} />
       {add}
-    </button>
+    </Button>
   );
   const copyToken = async () => {
     try {
@@ -1036,11 +1070,11 @@ function Tokens({
             <div>
               <Input readOnly autoComplete="off" aria-label="PAT" value={token} onFocus={(e) => e.target.select()} />
             </div>
-            <button onClick={() => void copyToken()}>
+            <Button onClick={() => void copyToken()}>
               <Copy size={14} />
               {t('复制', 'Copy', '複製')}
-            </button>
-            <button onClick={() => show('')}>{t('我已保存', 'Done', '已儲存')}</button>
+            </Button>
+            <Button onClick={() => show('')}>{t('我已保存', 'Done', '已儲存')}</Button>
           </div>
         </section>
       )}
@@ -1093,8 +1127,9 @@ function Tokens({
                 <div className="pc-token-options">
                   {options.map((p) => (
                     <label key={p}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         checked={scopes.includes(p)}
                         onChange={(e) => choose(e.target.checked ? [...scopes, p] : scopes.filter((s) => s !== p))}
                       />
@@ -1158,7 +1193,9 @@ function Tokens({
                 {expiry(p.expiresAt)} · {used} {p.lastUsedAt ? expiry(p.lastUsedAt) : '—'}
               </small>
             </div>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="pc-danger"
               disabled={busy}
               onClick={() => {
@@ -1167,7 +1204,7 @@ function Tokens({
               }}
             >
               {t('撤销', 'Revoke', '撤銷')}
-            </button>
+            </Button>
           </div>
         ))}
         {!list.length && !creating && !token && (
@@ -1239,22 +1276,27 @@ function MailPreferences() {
     >
       <label>
         {msg('投递频率')}
-        <select
+        <Select
+          native
           value={value.frequency}
           onChange={(e) => set({ ...value, frequency: e.target.value as Timing['frequency'] })}
         >
           <option value="immediate">{msg('即时')}</option>
           <option value="batch">{msg('5 分钟合并')}</option>
           <option value="daily">{msg('仅每日摘要（09:00）')}</option>
-        </select>
+        </Select>
       </label>
       <label>
         {msg('邮件语言')}
-        <select value={value.locale} onChange={(e) => set({ ...value, locale: e.target.value as Timing['locale'] })}>
+        <Select
+          native
+          value={value.locale}
+          onChange={(e) => set({ ...value, locale: e.target.value as Timing['locale'] })}
+        >
           <option value="zh-CN">简体中文</option>
           <option value="zh-TW">繁體中文</option>
           <option value="en">English</option>
-        </select>
+        </Select>
       </label>
       <label>
         {msg('时区')} <TimezoneSelect organizationTimezone={orgZone} value={choice} onChange={choose} />
@@ -1278,14 +1320,15 @@ function MailPreferences() {
         />
       </label>
       <label>
-        <input
-          type="checkbox"
+        <Checkbox
+          labelled
+
           checked={value.urgentBypass}
           onChange={(e) => set({ ...value, urgentBypass: e.target.checked })}
         />{' '}
         {msg('允许紧急通知穿透静默时段')}
       </label>
-      <button type="submit">{msg('保存邮件偏好')}</button>
+      <Button type="submit">{msg('保存邮件偏好')}</Button>
       <small role="status">{status}</small>
     </form>
   );

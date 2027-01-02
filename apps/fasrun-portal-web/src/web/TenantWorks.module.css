@@ -1,0 +1,12 @@
+@layer fasrun.page {
+  .unavailable {
+    max-width: 520px;
+    margin: 64px auto;
+    padding: var(--fasrun-space-8);
+    justify-items: center;
+    text-align: center;
+  }
+  .unavailable h1 {
+    font: var(--fasrun-type-page-title);
+  }
+}

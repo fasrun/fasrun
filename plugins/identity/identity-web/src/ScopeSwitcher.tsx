@@ -1,10 +1,10 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import sheet from './ScopeSwitcher.module.css';
+import { Inline, Stack, useFasrunLocale, Button, Check, ChevronRight, ChevronsUpDown, Layers, X } from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared Organization & Team Scope Switcher for Workbench & Admin Console (SF-7 T008, D-2, D-8, 1.6 Figma 范围切换).
 import { useEffect, useRef, useState } from 'react';
 import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
 import type { AccessibleScopesResponse, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
-import { Button, Check, ChevronRight, ChevronsUpDown, Layers, X } from '@fasrun/ui';
 import { formatRoleListZh } from './role-labels.js';
 
 export interface ScopeSwitcherProps {
@@ -101,7 +101,9 @@ export function ScopeSwitcher({
         {!account && <h3>{surface === 'admin' ? msg('切换团队视角') : msg('切换团队工作空间')}</h3>}
         {account && !teams.length && <p>{msg('暂无可切换的团队')}</p>}
         {teams.map(({ teamId, name }) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             key={teamId ?? 'all'}
             data-testid={'scope-option-' + activeOrg.orgId + '-' + (teamId ?? 'all')}
@@ -111,14 +113,16 @@ export function ScopeSwitcher({
             <span>{name}</span>
             <small>{teamHint?.(teamId)}</small>
             {teamId === currentTeamId && <Check size={16} />}
-          </button>
+          </Button>
         ))}
         {(!account || availableOrgs.length > 1) && (
           <>
             <hr />
             <h3>{msg('切换所属组织')}</h3>
             {availableOrgs.map((o) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={o.orgId}
                 type="button"
                 data-scope-org-id={o.orgId}
@@ -136,14 +140,16 @@ export function ScopeSwitcher({
               >
                 {o.name}
                 {o.orgId === currentOrgId && <Check size={14} />}
-              </button>
+              </Button>
             ))}
           </>
         )}
         {onCreateTeam && (
           <>
             <hr />
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="fr-create-team"
               type="button"
               onClick={() => {
@@ -152,7 +158,7 @@ export function ScopeSwitcher({
               }}
             >
               {msg('+ 创建新团队 / 工作空间')}
-            </button>
+            </Button>
           </>
         )}
       </>
@@ -161,10 +167,9 @@ export function ScopeSwitcher({
     ));
   return (
     <div
-      style={account ? undefined : { position: 'relative', minWidth: 0 }}
       ref={wrapper}
       data-testid={prefix}
-      className={account ? 'fr-account-scope' : undefined}
+      className={[account ? 'fr-account-scope' : undefined, !account && sheet['root']].filter(Boolean).join(' ')}
       onPointerEnter={account ? cancelClose : undefined}
       onPointerLeave={
         account
@@ -199,7 +204,9 @@ export function ScopeSwitcher({
       }
     >
       {account ? (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           ref={trigger}
           type="button"
           role="menuitem"
@@ -227,9 +234,11 @@ export function ScopeSwitcher({
           <small>{org}</small>
           <span>{team}</span>
           <ChevronRight size={16} />
-        </button>
+        </Button>
       ) : variant !== 'default' ? (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           ref={trigger}
           className={card ? 'workspace-card' : 'breadcrumb-parent'}
@@ -267,46 +276,24 @@ export function ScopeSwitcher({
               <ChevronsUpDown size={12} />
             </>
           )}
-        </button>
+        </Button>
       ) : (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           data-testid="scope-switcher-trigger"
           aria-expanded={open}
           aria-haspopup="dialog"
           onClick={() => setOpen(!open)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            maxWidth: '100%',
-            gap: '8px',
-            padding: '6px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface-elevated)',
-            color: 'var(--fasrun-color-text-primary)',
-            fontSize: '13px',
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
+          className={sheet['scope-switcher-trigger']}
         >
           <Layers size={15} aria-hidden="true" />
           <span data-testid="scope-switcher-label">
             {activeOrg?.name ?? msg('选择组织')} / {activeTeam ? activeTeam.name : msg('全部团队')}
           </span>
-          <span
-            style={{
-              fontSize: '11px',
-              padding: '1px 6px',
-              borderRadius: 'var(--fasrun-radius-full)',
-              backgroundColor: 'var(--fasrun-color-info-bg)',
-              color: 'var(--fasrun-color-info)',
-            }}
-          >
-            {formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}
-          </span>
-        </button>
+          <span className={sheet['label']}>{formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}</span>
+        </Button>
       )}
 
       {open && variant !== 'default' ? (
@@ -323,26 +310,10 @@ export function ScopeSwitcher({
           role="dialog"
           aria-label={msg('切换组织与团队范围')}
           data-testid={prefix + '-popover'}
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            left: 0,
-            zIndex: 50,
-            width: '340px',
-            maxHeight: '70dvh',
-            overflowY: 'auto',
-            maxWidth: '90vw',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-            boxShadow: 'var(--fasrun-shadow-lg)',
-            padding: 'var(--fasrun-space-3)',
-            display: 'grid',
-            gap: 'var(--fasrun-space-3)',
-          }}
+          className={sheet['popover']}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: '13px', color: 'var(--fasrun-color-text-primary)' }}>
+          <Inline gap="0" justify="space-between" align="center">
+            <strong className={sheet['name']}>
               {surface === 'admin'
                 ? msg('配置中心范围（仅列出有管理角色的范围）')
                 : msg('工作范围切换（先选组织，再选团队）')}
@@ -350,41 +321,29 @@ export function ScopeSwitcher({
             <Button variant="ghost" aria-label={msg('关闭范围切换器')} onClick={() => setOpen(false)}>
               <X size={14} aria-hidden="true" />
             </Button>
-          </div>
+          </Inline>
 
           {availableOrgs.length === 0 ? (
-            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', padding: '8px' }}>
-              {msg('当前账号在此视图暂无可切换的授权范围。')}
-            </div>
+            <div className={sheet['caption']}>{msg('当前账号在此视图暂无可切换的授权范围。')}</div>
           ) : (
             availableOrgs.map((org) => {
               const isOrgSelected = org.orgId === currentOrgId;
               return (
-                <div
-                  key={org.orgId}
-                  data-scope-org-id={org.orgId}
-                  style={{
-                    border: '1px solid var(--fasrun-color-border)',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    padding: 'var(--fasrun-space-2)',
-                    display: 'grid',
-                    gap: '6px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fasrun-color-text-primary)' }}>
-                      {org.name}
-                    </span>
+                <div key={org.orgId} data-scope-org-id={org.orgId} className={sheet['panel']}>
+                  <Inline gap="2" justify="space-between" align="center">
+                    <span className={sheet['organization']}>{org.name}</span>
                     {org.orgRoles.length > 0 ? (
-                      <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                      <span className={sheet['scopeMeta']}>
                         {formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')}
                       </span>
                     ) : null}
-                  </div>
+                  </Inline>
 
-                  <div style={{ display: 'grid', gap: '4px' }}>
+                  <Stack gap="1">
                     {org.allTeamsOption ? (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         data-testid={`scope-option-${org.orgId}-all`}
                         aria-pressed={isOrgSelected && currentTeamId === null}
@@ -392,42 +351,27 @@ export function ScopeSwitcher({
                           onSelectScope(org.orgId, null);
                           setOpen(false);
                         }}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '6px 8px',
-                          borderRadius: 'var(--fasrun-radius, 3px)',
-                          border: 'none',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          fontSize: '12px',
-                          backgroundColor:
-                            isOrgSelected && currentTeamId === null
-                              ? 'var(--fasrun-color-info-bg)'
-                              : 'var(--fasrun-color-surface-elevated)',
-                          color:
-                            isOrgSelected && currentTeamId === null
-                              ? 'var(--fasrun-color-info)'
-                              : 'var(--fasrun-color-text-primary)',
-                          fontWeight: isOrgSelected && currentTeamId === null ? 600 : 400,
-                        }}
+                        className={[sheet['team'], isOrgSelected && currentTeamId === null && sheet['selected']]
+                          .filter(Boolean)
+                          .join(' ')}
                       >
                         <span>
                           {msg('全部团队')} {isOrgSelected && teamHint?.(null)}
                         </span>
-                        <span style={{ fontSize: '11px', opacity: 0.85 }}>
+                        <span className={sheet['role']}>
                           {org.orgRoles.length > 0
                             ? formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')
                             : msg('跨团队视图')}
                         </span>
-                      </button>
+                      </Button>
                     ) : null}
 
                     {org.teams.map((team) => {
                       const selected = isOrgSelected && currentTeamId === team.teamId;
                       return (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           key={team.teamId}
                           type="button"
                           data-testid={`scope-option-${org.orgId}-${team.teamId}`}
@@ -436,31 +380,20 @@ export function ScopeSwitcher({
                             onSelectScope(org.orgId, team.teamId);
                             setOpen(false);
                           }}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            padding: '6px 8px',
-                            borderRadius: 'var(--fasrun-radius, 3px)',
-                            border: 'none',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            fontSize: '12px',
-                            backgroundColor: selected ? 'var(--fasrun-color-info-bg)' : 'transparent',
-                            color: selected ? 'var(--fasrun-color-info)' : 'var(--fasrun-color-text-primary)',
-                            fontWeight: selected ? 600 : 400,
-                          }}
+                          className={[sheet['organizationEntry'], selected && sheet['selected']]
+                            .filter(Boolean)
+                            .join(' ')}
                         >
                           <span>
                             {team.name} {isOrgSelected && teamHint?.(team.teamId)}
                           </span>
-                          <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                          <span className={sheet['scopeMeta']}>
                             {formatRoleListZh(team.roles).split(' · ').map(msg).join(' · ')}
                           </span>
-                        </button>
+                        </Button>
                       );
                     })}
-                  </div>
+                  </Stack>
                 </div>
               );
             })

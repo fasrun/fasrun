@@ -81,7 +81,7 @@
 }
 .pc-expand,
 .pc-nav button,
-.pc-item button:not(.fr-btn),
+.pc-item button:is(:not(.fr-btn), [data-embedded]),
 .pc-foot button,
 .pc-info button {
   background: none;
@@ -115,7 +115,7 @@
   white-space: nowrap;
   border-radius: var(--fasrun-radius, 3px);
   padding: 7px 12px;
-  font-size: 13.5px;
+  font-size: var(--fasrun-font-size-sm);
 }
 .pc-nav button:hover,
 .pc-expand:hover {
@@ -126,7 +126,7 @@
   background: color-mix(in srgb, currentColor 7%, var(--fasrun-bg-surface));
   display: inline-flex;
   vertical-align: middle;
-  font-size: 11.5px;
+  font-size: var(--fasrun-font-size-2xs);
   line-height: 16px;
 }
 
@@ -215,7 +215,7 @@
   border-radius: var(--fasrun-radius, 3px);
   flex: none;
 }
-.pc-item button:not(.fr-btn) {
+.pc-item button:is(:not(.fr-btn), [data-embedded]) {
   font-size: 12px;
 }
 .pc-item button.pc-danger {
@@ -261,7 +261,7 @@
   width: 26px;
   height: 26px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--fasrun-color-text-inverse);
   background: var(--fasrun-color-primary);
   border-radius: 7px;
@@ -457,7 +457,7 @@
   background: var(--fasrun-color-primary-weak);
   color: var(--fasrun-color-text-secondary);
   border-color: var(--fasrun-brand-200);
-  font-size: 12.5px;
+  font-size: var(--fasrun-font-size-xs);
   line-height: 20px;
   box-shadow: none;
 }
@@ -496,7 +496,7 @@
 }
 .pc-zero small {
   max-width: 320px;
-  font-size: 12.5px;
+  font-size: var(--fasrun-font-size-xs);
 }
 .pc-zero > svg {
   box-sizing: content-box;
@@ -552,7 +552,7 @@
   color: var(--fasrun-color-text-muted);
   height: 44px;
   padding-block: 11px;
-  font-size: 12.5px;
+  font-size: var(--fasrun-font-size-xs);
   font-weight: 600;
 }
 .pc-card tr > :first-child {
@@ -656,7 +656,7 @@
   border-radius: var(--fasrun-radius, 3px);
   background: transparent;
   color: var(--fasrun-color-primary);
-  font-size: 13.5px;
+  font-size: var(--fasrun-font-size-sm);
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
@@ -708,7 +708,7 @@
   height: 18px;
   border-radius: 50%;
   background: var(--fasrun-color-on-dark);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 22%);
+  box-shadow: var(--fasrun-shadow-xs);
 }
 [aria-checked='true'] .pc-track {
   background: var(--fasrun-color-primary);

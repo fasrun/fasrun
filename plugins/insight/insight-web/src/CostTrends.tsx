@@ -1,5 +1,6 @@
+import styles from './Reports.module.css';
+import { Button, Zap } from '@fasrun/ui';
 import { useState } from 'react';
-import { Zap } from '@fasrun/ui';
 import type { InsightRun, PersonalCostsResponse } from '@fasrun/plugin-insight-common';
 import { Meter, Switcher } from './personal-insight-ui.js';
 import { money, percentage, sum } from './cost-metrics.js';
@@ -116,7 +117,9 @@ export function CostTrends({
           {summary.map((s, i) => (
             <div key={s.label}>
               <small>
-                {i > 0 && <i style={{ background: tones[i - 1] }} />}
+                {i > 0 && (
+                  <i className={styles['segment']} style={{ '--fr-fill': tones[i - 1] } as React.CSSProperties} />
+                )}
                 {s.label}
               </small>
               <div>
@@ -132,7 +135,10 @@ export function CostTrends({
             <div className="ip-line">
               {labels.map((l, i) => (
                 <span key={l}>
-                  <i style={{ background: tones[i % tones.length] }} />
+                  <i
+                    className={styles['segment']}
+                    style={{ '--fr-fill': tones[i % tones.length] } as React.CSSProperties}
+                  />
                   {l}
                 </span>
               ))}
@@ -155,7 +161,9 @@ export function CostTrends({
                   ...d.values.map((v, i) => labels[i] + ' ' + (cost ? price(v) : v.toLocaleString())),
                 ].join(' · ');
                 return (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={d.date}
                     className="ip-bare"
                     disabled={!!scope.toDate && d.date > scope.toDate}
@@ -166,11 +174,18 @@ export function CostTrends({
                   >
                     <span className="ip-column" style={{ height: (d.n / max) * 100 + '%' }}>
                       {d.values.map(
-                        (v, i) => v > 0 && <span key={i} style={{ flex: v, background: tones[i % tones.length] }} />,
+                        (v, i) =>
+                          v > 0 && (
+                            <span
+                              key={i}
+                              className={styles['segment']}
+                              style={{ flex: v, '--fr-fill': tones[i % tones.length] } as React.CSSProperties}
+                            />
+                          ),
                       )}
                     </span>
                     <small>{count > 366 ? d.date : d.date.slice(5)}</small>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -203,7 +218,9 @@ export function CostTrends({
           {models.map((m, i) => {
             const t = sum(calls.filter((c) => c.model === m));
             return (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="ip-model"
                 key={m}
                 aria-pressed={model === m}
@@ -217,7 +234,7 @@ export function CostTrends({
                 <small>
                   {t.tokens.toLocaleString()} tokens · 输入 {t.input} · 输出 {t.output}
                 </small>
-              </button>
+              </Button>
             );
           })}
           {!models.length && <div className="ip-empty">当前周期暂无模型 Token 消耗</div>}

@@ -25,12 +25,12 @@
   border-bottom: 1px solid var(--fasrun-border-default);
 }
 .execution-grid > table th {
-  background: var(--bg-subtle, var(--fasrun-bg-canvas));
+  background: var(--fasrun-bg-subtle, var(--fasrun-bg-canvas));
   white-space: nowrap;
 }
 .execution-grid > table td button,
 .execution-grid p button {
-  color: var(--brand-600, var(--fasrun-color-primary));
+  color: var(--fasrun-brand-600, var(--fasrun-color-primary));
   margin-right: 8px;
 }
 .execution-grid button:disabled {
@@ -68,7 +68,7 @@
   cursor: pointer;
 }
 .ex-overview button:hover {
-  color: var(--brand-600, var(--fasrun-color-primary));
+  color: var(--fasrun-brand-600, var(--fasrun-color-primary));
 }
 .ex-overview strong {
   display: block;
@@ -87,8 +87,8 @@
 }
 .ex-overview aside {
   padding: 10px;
-  background: var(--warning-soft);
-  color: var(--warning);
+  background: var(--fasrun-color-warning-bg);
+  color: var(--fasrun-color-warning);
 }
 .ex-overview aside button {
   display: inline;
@@ -218,7 +218,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--brand-600, var(--fasrun-color-primary));
+  color: var(--fasrun-brand-600, var(--fasrun-color-primary));
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -318,7 +318,7 @@
 .ep-policy .ep-skeleton {
   height: 190px;
   border-radius: 4px;
-  background: var(--bg-subtle, var(--fasrun-bg-subtle));
+  background: var(--fasrun-bg-subtle, var(--fasrun-bg-subtle));
 }
 .ep-policy [role='alert'] {
   color: var(--fasrun-color-danger-text);
@@ -327,7 +327,7 @@
 .ep-policy .ep-cap {
   border-left: 3px solid var(--fasrun-color-warning-text);
   padding: 6px 10px;
-  background: var(--bg-subtle, var(--fasrun-bg-subtle));
+  background: var(--fasrun-bg-subtle, var(--fasrun-bg-subtle));
 }
 
 .ext-page > header,
@@ -343,7 +343,7 @@
 }
 .ext-link {
   border: none;
-  color: var(--brand-600, var(--fasrun-color-primary));
+  color: var(--fasrun-brand-600, var(--fasrun-color-primary));
   background: none;
   cursor: pointer;
 }

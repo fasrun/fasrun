@@ -1,3 +1,4 @@
+import { Button, Textarea, Checkbox, Input, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
 // B15 Personal Workbench Activity Timeline Page: personal & own-team recent work, PR merge, handoff, and feedback activity feed (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { sampleInputs } from './insight-dates.js';
 import type { DateRange } from '@fasrun/ui';
@@ -11,7 +12,6 @@ import {
   type UsageAttributionDailyRecord,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Input, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
 import {
   Drawer,
   Empty,
@@ -233,7 +233,9 @@ export function PersonalActivityPage({
       title="活动日志"
       subtitle="我与我团队的工作动态，点击任意一条在抽屉查看详情或直接处理"
       tabs={tabs.map((t) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={t.id}
           aria-pressed={view === t.label}
           data-testid={'b15-filter-' + t.id}
@@ -243,7 +245,7 @@ export function PersonalActivityPage({
           <span className="ip-count" data-pending={t.id === 'pending' && pending.length > 0}>
             {t.rows.length}
           </span>
-        </button>
+        </Button>
       ))}
       controls={
         <>
@@ -363,9 +365,9 @@ export function PersonalActivityPage({
               显示 {filtered.length} / {events.length} 条动态
             </span>
             {!!(types.length !== ACTIVITY_TYPES.length || works.length || repos.length || query) && (
-              <button className="ip-bare" onClick={reset}>
+              <Button variant="rimless" embedded className="ip-bare" onClick={reset}>
                 重置筛选
-              </button>
+              </Button>
             )}
           </div>
           <small className="ip-tabs-meta">
@@ -396,9 +398,14 @@ export function PersonalActivityPage({
                   {chosen.actor} · {chosen.team} · {chosen.repo} · {chosen.time}
                 </small>
                 {onOpenWorkDetail && (
-                  <button data-testid={'b15-open-work-' + chosen.id} onClick={() => onOpenWorkDetail(chosen.work)}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    data-testid={'b15-open-work-' + chosen.id}
+                    onClick={() => onOpenWorkDetail(chosen.work)}
+                  >
                     查看工作
-                  </button>
+                  </Button>
                 )}
               </div>
               {chosen.task?.action && onDecide ? (
@@ -419,9 +426,9 @@ export function PersonalActivityPage({
               {events
                 .filter((e) => e.work === chosen.work)
                 .map((e) => (
-                  <button key={e.id} className="ip-bare" onClick={() => open(e.id)}>
+                  <Button variant="rimless" embedded key={e.id} className="ip-bare" onClick={() => open(e.id)}>
                     {e.time.slice(5, 16)} · {e.summary}
-                  </button>
+                  </Button>
                 ))}
             </>
           ) : (
@@ -465,26 +472,34 @@ function Action({
     <div className="ip-stack ip-box ip-pad">
       <h3>待我响应</h3>
       {action.reason}
-      <textarea aria-label="回复或处理意见" value={note} onChange={(e) => write(e.target.value)} disabled={pending} />
+      <Textarea
+        showCount={false}
+        aria-label="回复或处理意见"
+        value={note}
+        onChange={(e) => write(e.target.value)}
+        disabled={pending}
+      />
       {action.options.some((o) => o.danger) && (
         <label>
-          <input type="checkbox" checked={risk} onChange={(e) => confirm(e.target.checked)} /> 我已了解并确认操作风险
+          <Checkbox labelled checked={risk} onChange={(e) => confirm(e.target.checked)} /> 我已了解并确认操作风险
         </label>
       )}
       <div className="ip-line">
         {action.options.map((o) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={o.id}
             disabled={pending || (o.requireNote && !note.trim()) || (o.danger && !risk)}
             onClick={() => void send(o)}
           >
             {o.label}
-          </button>
+          </Button>
         ))}
         {action.freeText && (
-          <button disabled={pending || !note.trim()} onClick={() => void send()}>
+          <Button variant="rimless" embedded disabled={pending || !note.trim()} onClick={() => void send()}>
             发送回复
-          </button>
+          </Button>
         )}
       </div>
       {error && <div role="alert">{error}</div>}

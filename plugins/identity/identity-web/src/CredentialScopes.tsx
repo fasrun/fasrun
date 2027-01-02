@@ -1,5 +1,5 @@
+import { Checkbox, DataTable, Button, ChevronRight, Input, Search } from '@fasrun/ui';
 import { Fragment, useState } from 'react';
-import { ChevronRight, Input, Search } from '@fasrun/ui';
 import { APPROVAL_PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, PERMISSION_POINTS } from '@fasrun/plugin-identity-common';
 import { permissionNames } from './MemberGovernance.js';
 
@@ -31,14 +31,13 @@ export function CredentialScopes({
     if (!onChange) return null;
     const checked = items.filter((s) => value.includes(s)).length;
     return (
-      <input
-        type="checkbox"
+      <Checkbox
+        labelled
+
         aria-label={label}
         disabled={!items.length}
         checked={checked > 0 && checked === items.length}
-        ref={(el) => {
-          if (el) el.indeterminate = checked > 0 && checked < items.length;
-        }}
+        indeterminate={checked > 0 && checked < items.length}
         onChange={(e) =>
           onChange(
             e.currentTarget.checked ? [...new Set([...value, ...items])] : value.filter((s) => !items.includes(s)),
@@ -69,7 +68,7 @@ export function CredentialScopes({
         </div>
       )}
       <div className="credential-scope-list">
-        <table aria-label="权限范围">
+        <DataTable aria-label="权限范围">
           <thead>
             <tr>
               <th>
@@ -94,7 +93,7 @@ export function CredentialScopes({
                     <td colSpan={2}>
                       <div>
                         {checkbox(items, '选择' + title)}
-                        <button
+                        <Button
                           type="button"
                           aria-expanded={open}
                           aria-label={title}
@@ -103,7 +102,7 @@ export function CredentialScopes({
                           <ChevronRight size={14} strokeWidth={3} />
                           {title}
                           <span>({items.length})</span>
-                        </button>
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -125,7 +124,7 @@ export function CredentialScopes({
               );
             })}
           </tbody>
-        </table>
+        </DataTable>
       </div>
     </div>
   );

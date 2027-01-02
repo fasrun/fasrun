@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
 import {
+  DataTable,
   ConfigSkeleton,
   Input,
   Button,
@@ -8,8 +8,9 @@ import {
   Info,
   Select,
   ChevronRight,
-  UserAvatar,
+  Avatar,
 } from '@fasrun/ui';
+import { useEffect, useState } from 'react';
 import type { ServiceAccount, ServiceAccountToken } from '@fasrun/plugin-identity-common';
 import { CredentialScopes } from './CredentialScopes.js';
 import { SecretCopy } from './SecretCopy.js';
@@ -25,7 +26,7 @@ function Creator({ record }: { record: Pick<ServiceAccount, 'createdBy' | 'creat
   if (!name) return <>—</>;
   return (
     <span className="api-creator">
-      <UserAvatar name={name} memberId={record.createdBy} size="option" decorative />
+      <Avatar.Member name={name} memberId={record.createdBy} size="option" decorative />
       <span>{name}</span>
     </span>
   );
@@ -151,12 +152,14 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
     return (
       <div className="api-actions">
         {!valid.length ? (
-          <button type="button" onClick={() => show({ kind: 'issue', account: a })}>
+          <Button type="button" onClick={() => show({ kind: 'issue', account: a })}>
             签发
-          </button>
+          </Button>
         ) : (
           (['轮换', '吊销'] as const).map((kind) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               key={kind}
               className={kind === '吊销' ? 'mi-risk' : undefined}
@@ -166,13 +169,19 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
               }}
             >
               {kind}
-            </button>
+            </Button>
           ))
         )}
         {!detail && (
-          <button type="button" className="mi-risk" onClick={() => show({ kind: '停用', account: a })}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="mi-risk"
+            onClick={() => show({ kind: '停用', account: a })}
+          >
             停用
-          </button>
+          </Button>
         )}
       </div>
     );
@@ -183,7 +192,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
       {detail ? (
         <div className="api-detail">
           <nav aria-label="凭据详情导航">
-            <button
+            <Button
               type="button"
               onClick={() => {
                 view('');
@@ -191,7 +200,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
               }}
             >
               API 凭据
-            </button>
+            </Button>
             <ChevronRight size={17} />
             <h2>凭据详情</h2>
           </nav>
@@ -292,7 +301,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
             ))}
           {!!accounts?.length && (
             <div className="api-list">
-              <table aria-label="服务账号列表">
+              <DataTable aria-label="服务账号列表">
                 <thead>
                   <tr>
                     {['名称', '凭据类型', '创建者', '创建时间', '操作'].map((heading) => (
@@ -304,7 +313,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
                   {accounts.map((a) => (
                     <tr className="api-account" key={a.id}>
                       <td>
-                        <button
+                        <Button
                           type="button"
                           title={a.name}
                           onClick={() => {
@@ -313,7 +322,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
                           }}
                         >
                           {a.name}
-                        </button>
+                        </Button>
                       </td>
                       <td>{managed(a) ? 'SCIM 2.0 托管 · 只读' : '组织'}</td>
                       <td>
@@ -324,7 +333,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           )}
         </>

@@ -1,6 +1,17 @@
+import {
+  Textarea,
+  Button,
+  CircleAlert,
+  ConfirmDialog,
+  Copy,
+  Dialog,
+  Info,
+  RefreshCw,
+  Select,
+  overflowTooltip,
+} from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { isTeamInviteLink, TEAM_INVITE_LINK, emailAddress } from '@fasrun/plugin-identity-common';
-import { Button, CircleAlert, ConfirmDialog, Copy, Dialog, Info, RefreshCw, Select, overflowTooltip } from '@fasrun/ui';
 import { useMemberInfo } from './MemberGovernance.js';
 import { InviteFallback, InvitationFailureDialog } from './InvitationRecords.js';
 import type { MemberApi, InviteReceipt } from './MemberManagement.js';
@@ -248,7 +259,9 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         </div>
         <div className="os-tabs" role="tablist" aria-label="邀请方式">
           {['链接邀请', '邮箱邀请'].map((label, j) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={label}
               type="button"
               role="tab"
@@ -260,7 +273,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
               }}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
         {!team ? (
@@ -302,14 +315,14 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
                           : '尚未生成邀请链接'}
                   </span>
                 )}
-                <button
+                <Button
                   type="button"
                   disabled={disabled || !api}
                   onClick={() => (link ? ask('重置') : void update('生成'))}
                 >
                   {link && <RefreshCw size={16} />}
                   {link ? '重置链接' : '生成链接'}
-                </button>
+                </Button>
               </dd>
               <dt>有效期至</dt>
               <dd className={expired ? 'om-expired' : ''}>
@@ -323,14 +336,16 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
             </dl>
             <div className="om-link-note">
               成员加入后，为避免链接泄漏，你可以{' '}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="mi-risk"
                 disabled={!link || full || disabled}
                 onClick={() => ask('停用')}
               >
                 停用链接
-              </button>
+              </Button>
               。
             </div>
           </div>
@@ -463,7 +478,8 @@ function EmailInvite({
     >
       <div className="om-email-field">
         <label htmlFor="invite-emails">邮箱</label>
-        <textarea
+        <Textarea
+          showCount={false}
           id="invite-emails"
           placeholder="可以输入多个邮箱，使用空格或回车分隔邮箱"
           value={addresses}

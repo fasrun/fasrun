@@ -1,5 +1,5 @@
+import { Checkbox, Button, Dialog, Input, Select, Avatar } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button, Dialog, Input, Select, UserAvatar } from '@fasrun/ui';
 type Change = { revokePreviousLead?: boolean; name?: string; leadMemberId?: string };
 export function TeamEditDialog({
   team,
@@ -34,7 +34,7 @@ export function TeamEditDialog({
   const dirty = name !== team.name || lead !== (team.leadMemberId ?? '');
   const disabled = busy || !name.trim() || !Object.keys(changes).length;
   const avatar = (id: string) => (
-    <UserAvatar size="option" name={members.find((m) => m.id === id)?.name ?? ''} memberId={id} decorative />
+    <Avatar.Member size="option" name={members.find((m) => m.id === id)?.name ?? ''} memberId={id} decorative />
   );
   return (
     <Dialog
@@ -104,7 +104,7 @@ export function TeamEditDialog({
             <p>原负责人的团队负责人角色来自用户组，请在用户组中调整。</p>
           ) : (
             <label>
-              <input type="checkbox" checked={revoke} onChange={(e) => toggle(e.target.checked)} />
+              <Checkbox labelled checked={revoke} onChange={(e) => toggle(e.target.checked)} />
               同时撤销原负责人的团队负责人角色
             </label>
           ))}

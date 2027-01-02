@@ -1,10 +1,10 @@
+import { DataTable, ConfigSkeleton, Select, Input, Button, TabBar, Alert, Switch } from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   RETENTION_MINIMUM_DAYS,
   UpdatePlatformSettingsInputSchema,
   type PlatformSettingsDocument,
 } from '@fasrun/plugin-identity-common';
-import { ConfigSkeleton, Select, Input, Button, TabBar, Alert, Switch } from '@fasrun/ui';
 type Publisher = { id: string; publisher: string; signingKeyRef: string; notes: string | null; createdAt: string };
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 
@@ -337,7 +337,7 @@ function Publishers({ api }: { api: PlatformSettingsPageProps['api'] }) {
         <ConfigSkeleton variant="form" />
       ) : items.length ? (
         <div className="pa-scroll">
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 <th>发布者</th>
@@ -356,7 +356,7 @@ function Publishers({ api }: { api: PlatformSettingsPageProps['api'] }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       ) : (
         <p>暂无登记记录</p>

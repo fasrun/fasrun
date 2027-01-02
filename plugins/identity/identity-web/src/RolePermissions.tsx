@@ -1,5 +1,5 @@
+import { DataTable, Tag, Checkbox, Switch, Alert, Button, ConfirmDialog, ConfigSkeleton } from '@fasrun/ui';
 import { useState, useEffect, type ReactNode } from 'react';
-import { Tag, Checkbox, Switch, Alert, Button, ConfirmDialog, ConfigSkeleton } from '@fasrun/ui';
 import { APPROVAL_PERMISSIONS, roleLabelZh } from '@fasrun/plugin-identity-common';
 export interface PermissionRule {
   ruleKey: string;
@@ -180,7 +180,7 @@ export function RolePermissions({
           {groups.map((label, index) => (
             <section key={label}>
               <h3>{label}</h3>
-              <table className="permission-matrix">
+              <DataTable className="permission-matrix">
                 <thead>
                   <tr>
                     <th>权限与权限码</th>
@@ -211,7 +211,7 @@ export function RolePermissions({
                       />
                     ))}
                 </tbody>
-              </table>
+              </DataTable>
             </section>
           ))}
         </>

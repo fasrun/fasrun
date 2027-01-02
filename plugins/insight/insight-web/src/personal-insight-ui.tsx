@@ -1,7 +1,17 @@
-import { Input, DateRangePicker, type DateRange, isSearchShortcut } from '@fasrun/ui';
+import {
+  StateView,
+  Button,
+  Checkbox,
+  Input,
+  DateRangePicker,
+  type DateRange,
+  isSearchShortcut,
+  ChevronDown,
+  RefreshCw,
+  DetailDrawer,
+} from '@fasrun/ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, RefreshCw, SlideOverDrawer } from '@fasrun/ui';
-import { insightStyles } from './personal-insight-styles.js';
+import styles from './Reports.module.css';
 type Period = number | DateRange;
 export type LoadReport<T> = (offset: Period, signal: AbortSignal) => Promise<T>;
 export function useReport<
@@ -87,10 +97,17 @@ export function useReport<
     error,
     busy,
     button: (
-      <button className="ip-refresh" type="button" disabled={!available || busy} onClick={() => void refresh()}>
+      <Button
+        variant="rimless"
+        embedded
+        className="ip-refresh"
+        type="button"
+        disabled={!available || busy}
+        onClick={() => void refresh()}
+      >
         <RefreshCw size={13} />
         {busy ? '刷新中' : '刷新'}
-      </button>
+      </Button>
     ),
   };
 }
@@ -112,8 +129,10 @@ export function Surface({
   children: ReactNode;
 }) {
   return (
-    <div data-testid={'page-personal-' + page} className={'ins-page ins-' + page}>
-      <style>{insightStyles}</style>
+    <div
+      data-testid={'page-personal-' + page}
+      className={['ins-page', 'ins-' + page, styles['page'], styles[page]].join(' ')}
+    >
       <header className="ip-head">
         <div className={tabs ? 'ip-sr' : 'ip-heading'}>
           <h1>{title}</h1>
@@ -135,9 +154,9 @@ export function Surface({
 }
 export function Drawer({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   return (
-    <SlideOverDrawer title={title} onClose={close} className="ip-drawer">
+    <DetailDrawer open mask title={title} onClose={close} className="ip-drawer">
       <section>{children}</section>
-    </SlideOverDrawer>
+    </DetailDrawer>
   );
 }
 export function Switcher({
@@ -156,10 +175,10 @@ export function Switcher({
   return (
     <div className="ip-switch" role="group" aria-label={label}>
       {items.map((i) => (
-        <button type="button" key={i} aria-pressed={value === i} onClick={() => change(i)}>
+        <Button variant="rimless" embedded type="button" key={i} aria-pressed={value === i} onClick={() => change(i)}>
           {icons?.[i]}
           {i}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -167,12 +186,19 @@ export function Switcher({
 export function Meter({ ratio, tone }: { ratio: number; tone?: string | undefined }) {
   return (
     <span className="ip-meter">
-      <i style={{ width: Math.max(0, Math.min(100, ratio * 100)) + '%', background: tone }} />
+      <i
+        className={styles['segment']}
+        style={{ width: Math.max(0, Math.min(100, ratio * 100)) + '%', '--fr-fill': tone } as React.CSSProperties}
+      />
     </span>
   );
 }
 export function Empty({ children = '当前范围暂无数据' }: { children?: ReactNode }) {
-  return <div className="ip-empty">{children}</div>;
+  return (
+    <div className="ip-empty">
+      <StateView compact variant="empty" title={children} />
+    </div>
+  );
 }
 export function useFindShortcut() {
   const ref = useRef<HTMLInputElement>(null);
@@ -235,11 +261,11 @@ export function Picker({
   }, [open, shortcut]);
   return (
     <div ref={ref} className={className ? 'ip-popup ' + className : 'ip-popup'}>
-      <button type="button" aria-expanded={open} onClick={() => toggle(!open)}>
+      <Button variant="rimless" embedded type="button" aria-expanded={open} onClick={() => toggle(!open)}>
         <span>{label}</span>
         {shortcut && <small>/</small>}
         <ChevronDown size={13} aria-hidden="true" />
-      </button>
+      </Button>
       {open && (
         <div className="ip-menu ip-stack">
           <Input
@@ -249,14 +275,17 @@ export function Picker({
             value={search}
             onChange={(e) => find(e.target.value)}
           />
-          <button onClick={() => change([])}>全部</button>
+          <Button variant="rimless" embedded onClick={() => change([])}>
+            全部
+          </Button>
           {options
             .filter((x) => x.name.includes(search) || x.searchText?.includes(search))
             .map((x) => (
               <div className="ip-between" key={x.id}>
                 <label>
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    labelled
+
                     checked={!selected.length || selected.includes(x.id)}
                     onChange={(e) => {
                       const ids = selected.length ? selected : options.map((y) => y.id);
@@ -265,7 +294,9 @@ export function Picker({
                   />
                   {x.name}
                 </label>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="ip-bare"
                   onClick={() => {
                     change([x.id]);
@@ -273,7 +304,7 @@ export function Picker({
                   }}
                 >
                   仅此项
-                </button>
+                </Button>
               </div>
             ))}
         </div>

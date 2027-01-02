@@ -1,3 +1,4 @@
+import { Select, Button, Input, DataTable } from '@fasrun/ui';
 import { workTracePath as tracePath } from '@fasrun/plugin-orchestration-web';
 import { useEffect, useState } from 'react';
 import { AdminTracesPage } from '@fasrun/plugin-insight-web';
@@ -32,10 +33,15 @@ export function ExecutionViews(props: Props) {
   const [mine, setMine] = useState(false);
   const controls = (
     <>
-      <select aria-label="归属筛选" value={mine ? 'mine' : 'all'} onChange={(e) => setMine(e.target.value === 'mine')}>
+      <Select
+        native
+        aria-label="归属筛选"
+        value={mine ? 'mine' : 'all'}
+        onChange={(e) => setMine(e.target.value === 'mine')}
+      >
         <option value="all">全部</option>
         <option value="mine">我的</option>
-      </select>
+      </Select>
       {props.scope.filter}
     </>
   );
@@ -73,7 +79,7 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
     return (
       <p role="alert">
         {exec.error}
-        <button onClick={refresh}>重试</button>
+        <Button onClick={refresh}>重试</Button>
       </p>
     );
   if (!r) return <div aria-busy="true" />;
@@ -98,23 +104,23 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
   const trace = (x: { teamId: string; workId?: string; traceId?: string | null; canObserve?: boolean }) =>
     x.canObserve &&
     x.workId && (
-      <button onClick={() => navigate(tracePath(x.workId!, x.traceId, x.teamId || scope.token))}>执行链路</button>
+      <Button onClick={() => navigate(tracePath(x.workId!, x.traceId, x.teamId || scope.token))}>执行链路</Button>
     );
   return (
     <>
       <div className="ex-tools">
         {controls}
-        <input
+        <Input
           type="search"
           aria-label="搜索调度队列"
           placeholder="搜索工作标题、编号、团队"
           value={q}
           onChange={(e) => search(e.target.value)}
         />
-        <button onClick={refresh}>刷新</button>
+        <Button onClick={refresh}>刷新</Button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <table aria-label="排队与调度">
+      <DataTable aria-label="排队与调度">
         <thead>
           <tr>
             {['工作标题与编号', '团队', '执行器与调用方式', '等待原因', '已排队', '优先级', '操作'].map((h) => (
@@ -131,9 +137,9 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
             return (
               <tr key={x.id}>
                 <td>
-                  <button onClick={() => openWork(x.workId)}>
+                  <Button onClick={() => openWork(x.workId)}>
                     {x.workKey} · {x.workTitle}
-                  </button>
+                  </Button>
                 </td>
                 <td>{x.teamName}</td>
                 <td>
@@ -148,22 +154,22 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
                 <td>
                   {hold ? (
                     release && permissions.has('budget.release') ? (
-                      <button
+                      <Button
                         onClick={() =>
                           navigate(scope.href('/todos?filter=budget_release&release=' + encodeURIComponent(release.id)))
                         }
                       >
                         超预算放行
-                      </button>
+                      </Button>
                     ) : (
                       '等待预算管理员/负责人放行'
                     )
                   ) : (
                     x.canDispatch &&
                     permissions.has('schedule.dispatch') && (
-                      <button disabled={busy || x.released} onClick={() => void pin(x.workId)}>
+                      <Button disabled={busy || x.released} onClick={() => void pin(x.workId)}>
                         优先置顶
-                      </button>
+                      </Button>
                     )
                   )}
                   {trace(x)}
@@ -172,7 +178,7 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
             );
           })}
         </tbody>
-      </table>
+      </DataTable>
       {!rows.length && <p>暂无排队项</p>}
       {r.operational && (
         <>
@@ -180,7 +186,7 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
           {!escalations.length ? (
             <p>暂无超时升级</p>
           ) : (
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   <th>工作</th>
@@ -205,7 +211,7 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           )}
         </>
       )}
@@ -252,8 +258,9 @@ function TracesWorkbenchView({ scope, navigate, query, controls, visible, openWo
     <div style={{ padding: 14 }}>
       <div className="ex-tools">
         {controls}
-        {(work || trace) && <button onClick={() => navigate(scope.href('/works?tab=traces'))}>全部链路</button>}
-        <select
+        {(work || trace) && <Button onClick={() => navigate(scope.href('/works?tab=traces'))}>全部链路</Button>}
+        <Select
+          native
           disabled={!!(work || trace)}
           aria-label="时间窗"
           value={hours}
@@ -262,14 +269,14 @@ function TracesWorkbenchView({ scope, navigate, query, controls, visible, openWo
           <option value={6}>最近 6 小时</option>
           <option value={24}>最近 24 小时</option>
           <option value={168}>最近 7 天</option>
-        </select>
-        <select aria-label="链路状态" value={status} onChange={(e) => setStatus(e.target.value)}>
+        </Select>
+        <Select native aria-label="链路状态" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="all">全部</option>
           <option value="running">执行中</option>
           <option value="failed">失败</option>
           <option value="timeout">超时</option>
-        </select>
-        <button onClick={() => reload(rev + 1)}>刷新</button>
+        </Select>
+        <Button onClick={() => reload(rev + 1)}>刷新</Button>
         {metrics && (
           <span>
             关卡等待 P95 {metrics.sampleCount ? duration(metrics.p95WaitMs) : '—'} · 平均人工阻塞耗时{' '}

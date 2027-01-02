@@ -17,6 +17,7 @@ import { LoadingIndicator } from './Loading.js';
 import { Check, ChevronDown, X } from './icons.js';
 
 export interface SelectProps {
+  native?: false;
   children?: ReactNode;
   options?: readonly { value: string; label: string; disabled?: boolean; description?: string }[];
   showSearch?: boolean;
@@ -42,7 +43,7 @@ export interface SelectProps {
   renderOption?: (value: string, text: string) => ReactNode;
   hidden?: boolean;
   disabled?: boolean;
-  className?: string;
+  className?: string | undefined;
   style?: CSSProperties;
   id?: string;
   'aria-label'?: string;
@@ -59,7 +60,18 @@ interface Option {
 
 /** Combobox with optional editable filtering. Option children describe the choices and are never mounted as native controls. */
 export const MemberSearchOnly = createContext(false);
-export function Select({
+// Preserve native form submission, optgroups, browser validity and multiple selection.
+export function Select(props: SelectProps | (React.ComponentPropsWithRef<'select'> & { native: true })) {
+  if (props.native) {
+    const { native, className, ...rest } = props;
+    return (
+      <select {...rest} data-fr-native={native} className={['fr-native-select', className].filter(Boolean).join(' ')} />
+    );
+  }
+  return <Combobox {...props} />;
+}
+
+function Combobox({
   options: items,
   showSearch,
   onChange,
@@ -200,7 +212,7 @@ export function Select({
   }, [open, active, query]);
   return (
     <>
-      {name && <input type="hidden" name={name} disabled={disabled} value={selected?.value ?? ''} />}
+      {name && <Input type="hidden" name={name} disabled={disabled} value={selected?.value ?? ''} />}
       {searchable ? (
         <span
           data-borderless={!bordered || undefined}

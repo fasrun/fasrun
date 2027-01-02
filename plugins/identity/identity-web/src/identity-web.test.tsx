@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import members from './Members.module.css';
 import { OrganizationMail } from './OrganizationMail.js';
 import { OrganizationSecurity } from './OrganizationSecurity.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
-import { MemberSearchOnly } from '@fasrun/ui';
+import { MemberSearchOnly, FasrunThemeProvider } from '@fasrun/ui';
 import { ScopeInfoPage, OrganizationTimezone } from './ScopeInfoPage.js';
 import { TeamUserGroups } from './TeamUserGroups.js';
 import { TeamInfoPage } from './TeamInfoPage.js';
@@ -22,7 +24,6 @@ import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AboutFasrunResponse, AccessibleScopesResponse } from '@fasrun/plugin-identity-common';
-import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AboutFasrunPage,
@@ -1713,7 +1714,9 @@ it('keeps two team branches independent and sends department edits to the select
     expect(write.mock.calls[0]?.[1]).toMatchObject({ parentId: 'parentB' });
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="管理 测试成员"]')!.click());
     expect(container.querySelector('.mi.tm-editor .tm-badges')?.textContent).toContain('普通成员');
-    expect(container.textContent).toContain('.mi.tm-editor) .tm-badges');
+    expect(container.querySelector('.mi.tm-editor')?.classList.contains(members['editor']!)).toBe(true);
+    const css = readFileSync(import.meta.dirname + '/Members.module.css', 'utf8');
+    expect(css).toMatch(/:is\(\.directory,\s*\.editor\)\s+:global\(\.tm-badges\)\s*\{[^}]*flex-wrap:\s*wrap/);
   } finally {
     unmount();
   }

@@ -1,3 +1,15 @@
+import {
+  DataTable,
+  ConfigSkeleton,
+  Input,
+  SlideOverDrawer,
+  ConfirmDialog,
+  Button,
+  Plus,
+  TabBar,
+  Alert,
+  Select,
+} from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   PLATFORM_ROLES,
@@ -8,7 +20,6 @@ import {
   type ProvisionOrganizationPayload,
 } from '@fasrun/plugin-identity-common';
 import { SecretCopy } from './SecretCopy.js';
-import { ConfigSkeleton, Input, SlideOverDrawer, ConfirmDialog, Button, Plus, TabBar, Alert, Select } from '@fasrun/ui';
 import { XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
 
 const labels: Record<PlatformRole, string> = {
@@ -445,7 +456,7 @@ export function PlatformOrganizationsPage({
               <section className="pa-panel">
                 <h2>平台成员</h2>
                 <div className="pa-scroll">
-                  <table>
+                  <DataTable>
                     <thead>
                       <tr>
                         <th>姓名与邮箱</th>
@@ -495,14 +506,14 @@ export function PlatformOrganizationsPage({
                         );
                       })}
                     </tbody>
-                  </table>
+                  </DataTable>
                 </div>
               </section>
               <section className="pa-panel">
                 <h2>待接受邀请</h2>
                 {roles.invitations?.length ? (
                   <div className="pa-scroll">
-                    <table>
+                    <DataTable>
                       <thead>
                         <tr>
                           <th>邮箱</th>
@@ -519,7 +530,7 @@ export function PlatformOrganizationsPage({
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </DataTable>
                   </div>
                 ) : (
                   <p>暂无待接受邀请</p>
@@ -715,7 +726,7 @@ export function PlatformOrganizationsPage({
               </Select>
             </div>
             <div className="pa-scroll">
-              <table>
+              <DataTable>
                 <thead>
                   <tr>
                     <th>组织</th>
@@ -790,7 +801,7 @@ export function PlatformOrganizationsPage({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
             {!orgs.length && <p>暂无符合条件的组织</p>}
           </section>

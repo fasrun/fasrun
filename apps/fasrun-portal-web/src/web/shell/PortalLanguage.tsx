@@ -1,6 +1,5 @@
-import { Select } from '@fasrun/ui';
+import { Button, Select, FasrunLocaleContext, useFasrunLocale, type FasrunLocale } from '@fasrun/ui';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { FasrunLocaleContext, useFasrunLocale, type FasrunLocale } from '@fasrun/ui';
 import { readPortalLocale, storePreference, applyLanguage } from './language.js';
 
 const changeLanguage = createContext<(locale: FasrunLocale) => void>(() => {});
@@ -32,7 +31,9 @@ export function LanguageSwitch({ segmented = false }: { segmented?: boolean } = 
   return (
     <div role="group" aria-label="Language" className={segmented ? 'fr-segmented' : 'fr-language'}>
       {languages.map(([id, short, name]) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           lang={id}
           key={id}
@@ -42,7 +43,7 @@ export function LanguageSwitch({ segmented = false }: { segmented?: boolean } = 
           onClick={() => choose(id)}
         >
           {short}
-        </button>
+        </Button>
       ))}
       {!segmented && (
         <Select

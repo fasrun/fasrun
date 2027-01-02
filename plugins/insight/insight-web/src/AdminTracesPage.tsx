@@ -1,10 +1,17 @@
-import { ConfigSkeleton, Input, TicketBadge } from '@fasrun/ui';
-// C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
-import { useEffect, useMemo, useState } from 'react';
+import sheet from './AdminTracesPage.module.css';
 import {
+  Box,
+  Inline,
+  Stack,
+  Grid,
+  StatusBadge,
+  FilterBar,
+  ConfigSkeleton,
+  Input,
+  TicketBadge,
   Activity,
   Button,
-  Card,
+  SectionCard,
   CheckCircle2,
   CostDisplay,
   formatDurationChinese,
@@ -13,6 +20,8 @@ import {
   TabularNumber,
   Terminal,
 } from '@fasrun/ui';
+// C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
+import { useEffect, useMemo, useState } from 'react';
 import type { InsightTracesActions, InsightTracesStateSnapshot, ObservableTraceModel } from './types.js';
 
 const textAttribute = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -28,9 +37,9 @@ export interface AdminTracesPageProps {
 }
 
 const TRACE_STATUS_META = {
-  ok: { label: '正常', bg: 'var(--fasrun-color-success-bg)', color: 'var(--fasrun-color-success)' },
-  error: { label: '异常', bg: 'var(--fasrun-color-danger-bg)', color: 'var(--fasrun-color-danger)' },
-  running: { label: '进行中 / 等待关卡', bg: 'var(--fasrun-color-info-bg)', color: 'var(--fasrun-color-info)' },
+  ok: { label: '正常', tone: 'success' },
+  error: { label: '异常', tone: 'danger' },
+  running: { label: '进行中 / 等待关卡', tone: 'info' },
 } as const;
 
 export function AdminTracesPage({
@@ -245,92 +254,75 @@ export function AdminTracesPage({
   ];
 
   return (
-    <div
-      data-testid="page-admin-traces"
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--fasrun-space-4)', minWidth: 0 }}
-    >
+    <div data-testid="page-admin-traces" className={sheet['page-admin-traces']}>
       {!embedded && (
-        <header style={{ display: 'grid', gap: '4px' }}>
-          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-            可观测执行链路
-          </h1>
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
+        <header className={sheet['header']}>
+          <h1 className={sheet['title']}>可观测执行链路</h1>
+          <p className={sheet['description']}>
             统计口径：当前范围（{state.orgName} · {state.teamName}）内的调用链路，严格按 observe.view
             与组织/团队范围隔离（Jaeger v3 / VictoriaLogs 兼容）
           </p>
         </header>
       )}
 
-      {/* Filter Bar */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--fasrun-space-3)', alignItems: 'center' }}>
-        <div
-          className="field-frame"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 260px', maxWidth: '420px' }}
-        >
-          <Search size={14} aria-hidden="true" />
-          <Input
-            variant="embedded"
-            type="search"
-            aria-label="按工作编号、执行号或 Trace ID 搜索链路"
-            data-testid="traces-search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="按工作编号（如 WRK-1001）、执行编号（如 EXE-1001-1）、节点或 Trace ID 搜索..."
-            style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              backgroundColor: 'transparent',
-              color: 'var(--fasrun-color-text-primary)',
-              fontSize: '13px',
-            }}
-          />
-        </div>
+      <FilterBar
+        filters={
+          <>
+            <div className={'field-frame ' + sheet['search']}>
+              <Search size={14} aria-hidden="true" />
+              <Input
+                variant="embedded"
+                type="search"
+                aria-label="按工作编号、执行号或 Trace ID 搜索链路"
+                data-testid="traces-search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="按工作编号（如 WRK-1001）、执行编号（如 EXE-1001-1）、节点或 Trace ID 搜索..."
+                className={sheet['traces-search-input']}
+              />
+            </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          {!embedded &&
-            statusChips.map((chip) => {
-              const active = statusFilter === chip.key;
-              return (
-                <button
-                  key={chip.key}
-                  type="button"
-                  data-testid={`traces-filter-${chip.key}`}
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(chip.key)}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 'var(--fasrun-radius-full)',
-                    border: active ? '1px solid var(--fasrun-color-accent)' : '1px solid var(--fasrun-color-border)',
-                    backgroundColor: active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-surface)',
-                    color: active ? 'var(--fasrun-color-accent-contrast)' : 'var(--fasrun-color-text-secondary)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-        </div>
-      </div>
+            <div className={sheet['filters']}>
+              {!embedded &&
+                statusChips.map((chip) => {
+                  const active = statusFilter === chip.key;
+                  return (
+                    <Button
+                      variant="rimless"
+                      embedded
+                      key={chip.key}
+                      type="button"
+                      data-testid={`traces-filter-${chip.key}`}
+                      aria-pressed={active}
+                      onClick={() => setStatusFilter(chip.key)}
+                      className={[sheet['filter'], active && sheet['activeFilter']].filter(Boolean).join(' ')}
+                    >
+                      {chip.label}
+                    </Button>
+                  );
+                })}
+            </div>
+          </>
+        }
+      />
 
       {/* Trace List */}
       {searchFailed && <p role="alert">查询链路失败，当前仅显示已加载的记录。</p>}
-      <Card title={`调用链路列表（${filteredTraces.length}）`} testId="traces-list-card">
+      <SectionCard title={`调用链路列表（${filteredTraces.length}）`} testId="traces-list-card">
         {filteredTraces.length === 0 ? (
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-            当前过滤条件下无调用链路记录。
-          </p>
+          <Box padding="3" surface="subtle" radius="card">
+            <p className={sheet['description']}>当前过滤条件下无调用链路记录。</p>
+          </Box>
         ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
+          <ul className={sheet['list']}>
             {filteredTraces.map((trace) => {
               const selected = activeTrace?.traceId === trace.traceId;
               const statusMeta = TRACE_STATUS_META[trace.status];
               return (
                 <li key={trace.traceId}>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     data-testid={`trace-row-${trace.workKey}`}
                     aria-pressed={selected}
@@ -338,46 +330,17 @@ export function AdminTracesPage({
                       setSelectedTraceId(trace.traceId);
                       setSelectedSpanId(null);
                     }}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '12px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: selected
-                        ? '1px solid var(--fasrun-color-accent)'
-                        : '1px solid var(--fasrun-color-border)',
-                      backgroundColor: selected
-                        ? 'var(--fasrun-color-surface-elevated)'
-                        : 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '10px',
-                      cursor: 'pointer',
-                    }}
+                    className={[sheet['trace'], selected && sheet['activeTrace']].filter(Boolean).join(' ')}
                   >
-                    <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                    <div className={sheet['stack']}>
+                      <Inline gap="2" wrap align="center">
                         <Activity size={14} aria-hidden="true" />
                         <TabularNumber value={trace.workKey} /> <TicketBadge ticket={trace} />{' '}
                         {trace.nodeCode && <code>{trace.nodeCode}</code>}
-                        <strong style={{ fontSize: '14px' }}>{trace.workTitle}</strong>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '2px 7px',
-                            borderRadius: 'var(--fasrun-radius-full)',
-                            backgroundColor: statusMeta.bg,
-                            color: statusMeta.color,
-                          }}
-                        >
-                          {statusMeta.label}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                        <strong className={sheet['name']}>{trace.workTitle}</strong>
+                        <StatusBadge tone={statusMeta.tone}>{statusMeta.label}</StatusBadge>
+                      </Inline>
+                      <div className={sheet['caption']}>
                         执行 <TabularNumber value={trace.executionCode} /> · Trace{' '}
                         <TabularNumber value={trace.traceId} /> · {trace.teamName} ·{' '}
                         <TabularNumber value={trace.spanCount ?? trace.spans.length} /> 个跨度 · 总耗时{' '}
@@ -393,23 +356,23 @@ export function AdminTracesPage({
                           : {})}
                       />
                     )}
-                  </button>
+                  </Button>
                 </li>
               );
             })}
           </ul>
         )}
-      </Card>
+      </SectionCard>
 
       {/* Selected Trace Drill-Down: Span Tree Waterfall + Correlated Logs + Audit Usage Reconciliation */}
       {activeTrace ? (
-        <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }} data-testid="trace-drilldown-panel">
-          <Card
+        <div className={sheet['trace-drilldown-panel']} data-testid="trace-drilldown-panel">
+          <SectionCard
             title={`跨度瀑布树 · ${activeTrace.workKey} / ${activeTrace.executionCode}`}
             subtitle={`Trace ID: ${activeTrace.traceId} · 点击任意跨度可按跨度筛选下方关联日志`}
             testId="trace-span-tree-card"
             actions={
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <Inline gap="2" wrap>
                 {actions?.onOpenExecutionDetail ? (
                   <Button
                     variant="secondary"
@@ -424,10 +387,10 @@ export function AdminTracesPage({
                     查看工作详情 →
                   </Button>
                 ) : null}
-              </div>
+              </Inline>
             }
           >
-            <div style={{ display: 'grid', gap: '8px' }}>
+            <Stack gap="2">
               {error && <p role="alert">读取链路详情失败</p>}
               {fetchDetail && !error && !detail && <ConfigSkeleton heading={false} />}
               {activeTrace.spans.map((span) => {
@@ -439,75 +402,40 @@ export function AdminTracesPage({
                       ? 'var(--fasrun-color-waiting)'
                       : 'var(--fasrun-color-accent)';
                 return (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={span.spanId}
                     type="button"
                     data-testid={`trace-span-${span.spanId}`}
                     aria-pressed={isSpanSelected}
                     onClick={() => setSelectedSpanId((prev) => (prev === span.spanId ? null : span.spanId))}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '10px 12px',
-                      paddingLeft: `${12 + span.depth * 20}px`,
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: isSpanSelected
-                        ? '1px solid var(--fasrun-color-accent)'
-                        : '1px solid var(--fasrun-color-border)',
-                      backgroundColor: isSpanSelected
-                        ? 'var(--fasrun-color-info-bg)'
-                        : 'var(--fasrun-color-surface-elevated)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      display: 'grid',
-                      gap: '6px',
-                      cursor: 'pointer',
-                    }}
+                    className={[sheet['spanRow'], isSpanSelected && sheet['activeSpan']].filter(Boolean).join(' ')}
+                    style={{ paddingLeft: `${12 + span.depth * 20}px` }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <span style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {span.name}{' '}
-                        <span style={{ fontSize: '11px', fontWeight: 400, color: 'var(--fasrun-color-text-muted)' }}>
-                          ({span.serviceName})
-                        </span>
+                    <Inline gap="2" wrap justify="space-between" align="center">
+                      <span className={sheet['label']}>
+                        {span.name} <span className={sheet['spanKind']}>({span.serviceName})</span>
                       </span>
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                        {formatDurationChinese(span.durationMs)}
-                      </span>
-                    </div>
+                      <span className={sheet['spanTime']}>{formatDurationChinese(span.durationMs)}</span>
+                    </Inline>
 
                     {/* Waterfall Timing Bar */}
-                    <div
-                      style={{
-                        position: 'relative',
-                        height: '8px',
-                        borderRadius: 'var(--fasrun-radius-full)',
-                        backgroundColor: 'var(--fasrun-color-surface)',
-                        overflow: 'hidden',
-                      }}
-                    >
+                    <div className={sheet['track']}>
                       <div
-                        style={{
-                          position: 'absolute',
-                          left: `${span.offsetPct}%`,
-                          width: `${Math.max(4, span.widthPct)}%`,
-                          top: 0,
-                          bottom: 0,
-                          backgroundColor: barColor,
-                          borderRadius: 'var(--fasrun-radius-full)',
-                        }}
+                        className={sheet['duration']}
+                        style={
+                          {
+                            left: `${span.offsetPct}%`,
+                            width: `${Math.max(4, span.widthPct)}%`,
+                            '--fr-fill': barColor,
+                          } as React.CSSProperties
+                        }
                       />
                     </div>
 
                     {isSpanSelected && (
-                      <span style={{ overflowWrap: 'anywhere', fontSize: 12 }}>
+                      <span className={sheet['attribute']}>
                         Span ID <code>{span.spanId}</code>
                         {Object.entries(span.attributes)
                           .filter(([, v]) => v)
@@ -521,14 +449,7 @@ export function AdminTracesPage({
                     )}
                     {/* Span Events */}
                     {span.events.length > 0 ? (
-                      <div
-                        style={{
-                          display: 'grid',
-                          gap: '2px',
-                          fontSize: '11px',
-                          color: 'var(--fasrun-color-text-muted)',
-                        }}
-                      >
+                      <div className={sheet['metadata']}>
                         {span.events.map((ev, idx) => (
                           <div key={idx}>
                             <TabularNumber value={ev.timestamp} /> · <strong>{ev.name}</strong>：{ev.detail}
@@ -536,21 +457,15 @@ export function AdminTracesPage({
                         ))}
                       </div>
                     ) : null}
-                  </button>
+                  </Button>
                 );
               })}
-            </div>
-          </Card>
+            </Stack>
+          </SectionCard>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-              gap: 'var(--fasrun-space-4)',
-            }}
-          >
+          <Grid gap="4" minItemWidth={340}>
             {/* Correlated Logs */}
-            <Card
+            <SectionCard
               title={`关联脱敏日志（${correlatedLogs.length}）`}
               subtitle={selectedSpanId ? `已按跨度 ${selectedSpanId} 过滤` : '展示整条链路关联的结构化日志'}
               testId="trace-correlated-logs-card"
@@ -564,78 +479,65 @@ export function AdminTracesPage({
                   }
                 : {})}
             >
-              <div
-                style={{
-                  display: 'grid',
-                  gap: '6px',
-                  padding: '10px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  fontFamily: 'var(--fasrun-font-mono)',
-                  fontSize: '12px',
-                }}
-              >
+              <div className={sheet['logs']}>
                 {correlatedLogs.map((log) => (
                   <div
                     key={log.id}
-                    style={{
-                      display: 'flex',
-                      gap: '8px',
-                      alignItems: 'baseline',
-                      color:
-                        log.level === 'error'
-                          ? 'var(--fasrun-color-danger)'
-                          : log.level === 'warn'
-                            ? 'var(--fasrun-color-warning)'
-                            : 'var(--fasrun-color-text-primary)',
-                    }}
+                    className={sheet['logEntry']}
+                    style={
+                      {
+                        '--fr-ink':
+                          log.level === 'error'
+                            ? 'var(--fasrun-color-danger-text)'
+                            : log.level === 'warn'
+                              ? 'var(--fasrun-color-warning-text)'
+                              : 'var(--fasrun-color-text-primary)',
+                      } as React.CSSProperties
+                    }
                   >
-                    <Terminal size={12} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    <Terminal size={12} aria-hidden="true" className={sheet['terminal']} />
                     <TabularNumber value={log.timestamp} />
                     <span>{log.message}</span>
                   </div>
                 ))}
               </div>
-            </Card>
+            </SectionCard>
 
             {activeTrace.auditEvents && (
-              <Card title={'关联审计事件（' + activeTrace.auditEvents.length + '）'}>
+              <SectionCard title={'关联审计事件（' + activeTrace.auditEvents.length + '）'}>
                 {activeTrace.auditEvents.map((e) => (
-                  <p key={e.id} style={{ overflowWrap: 'anywhere' }}>
+                  <p key={e.id} className={sheet['message']}>
                     <time>{e.createdAt}</time> · {e.action} · {e.actorId} · <code>{e.requestId}</code>
                   </p>
                 ))}
-              </Card>
+              </SectionCard>
             )}
             {/* Governance Audit Usage Reconciliation */}
             {activeTrace.usageReconciliation && (
-              <Card
+              <SectionCard
                 title="用量与治理审计核对"
                 subtitle="自动比对 OTel 跨度用量与治理域审计表记录，个人订阅绝不折算金额"
                 testId="trace-audit-reconciliation-card"
               >
-                <div style={{ display: 'grid', gap: '10px', fontSize: '13px' }}>
+                <div className={sheet['usage']}>
                   <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      backgroundColor:
-                        activeTrace.usageReconciliation.matched === null
-                          ? 'var(--fasrun-color-neutral-bg)'
-                          : activeTrace.usageReconciliation.matched
-                            ? 'var(--fasrun-color-success-bg)'
-                            : 'var(--fasrun-color-danger-bg)',
-                      color:
-                        activeTrace.usageReconciliation.matched === null
-                          ? 'var(--fasrun-color-text-muted)'
-                          : activeTrace.usageReconciliation.matched
-                            ? 'var(--fasrun-color-success)'
-                            : 'var(--fasrun-color-danger)',
-                      fontWeight: 600,
-                    }}
+                    className={sheet['reconciliation']}
+                    style={
+                      {
+                        '--fr-fill':
+                          activeTrace.usageReconciliation.matched === null
+                            ? 'var(--fasrun-color-neutral-bg)'
+                            : activeTrace.usageReconciliation.matched
+                              ? 'var(--fasrun-color-success-bg)'
+                              : 'var(--fasrun-color-danger-bg)',
+                        '--fr-ink':
+                          activeTrace.usageReconciliation.matched === null
+                            ? 'var(--fasrun-color-text-muted)'
+                            : activeTrace.usageReconciliation.matched
+                              ? 'var(--fasrun-color-success-text)'
+                              : 'var(--fasrun-color-danger-text)',
+                      } as React.CSSProperties
+                    }
                   >
                     {activeTrace.usageReconciliation.matched ? (
                       <CheckCircle2 size={15} aria-hidden="true" />
@@ -645,20 +547,18 @@ export function AdminTracesPage({
                     <span>{activeTrace.usageReconciliation.summary}</span>
                   </div>
 
-                  <dl
-                    style={{ margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}
-                  >
+                  <dl className={sheet['facts']}>
                     <div>
-                      <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>OTel 跨度 Token</dt>
-                      <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
+                      <dt className={sheet['term']}>OTel 跨度 Token</dt>
+                      <dd className={sheet['amount']}>
                         <TabularNumber
                           value={`${activeTrace.usageReconciliation.inputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.outputTokens.toLocaleString()}`}
                         />
                       </dd>
                     </div>
                     <div>
-                      <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>治理审计 Token</dt>
-                      <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
+                      <dt className={sheet['term']}>治理审计 Token</dt>
+                      <dd className={sheet['amount']}>
                         <TabularNumber
                           value={`${activeTrace.usageReconciliation.auditInputTokens?.toLocaleString() ?? '—'} / ${activeTrace.usageReconciliation.auditOutputTokens?.toLocaleString() ?? '—'}`}
                         />
@@ -678,9 +578,9 @@ export function AdminTracesPage({
                     )}
                   </div>
                 </div>
-              </Card>
+              </SectionCard>
             )}
-          </div>
+          </Grid>
         </div>
       ) : null}
     </div>

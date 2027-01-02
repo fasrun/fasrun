@@ -1,5 +1,5 @@
+import { Input, Checkbox, Select, ConfigSkeleton, Button } from '@fasrun/ui';
 import { useState, useEffect, type ReactNode } from 'react';
-import { ConfigSkeleton, Button } from '@fasrun/ui';
 import {
   BUILT_IN_PERMISSION_MATRIX,
   PERMISSION_POINTS,
@@ -34,11 +34,12 @@ export function RoleChecks({
               <legend>{label}</legend>
               {roles.map((role) => (
                 <label key={role}>
-                  {locked.includes(role) && <input type="hidden" name="roleCodes" value={role} />}
-                  <input
+                  {locked.includes(role) && <Input type="hidden" name="roleCodes" value={role} />}
+                  <Checkbox
+                    labelled
                     name="roleCodes"
                     disabled={locked.includes(role)}
-                    type="checkbox"
+
                     value={role}
                     defaultChecked={initial.includes(role)}
                   />
@@ -168,7 +169,8 @@ export function MemberDetails({
       {(tab === 0 || tab === 1) && (
         <label>
           授权范围
-          <select
+          <Select
+            native
             value={scope}
             onChange={(e) => {
               setScope(e.target.value);
@@ -182,14 +184,14 @@ export function MemberDetails({
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       <nav data-fasrun-page-tabs="">
         {tabs.map((t, i) => (
-          <button type="button" key={t} onClick={() => select(i)} aria-pressed={tab === i}>
+          <Button variant="rimless" embedded type="button" key={t} onClick={() => select(i)} aria-pressed={tab === i}>
             {t}
-          </button>
+          </Button>
         ))}
       </nav>
       {tab === 0 && (
@@ -222,14 +224,14 @@ export function MemberDetails({
                 >
                   <label>
                     主部门
-                    <select value={primary} onChange={(e) => setChoice({ scope, value: e.target.value })}>
+                    <Select native value={primary} onChange={(e) => setChoice({ scope, value: e.target.value })}>
                       <option value="">未分配部门</option>
                       {departments?.map((d) => (
                         <option key={d.id} value={d.id}>
                           {departmentPath(data, d.id)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <fieldset>
                     <legend>兼职部门</legend>
@@ -237,8 +239,9 @@ export function MemberDetails({
                       ?.filter((d) => d.id !== primary)
                       .map((d) => (
                         <label key={d.id}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            labelled
+
                             name="secondary"
                             value={d.id}
                             defaultChecked={secondary?.includes(d.id)}

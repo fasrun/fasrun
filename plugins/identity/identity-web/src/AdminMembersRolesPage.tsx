@@ -1,7 +1,26 @@
+import {
+  FormSection,
+  StatusBadge,
+  Inline,
+  Stack,
+  ConfigSkeleton,
+  Input,
+  PenLine,
+  OverlayPortal,
+  Select,
+  AlertTriangle,
+  Ban,
+  Button,
+  SectionCard,
+  CheckCircle2,
+  KeyRound,
+  Plus,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
+import sheet from './AdminMembersRolesPage.module.css';
 import { TeamCreateDialog } from './TeamCreateDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
-import { ConfigSkeleton, Input, PenLine } from '@fasrun/ui';
-import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import {
@@ -12,7 +31,6 @@ import {
   type MemberOffboardingResult,
   type ServiceAccountScopeType,
 } from '@fasrun/plugin-identity-common';
-import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { InvitationRecords } from './InvitationRecords.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
@@ -20,7 +38,7 @@ import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
-import { memberStyles } from './member-styles.js';
+import styles from './Members.module.css';
 import { RoleOptions } from './RoleOptions.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 
@@ -613,35 +631,21 @@ function PreviewMembers({
             <div
               role="status"
               data-testid="c4-role-feedback"
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor:
-                  roleFeedback.kind === 'warn' ? 'var(--fasrun-color-warning-bg)' : 'var(--fasrun-color-success-bg)',
-                color: roleFeedback.kind === 'warn' ? 'var(--fasrun-color-warning)' : 'var(--fasrun-color-success)',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
+              className={[sheet['role-feedback'], roleFeedback.kind === 'warn' && sheet['warning']]
+                .filter(Boolean)
+                .join(' ')}
             >
               {roleFeedback.text}
             </div>
           ) : null}
 
           {offboardingReport ? (
-            <Card
+            <SectionCard
               title={`五步离职工作流已执行：${offboardingReport.memberName}`}
               subtitle="全部五步按原子策略落库审计，团队 API 密钥与服务账号零中断"
               testId="c4-offboarding-report"
             >
-              <ol
-                style={{
-                  margin: 0,
-                  paddingLeft: '20px',
-                  display: 'grid',
-                  gap: '6px',
-                  fontSize: '13px',
-                }}
-              >
+              <ol className={sheet['steps']}>
                 <li>
                   <strong>第 1 步（账号与凭据撤销）</strong>：已停用账号，撤销{' '}
                   <TabularNumber value={offboardingReport.result.step1AccountAndCredentials.revokedSessionCount} />{' '}
@@ -674,18 +678,14 @@ function PreviewMembers({
                   与服务账号均不受影响。
                 </li>
               </ol>
-            </Card>
+            </SectionCard>
           ) : null}
         </div>
       ) : null}
 
       {activeTab === 'sync' && canAdmin ? (
-        <div
-          className="mi-tools-panel"
-          data-testid="c4-tab-sync"
-          style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
-        >
-          <Card
+        <div className={'mi-tools-panel ' + sheet['tab-sync']} data-testid="c4-tab-sync">
+          <SectionCard
             title="飞书 / Slack 连接器目录同步"
             subtitle="目录停用成员将自动联动触发五步离职工作流；歧义外部账号进入待人工关联列表"
             actions={
@@ -699,99 +699,52 @@ function PreviewMembers({
               </Button>
             }
           >
-            <div style={{ display: 'grid', gap: '10px' }}>
+            <div className={sheet['stack']}>
               {syncBanner ? (
-                <div
-                  role="status"
-                  data-testid="c4-sync-banner"
-                  style={{
-                    padding: '8px 10px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    backgroundColor: 'var(--fasrun-color-success-bg)',
-                    color: 'var(--fasrun-color-success)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
-                >
+                <div role="status" data-testid="c4-sync-banner" className={sheet['sync-banner']}>
                   {syncBanner}
                 </div>
               ) : null}
               {syncRuns.map((run) => (
-                <div
-                  key={run.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    fontSize: '13px',
-                  }}
-                >
+                <div key={run.id} className={sheet['syncRun']}>
                   <div>
-                    <strong>{run.provider}</strong> · <span style={{ fontSize: '12px' }}>{run.syncedAt}</span>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                    <strong>{run.provider}</strong> · <span className={sheet['label']}>{run.syncedAt}</span>
+                    <div className={sheet['caption']}>
                       新增 <TabularNumber value={run.addedCount} /> · 停用{' '}
                       <TabularNumber value={run.deactivatedCount} /> · 待确认关联{' '}
                       <TabularNumber value={run.pendingLinkCount} />
                     </div>
                   </div>
-                  <span style={pillStyle}>{SYNC_STATUS_LABELS[run.status]}</span>
+                  <StatusBadge tone="neutral">{SYNC_STATUS_LABELS[run.status]}</StatusBadge>
                 </div>
               ))}
             </div>
-          </Card>
+          </SectionCard>
 
-          <Card title="待人工确认的外部账号关联" subtitle="确认前不自动合并历史审批与待办归属，杜绝跨账号误绑定">
-            <div style={{ display: 'grid', gap: '10px' }}>
+          <SectionCard title="待人工确认的外部账号关联" subtitle="确认前不自动合并历史审批与待办归属，杜绝跨账号误绑定">
+            <div className={sheet['stack']}>
               {pendingLinks.map((link) => (
-                <div
-                  key={link.id}
-                  data-testid={`c4-pending-link-${link.id}`}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    border: '1px solid var(--fasrun-color-border)',
-                  }}
-                >
-                  <div style={{ display: 'grid', gap: '2px' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                <div key={link.id} data-testid={`c4-pending-link-${link.id}`} className={sheet['pendingAccount']}>
+                  <div className={sheet['accountInfo']}>
+                    <div className={sheet['content']}>
                       {link.provider} · <code>{link.externalUserId}</code>（{link.externalDisplay}）
                     </div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{link.reason}</div>
+                    <div className={sheet['caption']}>{link.reason}</div>
                   </div>
                   {link.confirmedMemberName ? (
-                    <span
-                      data-testid={`c4-pending-link-confirmed-${link.id}`}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--fasrun-color-success)',
-                      }}
-                    >
+                    <span data-testid={`c4-pending-link-confirmed-${link.id}`} className={sheet['confidence']}>
                       <CheckCircle2 size={14} aria-hidden="true" />
                       <span>已关联至 {link.confirmedMemberName}</span>
                     </span>
                   ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Inline gap="2" align="center">
                       <Select
                         aria-label={`选择关联目标成员（${link.externalUserId}）`}
                         value={linkMemberDraft[link.id] ?? members.find((m) => m.active)?.name ?? '顾星辰'}
                         onValueChange={(selectedValue) =>
                           setLinkMemberDraft((prev) => ({ ...prev, [link.id]: selectedValue }))
                         }
-                        style={selectStyle}
+                        className={sheet['select']}
                       >
                         {members
                           .filter((m) => m.active)
@@ -809,52 +762,31 @@ function PreviewMembers({
                       >
                         确认关联
                       </Button>
-                    </div>
+                    </Inline>
                   )}
                 </div>
               ))}
             </div>
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
 
       {activeTab === 'service-accounts' && canManageServiceAccounts ? (
-        <div
-          className="mi-tools-panel"
-          data-testid="c4-tab-service-accounts"
-          style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
-        >
+        <div className={'mi-tools-panel ' + sheet['tab-sync']} data-testid="c4-tab-service-accounts">
           {rotatedTokenBanner ? (
-            <div
-              role="status"
-              data-testid="c4-sa-banner"
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-success-bg)',
-                color: 'var(--fasrun-color-success)',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
+            <div role="status" data-testid="c4-sa-banner" className={sheet['sa-banner']}>
               {rotatedTokenBanner}
             </div>
           ) : null}
 
           {canManageServiceAccounts ? (
-            <Card
+            <FormSection
               title="新建服务账号"
-              subtitle="服务账号仅归属组织或团队（永不归属个人），禁止交互式登录，且严禁授予任何人工审批或安全审计角色"
+              description="服务账号仅归属组织或团队（永不归属个人），禁止交互式登录，且严禁授予任何人工审批或安全审计角色"
             >
-              <form onSubmit={handleCreateServiceAccount} style={{ display: 'grid', gap: '10px' }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '10px',
-                  }}
-                >
-                  <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+              <form onSubmit={handleCreateServiceAccount} className={sheet['stack']}>
+                <div className={sheet['columns']}>
+                  <label className={sheet['field']}>
                     <span>服务账号名称</span>
                     <Input
                       type="text"
@@ -865,7 +797,7 @@ function PreviewMembers({
                       onChange={(e) => setSaName(e.target.value)}
                     />
                   </label>
-                  <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                  <label className={sheet['field']}>
                     <span>归属范围（仅组织/团队）</span>
                     <Select
                       aria-label="服务账号归属范围"
@@ -876,20 +808,20 @@ function PreviewMembers({
                         setSaScopeType(next);
                         setSaScopeLabel(next === 'organization' ? '组织：' + orgName : '团队：' + teamName);
                       }}
-                      style={inputStyle}
+                      className={sheet['input']}
                     >
                       <option value="team">团队级（{teamName}）</option>
                       <option value="organization">组织级（{orgName}）</option>
                     </Select>
                   </label>
-                  <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                  <label className={sheet['field']}>
                     <span>初始授权角色（禁止人工审批角色）</span>
                     <Select
                       aria-label="服务账号初始角色"
                       data-testid="c4-sa-role-select"
                       value={saRequestedRole}
                       onValueChange={(selectedValue) => setSaRequestedRole(selectedValue)}
-                      style={inputStyle}
+                      className={sheet['input']}
                     >
                       <option value="member">{ROLE_LABELS_ZH.member}（只读/发起工作）</option>
                       <option value="viewer">{ROLE_LABELS_ZH.viewer}（只读）</option>
@@ -900,7 +832,7 @@ function PreviewMembers({
                   </label>
                 </div>
 
-                <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                <label className={sheet['field']}>
                   <span>用途说明</span>
                   <Input
                     type="text"
@@ -913,21 +845,7 @@ function PreviewMembers({
                 </label>
 
                 {saError ? (
-                  <div
-                    role="alert"
-                    data-testid="c4-sa-error"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      backgroundColor: 'var(--fasrun-color-danger-bg)',
-                      color: 'var(--fasrun-color-danger)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                    }}
-                  >
+                  <div role="alert" data-testid="c4-sa-error" className={sheet['sa-error']}>
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>{saError}</span>
                   </div>
@@ -940,58 +858,34 @@ function PreviewMembers({
                   </Button>
                 </div>
               </form>
-            </Card>
+            </FormSection>
           ) : null}
 
-          <Card
+          <SectionCard
             title="已登记服务账号"
             subtitle="令牌仅以 SHA-256 哈希保存，支持零停机轮换与即时吊销；离职人员变动不影响服务账号"
           >
-            <div style={{ display: 'grid', gap: '10px' }}>
+            <div className={sheet['stack']}>
               {serviceAccounts.map((sa) => (
-                <div
-                  key={sa.id}
-                  data-testid={`c4-sa-row-${sa.name}`}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                    padding: '12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    border: '1px solid var(--fasrun-color-border)',
-                  }}
-                >
-                  <div style={{ display: 'grid', gap: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '14px', fontFamily: 'var(--fasrun-font-mono)' }}>{sa.name}</strong>
-                      <span style={pillStyle}>{sa.scopeLabel}</span>
-                      <span
-                        style={{
-                          ...pillStyle,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}
-                      >
+                <div key={sa.id} data-testid={`c4-sa-row-${sa.name}`} className={sheet['serviceAccount']}>
+                  <Stack gap="1">
+                    <Inline gap="2" wrap align="center">
+                      <strong className={sheet['name']}>{sa.name}</strong>
+                      <span className={sheet['pill']}>{sa.scopeLabel}</span>
+                      <span className={sheet['serviceStatus']}>
                         <ShieldCheck size={12} aria-hidden="true" />
                         <span>禁止交互登录</span>
                       </span>
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                      {sa.description}
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                    </Inline>
+                    <div className={sheet['serviceDetails']}>{sa.description}</div>
+                    <div className={sheet['serviceMeta']}>
                       令牌前缀：<code>{sa.tokenPrefix}…</code> · 范围：{sa.scopes.join(', ')} · 到期：
                       {sa.expiresAt}
                     </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  </Stack>
+                  <Inline gap="2" align="center">
                     {sa.revoked ? (
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-danger)', fontWeight: 600 }}>
-                        已吊销
-                      </span>
+                      <span className={sheet['revoked']}>已吊销</span>
                     ) : (
                       <>
                         <Button
@@ -1013,11 +907,11 @@ function PreviewMembers({
                         </Button>
                       </>
                     )}
-                  </div>
+                  </Inline>
                 </div>
               ))}
             </div>
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
     </>
@@ -1028,9 +922,10 @@ function PreviewMembers({
       <>
         {' '}
         {member.active ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <select
-              className="field-select"
+          <Inline gap="2" wrap align="center">
+            <Select
+              native
+              className={'field-select ' + sheet['select']}
               aria-label={`为 ${member.name} 选择追加角色`}
               data-testid={`c4-role-select-${member.id}`}
               value={draftRole}
@@ -1039,10 +934,9 @@ function PreviewMembers({
                 const selectedRole = event.currentTarget.value as BuiltInRoleCode;
                 setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
               }}
-              style={selectStyle}
             >
               <RoleOptions canAdmin={canAdmin} />
-            </select>
+            </Select>
             <Button
               size="xs"
               variant="secondary"
@@ -1062,14 +956,13 @@ function PreviewMembers({
               <Ban size={13} aria-hidden="true" />
               <span>停用并执行五步离职</span>
             </Button>
-          </div>
+          </Inline>
         ) : null}
       </>
     );
   };
   return (
-    <div data-testid="page-admin-members" className="fr-list-page member-directory">
-      <style>{memberStyles}</style>
+    <div data-testid="page-admin-members" className={'fr-list-page member-directory ' + styles['directory']}>
       {teamMembers ? (
         <>
           <MemberHeader
@@ -1178,9 +1071,15 @@ function PreviewMembers({
             ? {
                 create: { label: '新建团队', onClick: () => edit({ id: '', name: '' }) },
                 editTeam: (team: { name: string; id: string }) => (
-                  <button className="mi-edit" aria-label={'编辑团队 ' + team.name} onClick={() => edit(team)}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className="mi-edit"
+                    aria-label={'编辑团队 ' + team.name}
+                    onClick={() => edit(team)}
+                  >
                     <PenLine size={16} />
-                  </button>
+                  </Button>
                 ),
               }
             : {})}
@@ -1214,9 +1113,9 @@ function PreviewMembers({
                 }}
                 orgTools={
                   <>
-                    {canAdmin && <button onClick={() => setActiveTab('sync')}>目录同步与关联</button>}
+                    {canAdmin && <Button onClick={() => setActiveTab('sync')}>目录同步与关联</Button>}
                     {canManageServiceAccounts && (
-                      <button onClick={() => setActiveTab('service-accounts')}>服务账号</button>
+                      <Button onClick={() => setActiveTab('service-accounts')}>服务账号</Button>
                     )}
                   </>
                 }
@@ -1249,30 +1148,3 @@ function PreviewMembers({
     </div>
   );
 }
-
-const pillStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-  fontSize: '11px',
-  color: 'var(--fasrun-color-text-secondary)',
-};
-
-const selectStyle: React.CSSProperties = {
-  padding: '6px 8px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '12px',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-};

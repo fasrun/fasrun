@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { InvitationPreview } from '@fasrun/plugin-identity-common';
 import { Input, Button } from '@fasrun/ui';
-import { memberStyles } from './member-styles.js';
+import styles from './Members.module.css';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 const methods: Record<string, string> = {
   email: '邮箱登录',
@@ -66,8 +66,7 @@ export function InviteAcceptPage({ token }: { token: string }) {
   const provider = info?.loginMethods.length === 1 ? info.loginMethods[0] : undefined;
   const hint = provider === 'feishu' || provider === 'slack' ? '&idp_hint=' + provider : '';
   return (
-    <main className="mi invite">
-      <style>{memberStyles}</style>
+    <main className={'mi invite ' + styles['invite']}>
       <strong>Fasrun 帆驭</strong>
       {error && <p role="alert">{error}</p>}
       {result ? (

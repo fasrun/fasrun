@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
 import {
+  Checkbox,
   ConfigSkeleton,
   Button,
   Input,
@@ -12,8 +12,9 @@ import {
   ConfirmDialog,
   Dialog,
   FasrunBrandMark,
-  UserAvatar,
+  Avatar,
 } from '@fasrun/ui';
+import { useEffect, useState, useRef } from 'react';
 import {
   mailCredentialTargetChanged,
   organizationMailReady,
@@ -109,7 +110,7 @@ function WorkMailPreview({
           </dl>
           <strong>工作动态</strong>
           <div>
-            <UserAvatar decorative name="陈晓" size="compact" /> 陈晓 提交了评审申请<small>{sampleTime}</small>
+            <Avatar.Member decorative name="陈晓" size="compact" /> 陈晓 提交了评审申请<small>{sampleTime}</small>
           </div>
           <span>查看详情</span>
         </article>
@@ -671,7 +672,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           }
                           onChange={(e) => key(e.target.value)}
                         />
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           type="button"
                           aria-label={visible ? '隐藏密码' : '显示密码'}
                           aria-pressed={visible}
@@ -679,7 +682,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           onClick={() => reveal(!visible)}
                         >
                           <Eye size={15} />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                     <label>
@@ -715,8 +718,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                   )}
                   {configured && !anonymous && (
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         checked={clear}
                         onChange={(e) => {
                           erase(e.target.checked);

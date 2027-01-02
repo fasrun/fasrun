@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { ACTIVITY_TYPES, type ActivityType, type InsightTask } from '@fasrun/plugin-insight-common';
 import {
+  Button,
+  Checkbox,
   ArrowRight,
   Check,
   ChevronDown,
@@ -14,6 +14,8 @@ import {
   User,
   X,
 } from '@fasrun/ui';
+import { useEffect, useRef, useState } from 'react';
+import { ACTIVITY_TYPES, type ActivityType, type InsightTask } from '@fasrun/plugin-insight-common';
 
 export interface EventRow {
   id: string;
@@ -72,7 +74,9 @@ export function ActivityTypes({
   }, [open]);
   return (
     <div ref={root} className="ip-popup ip-type-picker">
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         aria-expanded={open}
         data-filtered={!all}
@@ -96,13 +100,14 @@ export function ActivityTypes({
         </svg>
         <span>类型：{summary}</span>
         <ChevronDown size={13} aria-hidden="true" />
-      </button>
+      </Button>
       {open && (
         <div role="group" aria-label="动态类型" className="ip-menu">
           {ACTIVITY_TYPES.map((type) => (
             <label key={type}>
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 aria-label={type}
                 checked={selected.includes(type)}
                 onChange={(e) => {
@@ -117,7 +122,9 @@ export function ActivityTypes({
           ))}
           {warning && <small role="status">至少保留 1 种动态类型</small>}
           <div className="ip-between">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="ip-bare"
               onClick={() => {
                 warn(false);
@@ -125,8 +132,10 @@ export function ActivityTypes({
               }}
             >
               全选
-            </button>
-            <button onClick={close}>完成</button>
+            </Button>
+            <Button variant="rimless" embedded onClick={close}>
+              完成
+            </Button>
           </div>
         </div>
       )}
@@ -162,7 +171,9 @@ function ActivityRow({
   const Icon = icons[e.tone ?? e.type];
   const label = e.attempt !== undefined ? e.key + ' · 执行 #' + e.attempt : [e.key, e.title].filter(Boolean).join(' ');
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className="ip-bare ip-event ip-event-main"
       data-testid={'b15-item-' + e.id}
@@ -214,7 +225,7 @@ function ActivityRow({
         </time>
         <ChevronRight size={14} aria-hidden="true" />
       </span>
-    </button>
+    </Button>
   );
 }
 

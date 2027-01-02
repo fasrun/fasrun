@@ -56,6 +56,9 @@ export function OverlayPortal({ children }: { children: ReactNode }) {
 }
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
   readonly type?: 'button' | 'reset' | 'submit' | 'primary' | 'default' | 'dashed' | 'text' | 'link';
+  readonly ref?: React.Ref<HTMLButtonElement>;
+  /** Content buttons inherit typography and dimensions from the enclosing menu, row or toolbar. */
+  readonly embedded?: boolean;
   readonly htmlType?: 'button' | 'reset' | 'submit';
   readonly icon?: ReactNode;
   readonly block?: boolean;
@@ -88,6 +91,8 @@ export function Button({
   size = 'md',
   type = 'button',
   htmlType,
+  embedded,
+  ref,
   block,
   danger,
   shadow,
@@ -115,12 +120,13 @@ export function Button({
     className: ['fr-btn', className].filter(Boolean).join(' '),
     'data-fasrun-button-variant':
       danger && kind === 'primary' ? 'danger' : danger && kind === 'default' ? 'danger-outline' : kind,
+    'data-embedded': embedded || undefined,
     'data-button-size': scale,
     'data-icon-only': iconOnly || undefined,
     'data-ghost': (ghost && kind !== 'link') || undefined,
     'data-danger': (danger && kind === 'rimless') || undefined,
     'aria-busy': loading || rest['aria-busy'],
-    style: { ...buttonMetrics(scale, iconOnly), ...(block ? { width: '100%' } : {}), ...style },
+    style: { ...(embedded ? {} : buttonMetrics(scale, iconOnly)), ...(block ? { width: '100%' } : {}), ...style },
   };
   const body = (
     <>
@@ -151,7 +157,7 @@ export function Button({
         {body}
       </a>
     ) : (
-      <button {...rest} {...shared} disabled={blocked} type={htmlType ?? (native ? type : 'button')}>
+      <button ref={ref} {...rest} {...shared} disabled={blocked} type={htmlType ?? (native ? type : 'button')}>
         {body}
       </button>
     );
@@ -768,7 +774,7 @@ interface PanelActions {
 export type ModalProps = Omit<DialogProps, 'onClose'> &
   PanelActions & { maximizable?: boolean; maximize?: boolean; width?: number; afterClose?: () => void };
 export type DrawerProps = Omit<OverlayProps, 'onClose'> &
-  PanelActions & { size?: 'default' | 'medium' | 'large'; extra?: ReactNode };
+  PanelActions & { heading?: ReactNode; icon?: ReactNode; size?: 'default' | 'medium' | 'large'; extra?: ReactNode };
 function usePanel({
   open = true,
   onClose,

@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { groupShellNav } from '@fasrun/frontend-app';
 import {
+  Button,
   Input,
   Select,
   Network,
@@ -17,6 +16,8 @@ import {
   ExternalLink,
   ShellIcon,
 } from '@fasrun/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { groupShellNav } from '@fasrun/frontend-app';
 import { orgStart, type ConfigWindow } from '../config-window.js';
 
 export function ScopeLogo({
@@ -105,7 +106,9 @@ export function ConfigEntry({
         }
       }}
     >
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="fr-footer-action"
         aria-label="配置中心"
@@ -122,7 +125,7 @@ export function ConfigEntry({
           <Settings size={16} />
         </span>
         <span className="fr-footer-label">配置中心</span>
-      </button>
+      </Button>
       {open && (
         <nav className="shell-pop config-links" aria-label="配置中心">
           {entries.map(({ kind, group, href, title }, index) => {
@@ -212,14 +215,14 @@ function TeamConfigNav({
         <div>
           配置项
           {!term && (
-            <button
+            <Button
               type="button"
               aria-label={expanded ? '全部收起' : '全部展开'}
               title={expanded ? '全部收起' : '全部展开'}
               onClick={() => setOpen(expanded ? [] : matches.map((g) => g.group))}
             >
               <ShellIcon name="listToggle" size={16} />
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -230,7 +233,9 @@ function TeamConfigNav({
           const Icon = visible ? ChevronDown : ChevronRight;
           return (
             <section key={group}>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="team-config-group"
                 aria-expanded={visible}
@@ -239,10 +244,12 @@ function TeamConfigNav({
               >
                 <Icon size={15} aria-hidden="true" />
                 {group}
-              </button>
+              </Button>
               <div hidden={!visible}>
                 {links.map(({ item, label }) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={item.id}
                     type="button"
                     data-nav-item-id={item.id}
@@ -254,7 +261,7 @@ function TeamConfigNav({
                     }}
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </section>
@@ -325,13 +332,13 @@ export function ConfigCenterLayout({
         )}
         {!embedded && (
           <>
-            <button aria-label="切换主题" onClick={toggleTheme}>
+            <Button aria-label="切换主题" onClick={toggleTheme}>
               {dark ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
+            </Button>
             <UserAvatar name={name} memberId={member} />
-            <button onClick={logout} aria-label="退出登录" title="退出登录">
+            <Button onClick={logout} aria-label="退出登录" title="退出登录">
               退出
-            </button>
+            </Button>
           </>
         )}
         {taskTray}{' '}
@@ -373,7 +380,9 @@ export function ConfigCenterLayout({
               <section key={group} data-testid={testId}>
                 <h2>{group}</h2>
                 {links.map(({ item, label, Icon }) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     data-nav-item-id={item.id}
                     data-testid={'nav-item-' + item.id}
@@ -383,7 +392,7 @@ export function ConfigCenterLayout({
                   >
                     {!embedded && <Icon size={16} />}
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </section>
             ))}

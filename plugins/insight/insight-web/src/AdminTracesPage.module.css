@@ -1,0 +1,203 @@
+@layer fasrun.page {
+  .page-admin-traces {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fasrun-space-4);
+    min-width: 0;
+  }
+  .header {
+    display: grid;
+    gap: var(--fasrun-space-1);
+  }
+  .title {
+    margin: 0;
+    font-size: var(--fasrun-font-size-2xl);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+  }
+  .description {
+    margin: 0;
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-muted);
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: var(--fasrun-space-2);
+    flex: 1 1 260px;
+    max-width: 420px;
+  }
+  .traces-search-input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background-color: transparent;
+    color: var(--fasrun-color-text-primary);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .filter {
+    padding: 6px var(--fasrun-space-3);
+    border-radius: var(--fasrun-radius-full);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--fasrun-color-border);
+    background-color: var(--fasrun-color-surface);
+    color: var(--fasrun-color-text-secondary);
+  }
+  .activeFilter {
+    border: 1px solid var(--fasrun-color-accent);
+    background-color: var(--fasrun-color-accent);
+    color: var(--fasrun-color-accent-contrast);
+  }
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--fasrun-space-2);
+  }
+  .trace {
+    width: 100%;
+    text-align: left;
+    padding: var(--fasrun-space-3);
+    border-radius: var(--fasrun-radius, 3px);
+    color: var(--fasrun-color-text-primary);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    border: 1px solid var(--fasrun-color-border);
+    background-color: var(--fasrun-color-surface);
+  }
+  .activeTrace {
+    border: 1px solid var(--fasrun-color-accent);
+    background-color: var(--fasrun-color-surface-elevated);
+  }
+  .stack {
+    display: grid;
+    gap: var(--fasrun-space-1);
+    min-width: 0;
+  }
+  .name {
+    font-size: var(--fasrun-font-size-md);
+  }
+  .caption {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  .trace-drilldown-panel {
+    display: grid;
+    gap: var(--fasrun-space-4);
+  }
+  .spanRow {
+    width: 100%;
+    text-align: left;
+    padding: 10px var(--fasrun-space-3);
+    border-radius: var(--fasrun-radius, 3px);
+    color: var(--fasrun-color-text-primary);
+    display: grid;
+    gap: 6px;
+    cursor: pointer;
+    border: 1px solid var(--fasrun-color-border);
+    background-color: var(--fasrun-color-surface-elevated);
+  }
+  .activeSpan {
+    border: 1px solid var(--fasrun-color-accent);
+    background-color: var(--fasrun-color-info-bg);
+  }
+  .label {
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 600;
+  }
+  .spanKind {
+    font-size: var(--fasrun-font-size-2xs);
+    font-weight: 400;
+    color: var(--fasrun-color-text-muted);
+  }
+  .spanTime {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-secondary);
+  }
+  .track {
+    position: relative;
+    height: 8px;
+    border-radius: var(--fasrun-radius-full);
+    background-color: var(--fasrun-color-surface);
+    overflow: hidden;
+  }
+  .duration {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-color: var(--fr-fill);
+    border-radius: var(--fasrun-radius-full);
+  }
+  .attribute {
+    overflow-wrap: anywhere;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .metadata {
+    display: grid;
+    gap: 2px;
+    font-size: var(--fasrun-font-size-2xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  .logs {
+    display: grid;
+    gap: 6px;
+    padding: 10px;
+    border-radius: var(--fasrun-radius, 3px);
+    background-color: var(--fasrun-color-surface-elevated);
+    font-family: var(--fasrun-font-mono);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .logEntry {
+    display: flex;
+    gap: var(--fasrun-space-2);
+    align-items: baseline;
+    color: var(--fr-ink);
+  }
+  .terminal {
+    flex-shrink: 0;
+  }
+  .message {
+    overflow-wrap: anywhere;
+  }
+  .usage {
+    display: grid;
+    gap: 10px;
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .reconciliation {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--fasrun-radius, 3px);
+    background-color: var(--fr-fill);
+    color: var(--fr-ink);
+    font-weight: 600;
+  }
+  .facts {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--fasrun-space-2);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .term {
+    color: var(--fasrun-color-text-muted);
+  }
+  .amount {
+    margin: 2px 0 0;
+    font-weight: 600;
+  }
+}

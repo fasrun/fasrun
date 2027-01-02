@@ -566,14 +566,14 @@
   margin-right: 5px;
 }
 .ods button[data-fasrun-button-variant] {
-  min-height: 30px !important;
-  height: 30px !important;
-  font: 400 14px/20px var(--fasrun-font-sans) !important;
-  padding: 0 12px !important;
+  min-height: 30px;
+  height: 30px;
+  font: 400 14px/20px var(--fasrun-font-sans);
+  padding: 0 12px;
 }
 .ods .ods-title button {
-  width: 30px !important;
-  padding: 0 !important;
+  width: 30px;
+  padding: 0;
 }
 .ods-edit {
   align-items: flex-end;
@@ -628,8 +628,8 @@
 }
 @layer fasrun-dialog {
   .fr-dialog:is(.ods-dialog, .ods-secret) .ods-copy input[readonly] {
-    font-family: var(--fasrun-font-mono) !important;
-    font-size: 13px !important;
+    font-family: var(--fasrun-font-mono);
+    font-size: 13px;
   }
 }
 .ods-copy button {
@@ -1066,7 +1066,7 @@
   margin: 0;
 }
 .org-mail-dialog button[data-fasrun-button-variant] {
-  height: var(--fr-dialog-control) !important;
+  height: var(--fr-dialog-control);
   min-height: var(--fr-dialog-control);
   gap: 6px;
 }
@@ -1074,7 +1074,7 @@
   opacity: 0.5;
 }
 .org-mail-dialog .omail-head button {
-  width: var(--fr-dialog-control) !important;
+  width: var(--fr-dialog-control);
 }
 .omail-banner {
   grid-column: 1 / -1;
@@ -1203,7 +1203,7 @@
 @layer fasrun-dialog {
   .oa-credential input[data-fr-input],
   .org-mail-dialog #org-mail-secret {
-    padding-right: 32px !important;
+    padding-right: 32px;
   }
 }
 .omail-send {
@@ -1340,8 +1340,8 @@
   margin-block: 10px;
 }
 .team-permissions h2 [data-fasrun-button-variant] {
-  height: 30px !important;
-  min-height: 30px !important;
+  height: 30px;
+  min-height: 30px;
   margin-left: auto;
 }
 
@@ -1732,7 +1732,7 @@
 }
 @layer fasrun-dialog {
   .fr-dialog.om-invite .om-email-field textarea {
-    padding: 2px 8px !important;
+    padding: 2px 8px;
   }
 }
 .om-email-field textarea {

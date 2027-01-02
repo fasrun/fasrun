@@ -1,5 +1,6 @@
+import sheet from './InvitationRecords.module.css';
+import { DataTable, Button, Input, Select, Dialog } from '@fasrun/ui';
 import { useEffect, useState } from 'react';
-import { Button, Input, Select, Dialog } from '@fasrun/ui';
 import { SecretCopy, useSecretCopy } from './SecretCopy.js';
 import type { DirectoryData, MemberApi } from './MemberManagement.js';
 
@@ -65,7 +66,7 @@ export function InvitationFailureDialog({
         </>
       }
     >
-      <div className="fr-form-stack" style={{ display: 'grid' }}>
+      <div className={'fr-form-stack ' + sheet['stack']}>
         <div>请将专属邀请链接手动发送给 {email}。</div>
         <label>
           专属邀请链接
@@ -119,13 +120,20 @@ export function InvitationActions({ record, busy, api, onRevoke }: Actions & { r
   return (
     <span className="om-invite-actions">
       {record.email && (
-        <button type="button" disabled={busy || sending || !api || remaining > 0} onClick={() => void resend()}>
+        <Button type="button" disabled={busy || sending || !api || remaining > 0} onClick={() => void resend()}>
           {remaining > 0 ? remaining + ' 秒后可重发' : '重发邮件'}
-        </button>
+        </Button>
       )}
-      <button className="mi-risk" type="button" disabled={busy || sending} onClick={() => onRevoke(record.id)}>
+      <Button
+        variant="rimless"
+        embedded
+        className="mi-risk"
+        type="button"
+        disabled={busy || sending}
+        onClick={() => onRevoke(record.id)}
+      >
         撤销邀请
-      </button>
+      </Button>
       {message && <small role="status">{message}</small>}
       {fallback && record.email && (
         <InvitationFailureDialog
@@ -167,7 +175,9 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
       </div>
       <div role="tablist" aria-label="邀请方式" className="os-tabs" data-fasrun-page-tabs="">
         {['邮箱邀请记录', '链接邀请记录'].map((name, i) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             key={name}
             role="tab"
@@ -178,7 +188,7 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
             }}
           >
             {name}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="om-records-tools">
@@ -196,7 +206,7 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
         </Select>
       </div>
       <div className="om-records-table">
-        <table>
+        <DataTable>
           <thead>
             <tr>
               <th>{links ? '邀请链接（已使用 / 使用上限）' : '邀请邮箱'}</th>
@@ -229,9 +239,9 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
                   <td>{formatTime(row.createdAt)}</td>
                   <td>
                     {member ? (
-                      <button type="button" onClick={() => onDetail(member.id)}>
+                      <Button type="button" onClick={() => onDetail(member.id)}>
                         查看成员详情
-                      </button>
+                      </Button>
                     ) : row.canManage && (row.status === 'pending' || row.status === 'expired') ? (
                       <InvitationActions record={row} {...actions} />
                     ) : (
@@ -242,7 +252,7 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
               );
             })}
           </tbody>
-        </table>
+        </DataTable>
         {!rows.length && <p>暂无邀请记录</p>}
       </div>
     </Dialog>

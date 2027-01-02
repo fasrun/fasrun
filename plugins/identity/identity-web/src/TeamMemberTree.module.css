@@ -1,0 +1,8 @@
+@layer fasrun.page {
+  .content {
+    padding-inline-start: 0;
+  }
+  .selected {
+    padding-inline-start: var(--fasrun-space-2);
+  }
+}

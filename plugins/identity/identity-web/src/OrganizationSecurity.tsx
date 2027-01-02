@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react';
+import sheet from './OrganizationSecurity.module.css';
 import {
+  SettingRow,
+  Stack,
+  Radio,
+  Checkbox,
   ConfigSkeleton,
   Button,
   CircleHelp,
@@ -11,6 +15,7 @@ import {
   ExternalLink,
   ChevronDown,
 } from '@fasrun/ui';
+import { useEffect, useState } from 'react';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -50,7 +55,9 @@ export function SettingSwitch({
           <CircleHelp size={15} />
         </span>
       )}
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         role="switch"
         aria-label={title}
@@ -76,7 +83,7 @@ function Choice({
     <div className="os-choice" role="radiogroup" aria-label={title}>
       {choices.map((label, index) => (
         <label key={label}>
-          <input type="radio" name={title} checked={value === (index === 0)} onChange={() => onChange(index === 0)} />
+          <Radio labelled name={title} checked={value === (index === 0)} onChange={() => onChange(index === 0)} />
           {label}
         </label>
       ))}
@@ -191,7 +198,9 @@ function SecurityTabs({
     <>
       <div className="os-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="安全设置">
         {Object.entries({ auth: '登录与认证', session: '会话设置', info: '信息安全' }).map(([id, label]) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={id}
             type="button"
             role="tab"
@@ -204,7 +213,7 @@ function SecurityTabs({
             }}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
       {current === 'auth' && (
@@ -244,26 +253,27 @@ function SecurityTabs({
       )}
       {current === 'info' && (
         <>
-          <section>
-            <h3>成员邮箱可见性</h3>
-            <p>开启脱敏后，组织和团队成员目录及搜索结果仅显示他人的邮箱域名，管理员同样适用。</p>
-            <Choice
+          <Stack gap="4">
+            <SettingRow
               title="成员邮箱可见性"
-              value={!data.maskEmail}
-              onChange={(v) => change({ maskEmail: !v })}
-              choices={['公开', '脱敏（email@example.com 显示为 ***@example.com）']}
-            />
-          </section>
-          <section>
-            <h3>获取成员方式</h3>
-            <p>设置成员选择器中获取成员列表的方式。</p>
-            <Choice
-              title="获取成员方式"
-              value={data.searchOnly}
-              onChange={(searchOnly) => change({ searchOnly })}
-              choices={['受限，仅能通过搜索获取成员', '不受限']}
-            />
-          </section>
+              description="开启脱敏后，组织和团队成员目录及搜索结果仅显示他人的邮箱域名，管理员同样适用。"
+            >
+              <Choice
+                title="成员邮箱可见性"
+                value={!data.maskEmail}
+                onChange={(v) => change({ maskEmail: !v })}
+                choices={['公开', '脱敏（email@example.com 显示为 ***@example.com）']}
+              />
+            </SettingRow>
+            <SettingRow title="获取成员方式" description="设置成员选择器中获取成员列表的方式。">
+              <Choice
+                title="获取成员方式"
+                value={data.searchOnly}
+                onChange={(searchOnly) => change({ searchOnly })}
+                choices={['受限，仅能通过搜索获取成员', '不受限']}
+              />
+            </SettingRow>
+          </Stack>
           <Duration
             title="个人访问令牌最长有效期"
             value={pat}
@@ -433,7 +443,7 @@ export function OrganizationSecurity({
       type="submit"
       variant="primary"
       size="sm"
-      style={page === 'watermark' ? { height: 30, minWidth: 60, fontSize: 14, fontWeight: 500 } : undefined}
+      className={page === 'watermark' ? sheet['button'] : undefined}
       disabled={!dirty || busy || !!invalid}
     >
       {page === 'sms' ? '保存' : '更新'}
@@ -454,9 +464,9 @@ export function OrganizationSecurity({
         <span>
           {hints[page]}
           {help && (
-            <button type="button" onClick={() => open('安全设置帮助')}>
+            <Button type="button" onClick={() => open('安全设置帮助')}>
               查看帮助手册 <ExternalLink size={14} />
-            </button>
+            </Button>
           )}
         </span>
       </div>
@@ -497,7 +507,9 @@ export function OrganizationSecurity({
               {watermarkEnabled && (
                 <div className="os-watermark">
                   <div>
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       className="os-required os-mark-content"
                       aria-expanded={more}
@@ -506,7 +518,7 @@ export function OrganizationSecurity({
                     >
                       内容设置
                       <ChevronDown size={14} />
-                    </button>
+                    </Button>
                     <div className="os-choice">
                       {(
                         [
@@ -515,8 +527,9 @@ export function OrganizationSecurity({
                         ] as const
                       ).map(([label, key]) => (
                         <label key={key}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            labelled
+
                             checked={!!wm[key]}
                             onChange={(e) => mark({ [key]: e.target.checked })}
                           />
@@ -525,8 +538,9 @@ export function OrganizationSecurity({
                       ))}
                       {(more || wm.timestamp) && (
                         <label>
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            labelled
+
                             checked={!!wm.timestamp}
                             onChange={(e) => mark({ timestamp: e.target.checked })}
                           />
@@ -534,8 +548,9 @@ export function OrganizationSecurity({
                         </label>
                       )}
                       <label>
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                          labelled
+
                           checked={custom}
                           onChange={(e) => {
                             touch(false);
@@ -606,9 +621,15 @@ export function OrganizationSecurity({
                     <h3>短信渠道配置</h3>
                     <p>
                       配置短信服务接口地址。
-                      <button type="button" className="os-link" onClick={() => open('短信服务接口定义')}>
+                      <Button
+                        variant="rimless"
+                        embedded
+                        type="button"
+                        className="os-link"
+                        onClick={() => open('短信服务接口定义')}
+                      >
                         短信服务接口定义 <ExternalLink size={14} />
-                      </button>
+                      </Button>
                     </p>
                     <label className="os-sms">
                       <span className="os-required">URL</span>

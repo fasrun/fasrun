@@ -8,6 +8,8 @@ export const ACTION_CSS = `
   border:1px solid var(--fr-input-border);cursor:pointer;
 }
 :is(button,a).fr-btn[hidden]{display:none}
+.fr-btn[data-embedded]{font:inherit;white-space:normal;box-sizing:border-box;padding:0;border:0;gap:var(--fasrun-space-1);border-radius:var(--fasrun-radius-control)}
+.fr-btn[data-embedded][data-fasrun-button-variant=rimless]{color:inherit}
 .fr-btn-icon {display:inline-flex;align-items:center;pointer-events:none}
 .fr-btn :where(.fr-btn-icon svg,svg[width="24"]){width:16px;height:16px;flex:none}
 .fr-btn:is([data-button-size=sm],[data-button-size=xs]) :where(.fr-btn-icon svg,svg[width="24"]){width:14px;height:14px}

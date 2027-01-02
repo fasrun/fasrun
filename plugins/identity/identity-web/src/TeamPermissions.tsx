@@ -96,9 +96,9 @@ export function TeamPermissions(props: Props) {
       <h2>
         {back ? (
           <>
-            <button type="button" onClick={back}>
+            <Button type="button" onClick={back}>
               团队管理
-            </button>
+            </Button>
             <ChevronRight size={16} />
             {team.name} 团队权限配置
           </>

@@ -1,3 +1,15 @@
+import {
+  Select,
+  DataTable,
+  Stack,
+  Button,
+  Input,
+  DatePicker,
+  SectionCard,
+  Search,
+  overflowTooltip,
+  TabBar,
+} from '@fasrun/ui';
 // B14 Personal Workbench Costs Page: personal & own-team API costs, per-PR cost, and strictly count-only personal subscription usage (NEVER displays monetary amount for personal subscriptions) (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { sampleInputs } from './insight-dates.js';
 import type { DateRange } from '@fasrun/ui';
@@ -5,7 +17,6 @@ import { useCallback, useState } from 'react';
 import { computePersonalCosts, type UsageAttributionDailyRecord } from '@fasrun/plugin-insight-common';
 
 import { Surface, Drawer, spanLabel, useReport, useFindShortcut, type LoadReport } from './personal-insight-ui.js';
-import { Button, Input, DatePicker, Card, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_PORTAL_MEMBER_IDS,
@@ -211,7 +222,9 @@ export function PersonalCostsPage({
       subtitle="团队 API 按 Token 计费，个人订阅仅统计用量。"
       error={state.error}
       tabs={['本周', '上周'].map((v, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={v}
           disabled={!state.available || state.busy}
           aria-pressed={period === v}
@@ -221,7 +234,7 @@ export function PersonalCostsPage({
           }}
         >
           {v} {!state.custom && <small>{period === v ? spanLabel(costs.scope) : adjacentWeek(i ? -1 : 1)}</small>}
-        </button>
+        </Button>
       ))}
       controls={
         <>
@@ -233,7 +246,9 @@ export function PersonalCostsPage({
           {state.calendar('成本日期范围', reset)}
           {teamFilter ?? <span className="ip-tag">{scopeLabel}</span>}
           <div className="ip-switch">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               aria-pressed={mine}
               onClick={() => {
                 setMine(true);
@@ -241,8 +256,10 @@ export function PersonalCostsPage({
               }}
             >
               我的
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="rimless"
+              embedded
               aria-pressed={!mine}
               onClick={() => {
                 setMine(false);
@@ -250,9 +267,9 @@ export function PersonalCostsPage({
               }}
             >
               团队汇总
-            </button>
+            </Button>
           </div>
-          <button onClick={exportRows} disabled={!rows.length}>
+          <Button variant="rimless" embedded onClick={exportRows} disabled={!rows.length}>
             <svg
               width="14"
               height="14"
@@ -265,7 +282,7 @@ export function PersonalCostsPage({
               <path d="M12 3v13m-6-6 6 6 6-6M4 20h16" />
             </svg>{' '}
             导出明细
-          </button>
+          </Button>
         </>
       }
     >
@@ -311,10 +328,16 @@ export function PersonalCostsPage({
           <div className="ip-between ip-tools">
             <div className="ip-switch" role="group" aria-label="执行分类">
               {grouped.map(({ category, items }) => (
-                <button key={category} aria-pressed={category === filter} onClick={() => choose(category)}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  key={category}
+                  aria-pressed={category === filter}
+                  onClick={() => choose(category)}
+                >
                   {category === '个人订阅' ? '个人订阅 (不计金额)' : category}
                   <small>{items.length}</small>
-                </button>
+                </Button>
               ))}
             </div>
             <div className="ip-line">
@@ -327,9 +350,9 @@ export function PersonalCostsPage({
                 onValueChange={selectDay}
               />
               {day && (
-                <button type="button" onClick={() => setDay('')}>
+                <Button variant="rimless" embedded type="button" onClick={() => setDay('')}>
                   清除日期
-                </button>
+                </Button>
               )}
               <label className="ip-search field-frame">
                 <Search size={13} />
@@ -344,16 +367,20 @@ export function PersonalCostsPage({
                 />
                 <kbd>/</kbd>
               </label>
-              <select aria-label="排序方式" value={sort} onChange={(e) => order(e.target.value)}>
+              <Select native aria-label="排序方式" value={sort} onChange={(e) => order(e.target.value)}>
                 {['按金额从高到低', '按 Token 从高到低', '按执行次数'].map((v) => (
                   <option key={v}>{v}</option>
                 ))}
-              </select>
-              {(model || day || query || filter !== '全部计费工作') && <button onClick={reset}>重置</button>}
+              </Select>
+              {(model || day || query || filter !== '全部计费工作') && (
+                <Button variant="rimless" embedded onClick={reset}>
+                  重置
+                </Button>
+              )}
             </div>
           </div>
           <div className="ip-scroll">
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   {['工作', '执行', '执行器', '模型调用', 'Token 消耗与缓存', '金额'].map((t) => (
@@ -365,16 +392,16 @@ export function PersonalCostsPage({
                 {rows.map(({ w, list, tokens, hit, usd }) => (
                   <tr key={w.id}>
                     <td>
-                      <button className="ip-bare" onClick={() => open(w.id)}>
+                      <Button variant="rimless" embedded className="ip-bare" onClick={() => open(w.id)}>
                         <span ref={overflowTooltip}>
                           {w.workKey ?? '—'} · {w.title}
                         </span>
-                      </button>
+                      </Button>
                     </td>
                     <td>
-                      <button className="ip-bare" onClick={() => open(w.id)}>
+                      <Button variant="rimless" embedded className="ip-bare" onClick={() => open(w.id)}>
                         {list.length} 次 · 明细
-                      </button>
+                      </Button>
                     </td>
                     <td>{[...new Set(list.map((r) => r.executor))].join('、')}</td>
                     <td>{[...new Set(list.flatMap((r) => r.calls.map((c) => c.model)))].join('、') || '—'}</td>
@@ -385,13 +412,15 @@ export function PersonalCostsPage({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           {!rows.length && (
             <div className="ip-empty">
               <h3>暂无匹配的成本与 Token 记录</h3>
               <small>可尝试清除日期、模型或搜索筛选条件。</small>
-              <button onClick={reset}>重置全部筛选</button>
+              <Button variant="rimless" embedded onClick={reset}>
+                重置全部筛选
+              </Button>
             </div>
           )}
           <div className="ip-work-total">
@@ -418,46 +447,43 @@ export function PersonalCostsPage({
           <summary>
             {memberDisplayName} · {orgName} 按日、项目与仓库归因
           </summary>
-          <Card title="按日 API 成本与个人订阅调用趋势" testId="b14-daily-cost-table">
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--fasrun-color-border)', textAlign: 'left' }}>
-                    <th style={{ padding: '8px 10px' }}>日期</th>
-                    <th style={{ padding: '8px 10px' }}>本人团队 API</th>
-                    <th style={{ padding: '8px 10px' }}>团队 API 合计</th>
-                    <th style={{ padding: '8px 10px' }}>本人个人订阅</th>
-                    <th style={{ padding: '8px 10px' }}>团队个人订阅</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {costs.dailySeries.map((row) => (
-                    <tr key={row.metricDate} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>
-                      <td style={{ padding: '8px 10px' }}>
-                        <TabularNumber value={row.metricDate} />
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        <TabularNumber value={fmtUsd(row.personalTeamApiCostUsd)} />
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        <TabularNumber value={fmtUsd(row.teamApiCostUsd)} />
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        <TabularNumber value={`${row.personalSubscriptionCalls} 次`} />
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        <TabularNumber value={`${row.teamPersonalSubscriptionCalls} 次`} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <SectionCard title="按日 API 成本与个人订阅调用趋势" testId="b14-daily-cost-table">
+            <DataTable
+              rows={costs.dailySeries}
+              rowKey="metricDate"
+              columns={[
+                { key: 'metricDate', title: '日期', numeric: true, align: 'left' },
+                {
+                  key: 'personalTeamApiCostUsd',
+                  title: '本人团队 API',
+                  numeric: true,
+                  render: (row) => fmtUsd(row.personalTeamApiCostUsd),
+                },
+                {
+                  key: 'teamApiCostUsd',
+                  title: '团队 API 合计',
+                  numeric: true,
+                  render: (row) => fmtUsd(row.teamApiCostUsd),
+                },
+                {
+                  key: 'personalSubscriptionCalls',
+                  title: '本人个人订阅',
+                  numeric: true,
+                  render: (row) => row.personalSubscriptionCalls + ' 次',
+                },
+                {
+                  key: 'teamPersonalSubscriptionCalls',
+                  title: '团队个人订阅',
+                  numeric: true,
+                  render: (row) => row.teamPersonalSubscriptionCalls + ' 次',
+                },
+              ]}
+            />
+          </SectionCard>
 
           {/* Breakdown by Project / Repository */}
-          <Card title="按项目与仓库归因明细" testId="b14-breakdown-card">
-            <div style={{ display: 'grid', gap: '12px' }}>
+          <SectionCard title="按项目与仓库归因明细" testId="b14-breakdown-card">
+            <Stack gap="3">
               <TabBar
                 label="成本归因维度"
                 activeKey={breakdownTab}
@@ -467,44 +493,36 @@ export function PersonalCostsPage({
                   { key: 'byRepository', label: '按仓库', badgeCount: costs.byRepository.length },
                 ]}
               />
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--fasrun-color-border)', textAlign: 'left' }}>
-                      <th style={{ padding: '8px 10px' }}>{breakdownTab === 'byProject' ? '项目' : '仓库'}</th>
-                      <th style={{ padding: '8px 10px' }}>完成工作</th>
-                      <th style={{ padding: '8px 10px' }}>合并 PR</th>
-                      <th style={{ padding: '8px 10px' }}>团队 API 费用</th>
-                      <th style={{ padding: '8px 10px' }}>个人订阅调用（不显金额）</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {breakdownRows.map((item) => (
-                      <tr key={item.key} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>
-                        <td style={{ padding: '8px 10px', fontWeight: 500 }}>
-                          {!report && breakdownTab === 'byProject'
-                            ? (XINGHE_PROJECT_DISPLAY_NAMES[item.key] ?? item.key)
-                            : item.key}
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <TabularNumber value={item.completedWorkCount} />
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <TabularNumber value={item.mergedPrCount} />
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <TabularNumber value={fmtUsd(item.teamApiCostUsd)} />
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <TabularNumber value={`${item.personalSubscriptionCalls} 次`} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </Card>
+              <DataTable
+                rows={breakdownRows}
+                rowKey="key"
+                columns={[
+                  {
+                    key: 'key',
+                    title: breakdownTab === 'byProject' ? '项目' : '仓库',
+                    render: (item) =>
+                      !report && breakdownTab === 'byProject'
+                        ? (XINGHE_PROJECT_DISPLAY_NAMES[item.key] ?? item.key)
+                        : item.key,
+                  },
+                  { key: 'completedWorkCount', title: '完成工作', numeric: true },
+                  { key: 'mergedPrCount', title: '合并 PR', numeric: true },
+                  {
+                    key: 'teamApiCostUsd',
+                    title: '团队 API 费用',
+                    numeric: true,
+                    render: (item) => fmtUsd(item.teamApiCostUsd),
+                  },
+                  {
+                    key: 'personalSubscriptionCalls',
+                    title: '个人订阅调用（不显金额）',
+                    numeric: true,
+                    render: (item) => item.personalSubscriptionCalls + ' 次',
+                  },
+                ]}
+              />
+            </Stack>
+          </SectionCard>
         </details>
       </div>
       {target && (
@@ -529,7 +547,11 @@ export function PersonalCostsPage({
               {!r.calls.length && <small>暂无调用明细</small>}
             </div>
           ))}
-          {onOpenWorkDetail && <button onClick={() => onOpenWorkDetail(target.id)}>查看工作</button>}
+          {onOpenWorkDetail && (
+            <Button variant="rimless" embedded onClick={() => onOpenWorkDetail(target.id)}>
+              查看工作
+            </Button>
+          )}
         </Drawer>
       )}
     </Surface>

@@ -1,9 +1,7 @@
-import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET, organizationOnlyRoles } from '@fasrun/plugin-identity-common';
-import { Matrix } from './MemberGovernance.js';
-import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
+  DataTable,
   Input,
-  UserAvatar,
+  Avatar,
   Button,
   ChevronDown,
   ChevronRight,
@@ -14,8 +12,11 @@ import {
   Search,
   Select,
 } from '@fasrun/ui';
+import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET, organizationOnlyRoles } from '@fasrun/plugin-identity-common';
+import { Matrix } from './MemberGovernance.js';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { roleLabelZh } from './role-labels.js';
-import { directoryStyles } from './member-styles.js';
+import styles from './Members.module.css';
 
 const tabs = [
   { id: 'members', label: '成员与部门' },
@@ -147,7 +148,9 @@ export function MemberDirectory<M extends Member, T extends Team>({
   const navigation = (
     <div className="page-tabs-nav" data-fasrun-page-tabs="" role="tablist" aria-label="成员与角色">
       {tabs.map(({ id: key, label }, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={key}
           role="tab"
           className={active === key ? 'works-toolbar-current' : undefined}
@@ -174,7 +177,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
         >
           {key === 'invitations' && !tools['service-accounts'] ? '邀请与同步' : label}
           <span>{counts[key]}</span>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -253,11 +256,10 @@ export function MemberDirectory<M extends Member, T extends Team>({
   const tool = view === 'invitations' || view === 'sync' || view === 'service-accounts' ? tools[view] : undefined;
   return (
     <>
-      <style>{directoryStyles}</style>
       {!dedicated && navigation}
       {message}
       <div
-        className="mi-directory-panel"
+        className={'mi-directory-panel ' + styles['panel']}
         data-view={active}
         key={view}
         id={id + 'panel'}
@@ -306,7 +308,9 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     <>
                       <p>{t.memberCount ?? 0}位团队成员</p>
                       {joinFirst?.(t) ? (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           className="mi-link"
                           type="button"
                           title="点击后将先加入该团队，再进入团队配置"
@@ -314,7 +318,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                         >
                           加入并进入团队
                           <Info size={16} aria-hidden="true" />
-                        </button>
+                        </Button>
                       ) : (
                         <a
                           className="mi-link"
@@ -330,10 +334,16 @@ export function MemberDirectory<M extends Member, T extends Team>({
                         </a>
                       )}
                       {teamPermissions && (
-                        <button type="button" className="mi-link" onClick={() => configure(t.id)}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="mi-link"
+                          onClick={() => configure(t.id)}
+                        >
                           团队权限配置
                           <ChevronRight size={16} />
-                        </button>
+                        </Button>
                       )}
                     </>
                   ) : (
@@ -343,10 +353,10 @@ export function MemberDirectory<M extends Member, T extends Team>({
                       <p>
                         {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 · {t.nodeCount ?? 0} 个节点
                       </p>
-                      <button className="mi-link" onClick={() => choose(t.id)}>
+                      <Button variant="rimless" embedded className="mi-link" onClick={() => choose(t.id)}>
                         查看团队成员
                         <ChevronRight size={15} />
-                      </button>
+                      </Button>
                       {teamActions?.(t)}
                     </>
                   )}
@@ -377,7 +387,9 @@ export function MemberDirectory<M extends Member, T extends Team>({
                                   : '团队与审批') === scope,
                         )
                         .map((g) => (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             key={g.code}
                             aria-pressed={group?.code === g.code}
                             onClick={() => {
@@ -388,7 +400,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                             {g.name}
                             {HUMAN_ONLY_ROLE_SET.has(g.code) && <small title="禁服务账号/Agent">人类专属</small>}
                             <span>{g.ids.size}</span>
-                          </button>
+                          </Button>
                         ))}
                     </section>
                   ))}
@@ -401,17 +413,19 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     在职成员 {activePeople.length} / {members.length}
                   </p>
                   <div className="mi-root">
-                    <button aria-label="展开或收起团队" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+                    <Button aria-label="展开或收起团队" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
                       {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                    </button>
-                    <button aria-pressed={!selected.id} onClick={() => choose('')}>
+                    </Button>
+                    <Button variant="rimless" embedded aria-pressed={!selected.id} onClick={() => choose('')}>
                       <FolderGit2 size={16} />
                       {orgName} ({members.length})
-                    </button>
+                    </Button>
                   </div>
                   {expanded &&
                     units.slice(1).map((u) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="mi-unit"
                         key={u.id}
                         aria-pressed={selected.id === u.id}
@@ -419,7 +433,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                       >
                         <FolderGit2 size={15} />
                         {u.name} ({u.count})
-                      </button>
+                      </Button>
                     ))}
                 </>
               )}
@@ -475,7 +489,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                 </p>
               ) : (
                 <div className="mi-table-wrap">
-                  <table>
+                  <DataTable>
                     <thead>
                       <tr>
                         <th>用户名 ({rows.length})</th>
@@ -490,7 +504,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                         <tr key={person.id} title={person.description} data-testid={'c4-member-row-' + person.id}>
                           <td>
                             <div className="mi-name">
-                              <UserAvatar decorative name={person.name} memberId={person.id} />
+                              <Avatar.Member decorative name={person.name} memberId={person.id} />
                               {person.name}
                               {person.status === 'deactivated' && <small>已离职</small>}
                             </div>
@@ -524,7 +538,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </DataTable>
                   {!rows.length && <p className="mi-empty">{inGroup ? '暂无成员' : '没有符合条件的成员'}</p>}
                 </div>
               )}

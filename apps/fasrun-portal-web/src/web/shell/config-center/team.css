@@ -150,9 +150,9 @@
 }
 /* The form button metrics otherwise come from inline sizes on Button. */
 .team-info [data-fasrun-button-variant] {
-  font-size: 14px !important;
-  font-weight: 400 !important;
-  height: 30px !important;
+  font-size: 14px;
+  font-weight: 400;
+  height: 30px;
   min-width: 88px;
 }
 .scope-info-id {
@@ -174,7 +174,7 @@
 }
 .team-info .scope-info-id button[data-fasrun-button-variant] {
   min-width: 68px;
-  border-radius: 0 var(--fasrun-radius) var(--fasrun-radius) 0 !important;
+  border-radius: 0 var(--fasrun-radius) var(--fasrun-radius) 0;
 }
 .team-info .fr-select-search {
   padding: 0;
@@ -313,7 +313,7 @@
   color: var(--fasrun-color-text-primary);
   font: var(--fasrun-type-body);
   background: var(--fasrun-bg-surface);
-  box-shadow: var(--fasrun-dialog-shadow, 0 8px 24px rgb(0 0 0 / 10%));
+  box-shadow: var(--fasrun-dialog-shadow, var(--fasrun-shadow-md));
 }
 .member-directory .tm-team-tree .tm-root .directory-actions button,
 .team-group-row .directory-actions button {

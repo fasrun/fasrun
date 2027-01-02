@@ -1,5 +1,25 @@
+import sheet from './PersonalAnalyticsPage.module.css';
+import {
+  Button,
+  DataTable,
+  MetricCard,
+  StatStrip,
+  TabBar,
+  Input,
+  Clock,
+  RefreshCw,
+  User,
+  Users,
+  Info,
+  ShieldCheck as Shield,
+  Activity,
+  Select,
+  SectionCard,
+  CheckCircle2,
+  Layers,
+  TabularNumber,
+} from '@fasrun/ui';
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { TabBar, Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, Meter, Picker, Empty, useReport, type LoadReport } from './personal-insight-ui.js';
 import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
@@ -17,7 +37,6 @@ import {
   type UsageWorkType,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, Select, Card, CheckCircle2, Layers, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_INITIAL_WORK_FEEDBACKS,
@@ -77,9 +96,7 @@ export function PersonalAnalyticsPage(props: PersonalAnalyticsPageProps) {
   if (!usage) return <Overview {...props} />;
   return (
     <>
-      <div
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}
-      >
+      <div className={sheet['heading']}>
         <TabBar
           label="组织效能视图"
           activeKey={active ? 'attribution' : 'overview'}
@@ -274,10 +291,10 @@ function Overview({
         <div className="ip-line">
           <div className="ip-switch">
             {['我的', '团队汇总'].map((v) => (
-              <button key={v} aria-pressed={v === view} onClick={() => choose(v)}>
+              <Button variant="rimless" embedded key={v} aria-pressed={v === view} onClick={() => choose(v)}>
                 {v === '我的' ? <User size={13} /> : <Users size={13} />}
                 {v}
-              </button>
+              </Button>
             ))}
           </div>
           {!teamFilter && teams.length > 0 && (
@@ -295,33 +312,42 @@ function Overview({
           授权边界内汇总
         </small>
       </div>
-      <div className="ip-box ip-trio ip-kpis">
+      <StatStrip className="ip-box ip-trio ip-kpis">
         {stats.map(({ title, value, hint, rows, Icon }, i) => (
-          <button key={title} className="ip-stat" onClick={() => open({ title, rows })}>
-            <small className="ip-line">
-              <span className="ip-dot">
-                <Icon size={14} />
+          <MetricCard
+            key={title}
+            className="ip-stat"
+            onClick={() => open({ title, rows })}
+            label={
+              <>
+                <small className="ip-line">
+                  <span className="ip-dot">
+                    <Icon size={14} />
+                  </span>
+                  <strong>{title}</strong>
+                  <Info size={12} />
+                </small>
+                {i === 2 && !!summary.cycle && summary.wait !== null && summary.wait > summary.cycle / 2 && (
+                  <span className="ip-tag">主要瓶颈</span>
+                )}
+              </>
+            }
+            value={
+              <span className="ip-number">
+                {typeof value === 'string' && value.includes(' ') ? (
+                  <>
+                    {value.split(' ')[0]}
+                    <small> {value.split(' ')[1]}</small>
+                  </>
+                ) : (
+                  value
+                )}
               </span>
-              <strong>{title}</strong>
-              <Info size={12} />
-            </small>
-            <span className="ip-number">
-              {typeof value === 'string' && value.includes(' ') ? (
-                <>
-                  {value.split(' ')[0]}
-                  <small> {value.split(' ')[1]}</small>
-                </>
-              ) : (
-                value
-              )}
-            </span>
-            <small>{hint}</small>
-            {i === 2 && !!summary.cycle && summary.wait !== null && summary.wait > summary.cycle / 2 && (
-              <span className="ip-tag">主要瓶颈</span>
-            )}
-          </button>
+            }
+            hint={<small>{hint}</small>}
+          />
         ))}
-      </div>
+      </StatStrip>
       {!mine && teamRows.length > 1 && (
         <div className="ip-box ip-scroll">
           <div className="ip-between ip-pad">
@@ -329,16 +355,16 @@ function Overview({
               <h3>各授权团队交付对比（{teamRows.length} 个团队）</h3>
               <small>按团队拆解周期、人工等待瓶颈与一次通过率，点击团队行切换到单团队视图</small>
             </div>
-            <select aria-label="团队排序" value={sort} onChange={(e) => order(e.target.value)}>
+            <Select native aria-label="团队排序" value={sort} onChange={(e) => order(e.target.value)}>
               {['等待时长', '完成数', '一次通过率'].map((k) => (
                 <option key={k} value={k}>
                   按{k}
                   {k === '一次通过率' ? '升序' : '降序'}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 {['授权团队', '完成数', '平均交付周期', '等待人时长（占比）', '检查一次通过率', '端到端合并率'].map(
@@ -352,7 +378,9 @@ function Overview({
               {teamRows.map((t) => (
                 <tr key={t.id} onClick={() => select([t.id])}>
                   <td>
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className="ip-bare"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -360,7 +388,7 @@ function Overview({
                       }}
                     >
                       {t.name}
-                    </button>
+                    </Button>
                   </td>
                   <td>{t.done.length}</td>
                   <td>{t.cycle === null ? '—' : (t.cycle / 24).toFixed(1) + ' 天'}</td>
@@ -375,7 +403,7 @@ function Overview({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
       <div className="ip-pair">
@@ -396,170 +424,133 @@ function Overview({
         <summary>
           本人和所在团队的同期汇总 · {orgName} / {scopeLabel}
         </summary>
-        <section
-          aria-label="个人与团队交付核心指标"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: 'var(--fasrun-space-3)',
-          }}
-        >
-          <Card title="本人完成工作" testId="b13-personal-completed-card">
-            <div style={{ fontSize: '26px', fontWeight: 700 }} data-testid="b13-personal-completed">
-              <TabularNumber value={analytics.personal.completedWorkCount} />
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-              合并 PR <TabularNumber value={analytics.personal.mergedPrCount} /> 个 · 团队共完成{' '}
-              <TabularNumber value={analytics.teamSummary.completedWorkCount} /> 项
-            </div>
-          </Card>
+        <StatStrip aria-label="个人与团队交付核心指标">
+          <MetricCard
+            label="本人完成工作"
+            testId="b13-personal-completed-card"
+            valueTestId="b13-personal-completed"
+            value={<TabularNumber value={analytics.personal.completedWorkCount} />}
+            hint={
+              <>
+                合并 PR <TabularNumber value={analytics.personal.mergedPrCount} /> 个 · 团队共完成{' '}
+                <TabularNumber value={analytics.teamSummary.completedWorkCount} /> 项
+              </>
+            }
+          />
 
-          <Card title="本人估算节省工时" testId="b13-personal-hours-card">
-            <div style={{ fontSize: '26px', fontWeight: 700 }} data-testid="b13-personal-saved-hours">
-              <TabularNumber value={`${analytics.personal.estimatedSavedHours} 小时`} />
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-              团队合计 <TabularNumber value={`${analytics.teamSummary.estimatedSavedHours} 小时`} />
-            </div>
-          </Card>
+          <MetricCard
+            label="本人估算节省工时"
+            testId="b13-personal-hours-card"
+            valueTestId="b13-personal-saved-hours"
+            value={<TabularNumber value={`${analytics.personal.estimatedSavedHours} 小时`} />}
+            hint={
+              <>
+                团队合计 <TabularNumber value={`${analytics.teamSummary.estimatedSavedHours} 小时`} />
+              </>
+            }
+          />
 
-          <Card title="团队系统完成比例" testId="b13-team-system-rate-card">
-            <div style={{ fontSize: '26px', fontWeight: 700 }} data-testid="b13-team-system-rate">
-              <TabularNumber value={fmtPct(analytics.teamSummary.systemCompletionRate)} />
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-              团队活跃成员 <TabularNumber value={analytics.teamSummary.activeMemberCount} /> 人
-            </div>
-          </Card>
+          <MetricCard
+            label="团队系统完成比例"
+            testId="b13-team-system-rate-card"
+            valueTestId="b13-team-system-rate"
+            value={<TabularNumber value={fmtPct(analytics.teamSummary.systemCompletionRate)} />}
+            hint={
+              <>
+                团队活跃成员 <TabularNumber value={analytics.teamSummary.activeMemberCount} /> 人
+              </>
+            }
+          />
 
-          <Card title="轻量工作反馈满意率" testId="b13-feedback-rate-card">
-            <div style={{ fontSize: '26px', fontWeight: 700 }} data-testid="b13-feedback-satisfaction">
-              <TabularNumber value={fmtPct(analytics.teamSummary.feedback.satisfactionRate)} />
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-              团队累计反馈 <TabularNumber value={analytics.teamSummary.feedback.totalCount} /> 条（本人{' '}
-              <TabularNumber value={analytics.personal.feedback.totalCount} /> 条）
-            </div>
-          </Card>
-        </section>
+          <MetricCard
+            label="轻量工作反馈满意率"
+            testId="b13-feedback-rate-card"
+            valueTestId="b13-feedback-satisfaction"
+            value={<TabularNumber value={fmtPct(analytics.teamSummary.feedback.satisfactionRate)} />}
+            hint={
+              <>
+                团队累计反馈 <TabularNumber value={analytics.teamSummary.feedback.totalCount} /> 条（本人{' '}
+                <TabularNumber value={analytics.personal.feedback.totalCount} /> 条）
+              </>
+            }
+          />
+        </StatStrip>
 
         {/* Two-Column Breakdown: Entry Habits & Work Types + Team Conversion Funnel */}
-        <section
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: 'var(--fasrun-space-3)',
-          }}
-        >
-          <Card
+        <section className={sheet['section']}>
+          <SectionCard
             title="本人发起入口与工作类型分布"
             subtitle="统计本人经工单、工作台、CLI、MCP、协作工具、开放 API 与主动工作发起的交付习惯"
             testId="b13-entry-habits-card"
           >
-            <div style={{ display: 'grid', gap: '10px' }}>
+            <div className={sheet['stack']}>
               {M5_USAGE_ENTRY_CHANNELS.map((channel) => {
                 const count = analytics.personal.entryDistribution[channel];
                 const pct = Math.round((count / maxEntryCount) * 100);
                 return (
-                  <div key={channel} style={{ display: 'grid', gap: '4px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                  <div key={channel} className={sheet['stage']}>
+                    <div className={sheet['stageLabels']}>
                       <span>{ENTRY_LABELS[channel]}</span>
                       <strong data-testid={`b13-entry-${channel}`}>
                         <TabularNumber value={count} />
                       </strong>
                     </div>
-                    <div
-                      style={{
-                        height: '6px',
-                        borderRadius: 'var(--fasrun-radius-full)',
-                        backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${pct}%`,
-                          height: '100%',
-                          backgroundColor: 'var(--fasrun-color-accent)',
-                        }}
-                      />
+                    <div className={sheet['track']}>
+                      <div className={sheet['bar']} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div
-              style={{
-                marginTop: '14px',
-                paddingTop: '12px',
-                borderTop: '1px solid var(--fasrun-color-border)',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '8px',
-              }}
-            >
+            <div className={sheet['summary']}>
               {USAGE_WORK_TYPES.map((wt) => (
-                <span
-                  key={wt}
-                  data-testid={`b13-worktype-${wt}`}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: 'var(--fasrun-radius-full)',
-                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    fontSize: '12px',
-                  }}
-                >
+                <span key={wt} data-testid={`b13-worktype-${wt}`} className={sheet['label']}>
                   {WORK_TYPE_LABELS[wt]}：<TabularNumber value={analytics.personal.workTypeDistribution[wt]} />
                 </span>
               ))}
             </div>
-          </Card>
+          </SectionCard>
         </section>
 
         {/* Daily Trend Table */}
-        <Card title="按日交付对比（本人 vs 所在团队）" testId="b13-daily-table-card">
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+        <SectionCard title="按日交付对比（本人 vs 所在团队）" testId="b13-daily-table-card">
+          <div className={sheet['scroll']}>
+            <DataTable className={sheet['table']}>
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--fasrun-color-border)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>日期</th>
-                  <th style={{ padding: '8px 10px' }}>本人完成</th>
-                  <th style={{ padding: '8px 10px' }}>本人估算节省</th>
-                  <th style={{ padding: '8px 10px' }}>团队完成</th>
-                  <th style={{ padding: '8px 10px' }}>团队估算节省</th>
+                <tr className={sheet['row']}>
+                  <th className={sheet['heading']}>日期</th>
+                  <th className={sheet['heading']}>本人完成</th>
+                  <th className={sheet['heading']}>本人估算节省</th>
+                  <th className={sheet['heading']}>团队完成</th>
+                  <th className={sheet['heading']}>团队估算节省</th>
                 </tr>
               </thead>
               <tbody>
                 {analytics.dailySeries.map((day) => (
-                  <tr key={day.metricDate} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>
-                    <td style={{ padding: '8px 10px' }}>
+                  <tr key={day.metricDate} className={sheet['dataRow']}>
+                    <td className={sheet['heading']}>
                       <TabularNumber value={day.metricDate} />
                     </td>
-                    <td style={{ padding: '8px 10px' }}>
+                    <td className={sheet['heading']}>
                       <TabularNumber value={day.personalCompletedWorkCount} />
                     </td>
-                    <td style={{ padding: '8px 10px' }}>
+                    <td className={sheet['heading']}>
                       <TabularNumber value={`${day.personalSavedHours} 小时`} />
                     </td>
-                    <td style={{ padding: '8px 10px' }}>
+                    <td className={sheet['heading']}>
                       <TabularNumber value={day.teamCompletedWorkCount} />
                     </td>
-                    <td style={{ padding: '8px 10px' }}>
-                      <CheckCircle2
-                        size={13}
-                        aria-hidden="true"
-                        style={{ verticalAlign: 'middle', marginRight: '4px', color: 'var(--fasrun-color-success)' }}
-                      />
+                    <td className={sheet['heading']}>
+                      <CheckCircle2 size={13} aria-hidden="true" className={sheet['passIcon']} />
                       <TabularNumber value={`${day.teamSavedHours} 小时`} />
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
-        </Card>
+        </SectionCard>
       </details>
       {drill && (
         <Drawer title={drill.title + ' · 工作明细'} close={() => open(null)}>
@@ -588,7 +579,11 @@ function Overview({
                         .join(' · ')}
                     </code>
                   </b>
-                  {onOpenWorkDetail && <button onClick={() => onOpenWorkDetail(w.id)}>查看工作</button>}
+                  {onOpenWorkDetail && (
+                    <Button variant="rimless" embedded onClick={() => onOpenWorkDetail(w.id)}>
+                      查看工作
+                    </Button>
+                  )}
                 </div>
                 <small>
                   {w.actor} · {w.repo} · 等待 {waitHours(w).toFixed(1)} 小时 · 续修 {fixes(w)} 次

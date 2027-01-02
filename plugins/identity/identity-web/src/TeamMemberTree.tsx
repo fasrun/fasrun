@@ -1,6 +1,7 @@
+import sheet from './TeamMemberTree.module.css';
+import { Button, Ban, ChevronDown, ChevronRight, PanelLeft, Plus, Shield, Users } from '@fasrun/ui';
 import { DirectoryMenu } from './DirectoryMenu.js';
 import { useState } from 'react';
-import { Ban, ChevronDown, ChevronRight, PanelLeft, Plus, Shield, Users } from '@fasrun/ui';
 import type { DirectoryData, Person } from './MemberManagement.js';
 
 export const systemNodes = {
@@ -122,19 +123,26 @@ export function TeamMemberTree({
     (v) => v.status === 'pending' && (!teamId || (v.teamIds.includes(teamId) && v.source !== 'link')),
   );
   const invitations = onInvitations && (
-    <button className="tm-node" onClick={onInvitations}>
+    <Button variant="rimless" embedded className="tm-node" onClick={onInvitations}>
       {data.teamId ? folder : <Plus size={15} />}
       <span>{data.teamId ? '未激活成员' : '待接受邀请'}</span>
       <span>({invited.length})</span>
-    </button>
+    </Button>
   );
 
   const row = (key: string, label: string, icon = folder, source = data, filter = key) => (
-    <button key={key} className="tm-node" aria-pressed={node === key} onClick={() => choose(key)}>
+    <Button
+      variant="rimless"
+      embedded
+      key={key}
+      className="tm-node"
+      aria-pressed={node === key}
+      onClick={() => choose(key)}
+    >
       {icon}
       <span title={label}>{label}</span>
       <span>({source.members.filter((m) => inNode(m, filter, source.departments)).length})</span>
-    </button>
+    </Button>
   );
   function branches(source: DirectoryData, parent: string | null, depth = 0): React.ReactNode {
     const { departments = [], members } = source;
@@ -145,16 +153,18 @@ export function TeamMemberTree({
         const lead = members.find((m) => m.id === d.leadMemberId);
         const closed = folded.includes(d.id);
         return (
-          <div key={d.id} style={{ paddingInlineStart: depth ? 'var(--fasrun-space-2)' : 0 }}>
+          <div key={d.id} className={[sheet['content'], depth && sheet['selected']].filter(Boolean).join(' ')}>
             <div className="tm-root tm-branch">
               {departments.some((c) => c.parentId === d.id) && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   aria-label={(closed ? '展开' : '收起') + d.name}
                   aria-expanded={!closed}
                   onClick={() => fold(closed ? folded.filter((k) => k !== d.id) : [...folded, d.id])}
                 >
                   {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                </button>
+                </Button>
               )}
               {row(d.id, d.name, folder, source)}
               {lead && <small title={'部门负责人 · ' + lead.name}>{lead.name}</small>}
@@ -173,14 +183,25 @@ export function TeamMemberTree({
                 <>
                   {' '}
                   {depth < 5 && onCreate && (
-                    <button aria-label={'添加子部门 ' + d.name} onClick={() => onCreate(d.id)}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      aria-label={'添加子部门 ' + d.name}
+                      onClick={() => onCreate(d.id)}
+                    >
                       ＋
-                    </button>
+                    </Button>
                   )}
                   {onEdit && (
-                    <button title="重命名、移动或归档" aria-label={'编辑部门 ' + d.name} onClick={() => onEdit(d.id)}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      title="重命名、移动或归档"
+                      aria-label={'编辑部门 ' + d.name}
+                      onClick={() => onEdit(d.id)}
+                    >
                       ···
-                    </button>
+                    </Button>
                   )}
                 </>
               )}
@@ -199,19 +220,29 @@ export function TeamMemberTree({
             在职成员 {members.filter((m) => m.status === 'active').length} / {members.length}
           </p>
         </div>
-        <button type="button" aria-expanded={true} aria-label="收起组织架构" title="收起组织架构" onClick={onCollapse}>
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          aria-expanded={true}
+          aria-label="收起组织架构"
+          title="收起组织架构"
+          onClick={onCollapse}
+        >
           <PanelLeft size={15} />
-        </button>
+        </Button>
       </header>
       <div className={data.teamId ? 'tm-nodes tm-team-tree' : 'tm-nodes'}>
         <div className={data.teamId ? 'tm-root tm-branch' : 'tm-root'} data-active={node === 'root'}>
-          <button
+          <Button
+            variant="rimless"
+            embedded
             aria-label={(open ? '收起' : '展开') + (data.teamId ? '团队' : '部门')}
             aria-expanded={open}
             onClick={() => expand(!open)}
           >
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
+          </Button>
           {row(
             'root',
             data.teamId ? (teams.find((t) => t.id === data.teamId)?.name ?? '当前团队') : orgName,
@@ -238,18 +269,25 @@ export function TeamMemberTree({
                 return (
                   <div key={key}>
                     <div className="tm-root tm-branch">
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         aria-label={(collapsed ? '展开' : '收起') + team.name}
                         aria-expanded={!collapsed}
                         onClick={() => fold(collapsed ? folded.filter((k) => k !== key) : [...folded, key])}
                       >
                         {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      </button>
+                      </Button>
                       {row(key, team.name, <Users size={15} />, source, 'root')}
                       {onCreate && (
-                        <button aria-label={'添加一级部门 ' + team.name} onClick={() => onCreate(undefined, team.id)}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          aria-label={'添加一级部门 ' + team.name}
+                          onClick={() => onCreate(undefined, team.id)}
+                        >
                           ＋
-                        </button>
+                        </Button>
                       )}
                     </div>
                     {!collapsed && (

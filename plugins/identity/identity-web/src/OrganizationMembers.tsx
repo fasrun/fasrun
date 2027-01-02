@@ -1,10 +1,21 @@
+import {
+  DataTable,
+  Checkbox,
+  Input,
+  Button,
+  Dialog,
+  MemberSelect,
+  Search,
+  Select,
+  Avatar,
+  CircleHelp,
+} from '@fasrun/ui';
 import { memberName } from './role-labels.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { OrganizationMemberDetail } from './OrganizationMemberDetail.js';
 import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
 import { useState, type ReactNode } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
-import { Input, Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 export function MemberHeader({
   title,
@@ -213,7 +224,9 @@ export function OrganizationMembers({
         <aside>
           <div>
             {[{ id: '', name: '所有成员' }, ...teams].map((t) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={t.id}
                 type="button"
                 aria-pressed={filter === t.id}
@@ -224,7 +237,7 @@ export function OrganizationMembers({
               >
                 <span title={t.name}>{t.name}</span>（
                 {t.id ? active.filter((m) => m.teams.some((g) => g.id === t.id)).length : people.length}）
-              </button>
+              </Button>
             ))}
           </div>
           <footer>
@@ -234,18 +247,17 @@ export function OrganizationMembers({
           </footer>
         </aside>
         <div className="om-list">
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 <th>
-                  <input
+                  <Checkbox
+                    labelled
                     aria-label="全选当前成员"
-                    type="checkbox"
+
                     checked={all}
                     disabled={!eligible.length}
-                    ref={(el) => {
-                      if (el) el.indeterminate = !!ids.length && !all;
-                    }}
+                    indeterminate={!!ids.length && !all}
                     onChange={() => select(all ? [] : eligible)}
                   />
                 </th>
@@ -261,8 +273,9 @@ export function OrganizationMembers({
                 return (
                   <tr key={m.id}>
                     <td>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         aria-label={'选择' + m.name}
                         disabled={m.status !== 'active'}
                         checked={ids.includes(m.id)}
@@ -270,8 +283,8 @@ export function OrganizationMembers({
                       />
                     </td>
                     <td>
-                      <button className="om-member" onClick={() => start('成员详情', m.id)}>
-                        <UserAvatar decorative memberId={m.id} name={memberName(m)} />
+                      <Button variant="rimless" embedded className="om-member" onClick={() => start('成员详情', m.id)}>
+                        <Avatar.Member decorative memberId={m.id} name={memberName(m)} />
                         <span className="om-member-info">
                           <span>
                             {memberName(m)}
@@ -282,7 +295,7 @@ export function OrganizationMembers({
                             {manager && ' · 上级 ' + manager.name}
                           </small>
                         </span>
-                      </button>
+                      </Button>
                     </td>
                     <td title={joined}>{joined}</td>
                     <td>{m.status === 'active' ? '正常' : m.suspended ? '已禁用' : '已离职'}</td>
@@ -290,7 +303,7 @@ export function OrganizationMembers({
                 );
               })}
             </tbody>
-          </table>
+          </DataTable>
           {!rows.length && <p>没有符合条件的成员</p>}
         </div>
       </div>

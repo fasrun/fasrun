@@ -1584,6 +1584,9 @@ button.fr-tag:focus-visible,.fr-tag-remove:focus-visible{outline:2px solid var(-
 
 
 
+.fr-native-select{font:var(--fasrun-type-body-sm);min-height:var(--fasrun-control-height);padding-inline:var(--fasrun-space-2);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-control);border-radius:var(--fasrun-radius-control)}
+.fr-native-select:focus-visible{box-shadow:var(--fasrun-focus-ring)}
+
 :is(button,a).fr-btn[data-fasrun-button-variant=subtle]:not(:disabled,[aria-disabled=true]){
  --surface:var(--fasrun-bg-subtle);border-color:transparent;
 }
@@ -1953,6 +1956,8 @@ input[data-fr-input=default][aria-invalid=true],
   border:1px solid var(--fr-input-border);cursor:pointer;
 }
 :is(button,a).fr-btn[hidden]{display:none}
+.fr-btn[data-embedded]{font:inherit;white-space:normal;box-sizing:border-box;padding:0;border:0;gap:var(--fasrun-space-1);border-radius:var(--fasrun-radius-control)}
+.fr-btn[data-embedded][data-fasrun-button-variant=rimless]{color:inherit}
 .fr-btn-icon {display:inline-flex;align-items:center;pointer-events:none}
 .fr-btn :where(.fr-btn-icon svg,svg[width="24"]){width:16px;height:16px;flex:none}
 .fr-btn:is([data-button-size=sm],[data-button-size=xs]) :where(.fr-btn-icon svg,svg[width="24"]){width:14px;height:14px}
@@ -2425,6 +2430,20 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 @layer fasrun.patterns {
 
 
+.fr-detail-title{font:var(--fasrun-type-section-title)}
+.fr-detail-subtitle{font:var(--fasrun-type-caption);color:var(--fasrun-color-text-muted)}
+.fr-detail-tabs{position:sticky;top:0;background:var(--fasrun-bg-surface);z-index:1;margin-bottom:var(--fasrun-space-4)}
+.fr-section-card,.fr-metric-card{display:grid;min-width:0;align-content:start;gap:var(--fasrun-space-4);padding:var(--fasrun-card-padding);border:1px solid var(--fasrun-border-default);border-radius:var(--fasrun-radius-card);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary)}
+.fr-section-card>.fr-inline>.fr-stack>h2{margin:0;font:var(--fasrun-type-card-title)}
+.fr-stat-strip{display:grid;gap:var(--fasrun-space-3);grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.fr-metric-card{text-align:start;gap:var(--fasrun-space-2);font:var(--fasrun-type-label);overflow-wrap:anywhere}
+.fr-metric-label,.fr-metric-figures{display:flex;gap:var(--fasrun-space-2);align-items:center}
+.fr-metric-figures{align-items:baseline;flex-wrap:wrap}
+.fr-metric-value{font:var(--fasrun-type-metric)}
+.fr-metric-delta{font:var(--fasrun-type-caption);color:var(--fr-delta)}
+.fr-result.fr-state-compact{padding:var(--fasrun-space-3);gap:var(--fasrun-space-1)}
+.fr-result.fr-state-compact>svg{width:var(--fasrun-space-6);height:var(--fasrun-space-6)}
+
 .fr-pattern-section,.fr-pattern-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);align-items:start;gap:var(--fasrun-space-4)}
 .fr-pattern-row{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center}
 .fr-setting-fields{display:grid;min-width:0;gap:var(--fasrun-space-4)}
@@ -2435,6 +2454,10 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-datatable,.fr-filterbar{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:var(--fasrun-space-2)}
 .fr-datatable-scroll{overflow:auto;max-height:inherit}
 .fr-datatable-scroll:has(>table[data-sticky=true]){max-height:65vh}
+:where(table[data-fr-table]){width:100%;border-collapse:collapse;color:var(--fasrun-color-text-primary);font:var(--fasrun-type-body-sm)}
+:where(table[data-fr-table]>thead>tr>th){font:var(--fasrun-type-label);text-align:start;background:var(--fasrun-table-header-bg);height:var(--fasrun-table-header-h)}
+:where(table[data-fr-table]>tbody>tr>td){height:var(--fasrun-table-row-h);border-bottom:1px solid var(--fasrun-border-default)}
+:where(table[data-fr-table]>tbody>tr:hover){background:var(--fasrun-table-row-hover)}
 .fr-datatable table{width:100%;border-spacing:0;font:var(--fasrun-type-body);color:var(--fasrun-color-text-primary)}
 .fr-datatable :is(td,th){height:var(--fasrun-table-row-h);padding:0 var(--fasrun-space-3);border-bottom:1px solid var(--fasrun-border-default);text-align:start}
 .fr-datatable th{height:var(--fasrun-table-header-h);background:var(--fasrun-table-header-bg);font:var(--fasrun-type-label)}

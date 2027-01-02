@@ -1,3 +1,5 @@
+import { Textarea, SectionCard, Button, Dialog, ConfirmDialog, Loading, SlideOverDrawer } from '@fasrun/ui';
+import workStyles from './TenantWorks.module.css';
 import { SafeFilterBar } from '@fasrun/frontend-app';
 import { governanceShortcuts } from './config-window.js';
 import {
@@ -25,7 +27,6 @@ import {
   type OrchestrationActions,
   type ProactiveObservationRecord,
 } from '@fasrun/plugin-orchestration-web';
-import { Button, Dialog, ConfirmDialog, Loading, SlideOverDrawer } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import {
   TodoConflict,
@@ -297,7 +298,8 @@ function useProactiveTriage({
           <p>{target.title}</p>
           <label>
             忽略原因
-            <textarea
+            <Textarea
+              showCount={false}
               className="field-input"
               required
               maxLength={500}
@@ -856,17 +858,7 @@ export function TenantWorks({
     }
     if (!canCreate || !props.repos.length)
       return (
-        <section
-          style={{
-            maxWidth: 520,
-            margin: '64px auto',
-            padding: 32,
-            border: '1px solid var(--fasrun-color-border)',
-            borderRadius: 12,
-            background: 'var(--fasrun-color-surface)',
-            textAlign: 'center',
-          }}
-        >
+        <SectionCard className={workStyles['unavailable']}>
           <h1>新建工作</h1>
           {canCreate ? (
             <>
@@ -877,7 +869,7 @@ export function TenantWorks({
             <p>当前账号无发起工作权限。</p>
           )}
           <Button onClick={() => navigate('/works')}>返回我的工作</Button>
-        </section>
+        </SectionCard>
       );
     return (
       <WorkWizard
@@ -1046,7 +1038,7 @@ export function TenantWorks({
               {exec.error && (
                 <span role="alert">
                   {exec.error}
-                  <button onClick={exec.refresh}>重试</button>
+                  <Button onClick={exec.refresh}>重试</Button>
                 </span>
               )}
             </>

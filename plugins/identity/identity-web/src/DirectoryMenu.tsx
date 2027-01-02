@@ -1,5 +1,5 @@
+import { Button, EllipsisVertical } from '@fasrun/ui';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { EllipsisVertical } from '@fasrun/ui';
 
 type Action = { label: string; run: () => void };
 
@@ -34,7 +34,9 @@ export function DirectoryMenu({ label, actions, disabled }: { label: string; act
   if (!actions.length) return null;
   return (
     <>
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         disabled={disabled}
         className="directory-more"
@@ -57,7 +59,7 @@ export function DirectoryMenu({ label, actions, disabled }: { label: string; act
         }}
       >
         <EllipsisVertical size={16} />
-      </button>
+      </Button>
       {open && (
         <div
           role="menu"
@@ -86,7 +88,9 @@ export function DirectoryMenu({ label, actions, disabled }: { label: string; act
           }}
         >
           {actions.map((action) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               role="menuitem"
               type="button"
               key={action.label}
@@ -97,7 +101,7 @@ export function DirectoryMenu({ label, actions, disabled }: { label: string; act
               }}
             >
               {action.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
 import {
+  Radio,
+  Checkbox,
   ConfigSkeleton,
   TabBar,
   Tag,
@@ -16,6 +17,7 @@ import {
   ProviderLogo,
   Input,
 } from '@fasrun/ui';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AccountProviders } from '@fasrun/plugin-identity-common';
 import { configError, type OrganizationInfoProps } from './ScopeInfoPage.js';
 import { SettingSwitch } from './OrganizationSecurity.js';
@@ -152,9 +154,9 @@ function IntegrationCard({
         )}
       </div>
       <footer>
-        <button type="button" className="oa-details-link" onClick={onOpen}>
+        <Button variant="rimless" embedded type="button" className="oa-details-link" onClick={onOpen}>
           查看详情 <ChevronRight size={14} />
-        </button>
+        </Button>
       </footer>
     </article>
   );
@@ -209,7 +211,9 @@ function Credential({
 
           placeholder={configured ? '已配置，留空不修改' : required ? '请输入' : '选填'}
         />
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="oa-reveal"
 
@@ -218,7 +222,7 @@ function Credential({
           onClick={() => reveal(!visible)}
         >
           <Eye size={15} />
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -554,8 +558,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             <p>提交后无法更改版本。</p>
             {bases.map((url, n) => (
               <label key={url} className="fr-form-radio">
-                <input
-                  type="radio"
+                <Radio
+                  labelled
+
                   name="version"
                   checked={base === url}
                   disabled={!!item?.integrationId}
@@ -664,8 +669,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               <h4>事件与卡片回调</h4>
               {(['websocket', 'webhook'] as const).map((value) => (
                 <label className="fr-form-radio" key={value}>
-                  <input
-                    type="radio"
+                  <Radio
+                    labelled
+
                     name="connectionMode"
                     value={value}
                     checked={mode === value}
@@ -689,8 +695,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   )}
                   {(item?.hasVerificationToken || item?.hasEncryptKey) && (
                     <label className="oa-clear">
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         checked={clearCallbacks}
                         onChange={(e) => setClearCallbacks(e.target.checked)}
                       />
@@ -755,9 +762,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   }
   const available = options.filter((provider) => !installed.includes(provider));
   const help = (
-    <button type="button" onClick={() => show('帮助手册')}>
+    <Button type="button" onClick={() => show('帮助手册')}>
       帮助手册 <ExternalLink size={14} />
-    </button>
+    </Button>
   );
   return (
     <OverlayPortal>
@@ -766,9 +773,16 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           <div className={isFeishu ? 'oa-detail oa-feishu' : 'oa-detail'} data-fasrun-form="settings">
             {isFeishu ? (
               <>
-                <button className="oa-back" type="button" disabled={busy} onClick={() => enter()}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="oa-back"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => enter()}
+                >
                   <ArrowLeft size={15} /> 返回账号集成列表
-                </button>
+                </Button>
                 <div className="oa-overview">
                   <div className="oa-identity">
                     <Logo provider="feishu" />
@@ -790,9 +804,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               </>
             ) : (
               <h2>
-                <button type="button" disabled={busy} onClick={() => enter()}>
+                <Button type="button" disabled={busy} onClick={() => enter()}>
                   账号集成
-                </button>
+                </Button>
                 <ChevronRight size={16} /> Slack
               </h2>
             )}
@@ -822,9 +836,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 </li>
                 <li>
                   <span>在 Fasrun 中填写应用凭据，保存并测试连接。</span>
-                  <button type="button" disabled={busy} onClick={editConnection}>
+                  <Button type="button" disabled={busy} onClick={editConnection}>
                     编辑配置 <ExternalLink size={14} />
-                  </button>
+                  </Button>
                 </li>
               </ol>
               {isFeishu ? (
@@ -922,9 +936,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                           <span>Encrypt Key · {item?.hasEncryptKey ? '已配置' : '未配置'}</span>
                         </>
                       )}
-                      <button type="button" disabled={busy} onClick={editConnection}>
+                      <Button type="button" disabled={busy} onClick={editConnection}>
                         编辑回调配置 <ChevronRight size={14} />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -1032,7 +1046,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   </h3>
                   <div>
                     {available.map((k) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         className="oa-platform"
                         aria-label={'添加' + labels[k]}
@@ -1045,7 +1061,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                           <span>{k === 'feishu' ? '通讯录同步、消息通知与卡片回调' : '工作区授权与通讯录同步'}</span>
                         </span>
                         <Plus size={16} />
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>

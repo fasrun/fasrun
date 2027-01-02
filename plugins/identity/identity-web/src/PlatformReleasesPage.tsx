@@ -1,3 +1,4 @@
+import { DataTable, Alert, Button, Input, Select, SlideOverDrawer, Textarea, Plus } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import {
   CreatePlatformReleaseInputSchema,
@@ -5,7 +6,6 @@ import {
   type PlatformIncompatibleNode,
   type PlatformReleaseRecord,
 } from '@fasrun/plugin-identity-common';
-import { Alert, Button, Input, Select, SlideOverDrawer, Textarea, Plus } from '@fasrun/ui';
 import { XINGHE_PLATFORM_RELEASES } from './xinghe-platform-data.js';
 
 export interface PlatformReleasesPageProps {
@@ -124,7 +124,7 @@ export function PlatformReleasesPage({
               <>
                 <Alert tone="warning">有 {incompatibleMachines.length} 个执行节点超出兼容区间，请在升级前核对。</Alert>
                 <div className="pa-scroll">
-                  <table>
+                  <DataTable>
                     <thead>
                       <tr>
                         <th>所属组织</th>
@@ -143,7 +143,7 @@ export function PlatformReleasesPage({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </DataTable>
                 </div>
               </>
             ) : (
@@ -157,7 +157,7 @@ export function PlatformReleasesPage({
       <section className="pa-panel">
         <h2>发布清单</h2>
         <div className="pa-scroll pa-releases">
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 <th>组件版本</th>
@@ -198,7 +198,7 @@ export function PlatformReleasesPage({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
         {!latest && <p>暂无发布记录</p>}
       </section>

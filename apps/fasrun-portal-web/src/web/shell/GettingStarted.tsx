@@ -250,13 +250,13 @@ export function GettingStarted({
           <ol>
             {g.steps.map((s, i) => (
               <li key={s.id}>
-                <button onClick={() => g.open(i)}>
+                <Button onClick={() => g.open(i)}>
                   <strong>
                     <b>0{i + 1}</b>
                     {s.title}
                   </strong>
                   <span>{s.description}</span>
-                </button>
+                </Button>
               </li>
             ))}
           </ol>
@@ -265,9 +265,9 @@ export function GettingStarted({
     );
   if (g.mode === 'mini')
     return (
-      <button className="fr-guide-mini" onClick={() => g.open()}>
+      <Button variant="rimless" embedded className="fr-guide-mini" onClick={() => g.open()}>
         启航向导 {g.done.length}/4
-      </button>
+      </Button>
     );
   if (!g.mode) return null;
   return (
@@ -305,14 +305,16 @@ export function GettingStarted({
         <ol>
           {g.steps.map((s, i) => (
             <li key={s.id}>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 aria-current={i === g.index ? 'step' : undefined}
                 data-complete={g.done.includes(i)}
                 onClick={() => g.open(i)}
               >
                 <b>{g.done.includes(i) ? <Check size={14} /> : i + 1}</b>
                 {s.title}
-              </button>
+              </Button>
             </li>
           ))}
         </ol>

@@ -1,0 +1,5 @@
+@layer fasrun.page {
+  .trigger {
+    color: var(--fasrun-color-danger-text);
+  }
+}

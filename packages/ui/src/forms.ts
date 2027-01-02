@@ -54,6 +54,9 @@ button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
 
 export const FORM_RULES = `
+.fr-native-select{font:var(--fasrun-type-body-sm);min-height:var(--fasrun-control-height);padding-inline:var(--fasrun-space-2);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-control);border-radius:var(--fasrun-radius-control)}
+.fr-native-select:focus-visible{box-shadow:var(--fasrun-focus-ring)}
+
 :is(button,a).fr-btn[data-fasrun-button-variant=subtle]:not(:disabled,[aria-disabled=true]){
  --surface:var(--fasrun-bg-subtle);border-color:transparent;
 }

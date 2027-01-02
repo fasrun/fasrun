@@ -1,3 +1,4 @@
+import { DataTable, ConfigSkeleton, Input, Button, ConfirmDialog, Dialog, Plus, Avatar } from '@fasrun/ui';
 import { DirectoryMenu } from './DirectoryMenu.js';
 import {
   TeamMemberPicker,
@@ -7,7 +8,6 @@ import {
   type PickerGroup,
 } from './TeamMemberPicker.js';
 import { useEffect, useState } from 'react';
-import { ConfigSkeleton, Input, Button, ConfirmDialog, Dialog, Plus, UserAvatar } from '@fasrun/ui';
 import type { TeamInfoProps } from './TeamInfoPage.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 
@@ -149,7 +149,9 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
         <DirectorySearch label="搜索用户组" value={filter} change={setFilter} />
         {groups.map((g) => (
           <div key={g.id} className="team-group-row" data-active={group?.id === g.id}>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               disabled={busy}
               aria-pressed={g.id === group?.id}
@@ -160,7 +162,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
               }}
             >
               {g.name}
-            </button>
+            </Button>
             <DirectoryMenu
               label={'用户组操作 ' + g.name}
               disabled={busy}
@@ -185,7 +187,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
                 添加成员
               </Button>
             </header>
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   <th>用户名</th>
@@ -199,7 +201,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
                   <tr key={m.id}>
                     <td>
                       <span>
-                        <UserAvatar memberId={m.id} name={m.name} decorative />
+                        <Avatar.Member memberId={m.id} name={m.name} decorative />
                         {m.name}
                       </span>
                     </td>
@@ -213,7 +215,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
             {!visible.length && <p>{search ? '没有匹配的成员' : '暂无成员'}</p>}
           </>
         ) : (

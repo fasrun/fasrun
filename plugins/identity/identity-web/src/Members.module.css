@@ -1,0 +1,1236 @@
+@layer fasrun.page {
+  :global(.mi) {
+    display: grid;
+    gap: 16px;
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.mi) h1,
+  :global(.mi) h2 {
+    margin: 0;
+    font: var(--fasrun-type-page-title);
+  }
+  :global(.mi) h2 {
+    font: var(--fasrun-type-section-title);
+  }
+  :global(.mi) nav,
+  :global(.mi-row),
+  :global(.mi-roles) {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  :global(.mi-row) {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  :global(.mi-row):last-child {
+    border: 0;
+  }
+  :global(.mi-grow) {
+    flex: 1;
+    min-width: 160px;
+    overflow-wrap: anywhere;
+  }
+  :global(.mi) small {
+    display: block;
+    color: var(--fasrun-color-text-muted);
+    margin-top: 4px;
+    line-height: 1.6;
+  }
+  :global(.mi) nav {
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  :global(.mi) button[data-embedded]:not([class*='mi-']),
+  :global(.mi-risk),
+  :global(.mi) nav button {
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font: inherit;
+  }
+  :global(.mi) nav button {
+    padding: 12px;
+  }
+  :global(.mi-roles) {
+    max-width: 42%;
+  }
+  :global(.mi) b,
+  :global(.mi-roles) span,
+  :global(.mi) em {
+    background: var(--fasrun-color-surface-elevated);
+    padding: 3px 9px;
+    border-radius: var(--fasrun-radius, 3px);
+    font-size: var(--fasrun-font-size-xs);
+    font-style: normal;
+  }
+  :global(.mi-row) > :is(input[data-fr-input='default'], :global(.fr-input)) {
+    flex: 1 1 160px;
+  }
+  :global(.mi) textarea,
+  :global(.mi) select {
+    box-sizing: border-box;
+    font: inherit;
+    padding: 9px 10px;
+    color: inherit;
+    border: 1px solid var(--fasrun-border-control);
+    border-radius: var(--fasrun-radius, 3px);
+    background: var(--fasrun-bg-surface);
+  }
+  :global(.mi-panel) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :global(.mi-checks) fieldset,
+  :global(.mi-panel) fieldset,
+  :global(.mi-panel) nav,
+  .directory nav {
+    display: flex;
+    align-items: center;
+    gap: var(--fasrun-space-2);
+    flex-wrap: wrap;
+  }
+  :global(.mi-panel) fieldset {
+    border: 1px solid var(--fasrun-border-default);
+    padding: var(--fasrun-space-3);
+    border-radius: var(--fasrun-radius, 3px);
+  }
+  :global(.mi-panel) label {
+    min-width: 0;
+  }
+  :global(.mi-panel) select,
+  :global(.mi-panel) input {
+    max-width: 100%;
+  }
+  :global(.mi-breadcrumb) {
+    padding: var(--fasrun-space-2) var(--fasrun-space-4);
+    border-bottom: 1px solid var(--fasrun-border-default);
+    background: var(--fasrun-bg-surface);
+  }
+  :global(.mi-matrix) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    overflow: auto;
+    padding: var(--fasrun-space-4);
+    gap: var(--fasrun-space-4);
+  }
+  :global(.mi-matrix) section > div {
+    display: flex;
+    justify-content: space-between;
+    padding-block: var(--fasrun-space-2);
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  :global(.mi-matrix) span {
+    color: var(--fasrun-color-primary);
+  }
+  :global(.mi) :global(.tm-branch) small {
+    margin: 0;
+    max-width: 30%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  @media (hover: hover) {
+    :global(.mi) :global(.tm-branch):not(:hover, :focus-within) > button[title],
+    :global(.mi) :global(.tm-branch):not(:hover, :focus-within) > button[aria-label^='添加'] {
+      opacity: 0;
+    }
+  }
+  :global(.mi-panel) form,
+  :global(.mi) label:not(:has([type='checkbox'])) {
+    display: grid;
+    gap: 12px;
+  }
+  :global(.mi-panel) header,
+  :global(.mi-panel) footer {
+    position: sticky;
+    top: 0;
+    background: var(--fasrun-bg-surface);
+    padding: 18px 0;
+  }
+  :global(.mi-panel) footer {
+    bottom: 0;
+    top: auto;
+    text-align: right;
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  :global(.mi) fieldset {
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    display: grid;
+    gap: 9px;
+  }
+  :global(.mi) :global(.mi-risk),
+  :global(.mi) [role='alert'] {
+    color: var(--fasrun-color-danger);
+  }
+  :global(.mi) [role='status'],
+  :global(.mi) [role='alert'] {
+    padding: 12px;
+    background: var(--fasrun-color-surface-elevated);
+    border-radius: var(--fasrun-radius, 3px);
+    overflow-wrap: anywhere;
+  }
+  :global(.mi).invite {
+    max-width: 460px;
+    margin: 10vh auto;
+    padding: 28px;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+  }
+  :global(.mi).invite form {
+    display: grid;
+    gap: 14px;
+  }
+  @media (max-width: 700px) {
+    :global(.mi-roles) {
+      max-width: 100%;
+    }
+    :global(.mi-row) {
+      align-items: start;
+    }
+    :global(.mi) nav button {
+      padding: 9px 5px;
+    }
+  }
+
+  :global(.fr-shell) :global(.fr-content):has(> .directory) {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :global(.fr-list-page).directory {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    font: inherit;
+    font-size: var(--fasrun-font-size-sm);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    color: var(--fasrun-color-text-primary);
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    container-type: inline-size;
+  }
+  .directory * {
+    box-sizing: border-box;
+  }
+  .directory :global(.page-tabs-nav) {
+    display: flex;
+    gap: 6px;
+    background: var(--fasrun-bg-surface);
+    padding-left: 10px;
+    overflow: auto;
+  }
+  .directory :global(.page-tabs-nav) button {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 12px;
+    white-space: nowrap;
+  }
+  .directory :global(.page-tabs-nav) span {
+    margin-left: 6px;
+    font-size: var(--fasrun-font-size-2xs);
+  }
+  :global(.fr-shell) :global(.works-toolbar) :global(.mi-top-tabs) {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  :global(.fr-shell) :global(.mi-top-tabs) button {
+    flex: none;
+  }
+  :global(.fr-shell)[data-toolbar='members'] :global(.works-toolbar) > button {
+    order: 1;
+  }
+  .panel {
+    display: flex;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  :global(.mi-sheet) {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: auto;
+    flex: 1;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    box-shadow: var(--fasrun-shadow-sm);
+  }
+  :global(.mi-sheet) h2,
+  :global(.mi-sheet) h3 {
+    margin: 0 auto 0 0;
+    font-size: var(--fasrun-font-size-md);
+    line-height: 22px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  :global(.mi-sheet) > header,
+  :global(.mi-filters) {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    min-height: 49px;
+    flex: none;
+    padding: 9px 20px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  :global(.mi-filters) {
+    justify-content: flex-end;
+    gap: 14px;
+  }
+  :global(.mi-sheet) button {
+    cursor: pointer;
+  }
+  :global(.mi-sheet) > header [data-fasrun-button-variant='primary'] {
+    height: 30px;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.mi-sheet) :global(.mi-row-actions) select {
+    font: inherit;
+    font-size: var(--fasrun-font-size-xs);
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--fasrun-radius, 3px);
+    white-space: nowrap;
+  }
+  :global(.mi-sheet) :global(.mi-row-actions) button {
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.mi-filters) button:global(.fr-select)[role='combobox'] {
+    height: 28px;
+    padding-inline: 8px;
+    font-size: var(--fasrun-font-size-sm);
+    border-radius: var(--fasrun-radius, 3px);
+    background: var(--fasrun-bg-surface);
+    box-shadow: none;
+  }
+  :global(.mi-search) {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    padding: 0 9px;
+    width: clamp(200px, 24cqi, 300px);
+    max-width: 100%;
+    height: 28px;
+    border-radius: var(--fasrun-radius, 3px);
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.mi-sheet) :global(.mi-search) input[type='search'] {
+    border: 0;
+    outline: 0;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    flex: 1;
+    font: inherit;
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.mi-tree) {
+    flex: none;
+    width: clamp(192px, 19cqi, 272px);
+    padding: 0 0 12px;
+  }
+  :global(.mi-tree) h2 {
+    padding: 14px 18px 8px;
+  }
+  :global(.mi-tree) :global(.mi-search) {
+    width: auto;
+    flex: none;
+    margin: 4px 18px 14px;
+  }
+  :global(.mi-tree) p {
+    margin: 0 18px 16px;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.mi-tree) button,
+  :global(.mi-edit),
+  :global(.mi-link) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: none;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  :global(.mi-tree) button {
+    border-left: 3px solid transparent;
+    padding: 7px 16px;
+    overflow-wrap: anywhere;
+    flex: none;
+  }
+  :global(.mi-tree) button span {
+    margin-left: auto;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.mi-tree) :global(.mi-unit) {
+    padding-left: 35px;
+  }
+  :global(.mi-tree) svg {
+    color: var(--fasrun-color-primary);
+    flex: none;
+  }
+  :global(.mi-tree) button:hover,
+  :global(.mi-sheet) tbody tr:hover,
+  :global(.mi-edit):hover {
+    background: var(--fasrun-bg-subtle);
+  }
+  :global(.mi-tree) button[aria-pressed='true'] {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary);
+    border-color: var(--fasrun-color-primary);
+    font-weight: 500;
+  }
+  :global(.mi-root),
+  :global(.mi-team-grid) header,
+  :global(.mi-name),
+  :global(.mi-row-actions) {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  :global(.mi-root) button {
+    padding-inline: 6px;
+  }
+  :global(.mi-root) button + button {
+    flex: 1;
+  }
+  :global(.mi-name) {
+    gap: 10px;
+    font-weight: 500;
+    min-width: 96px;
+  }
+  :global(.mi-people) :global(.mi-roles) {
+    display: flex;
+    max-width: none;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  :global(.mi-people) :global(.mi-roles) > span {
+    border-radius: var(--fasrun-radius, 3px);
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-secondary);
+    font: inherit;
+    font-size: var(--fasrun-font-size-xs);
+    padding: 2px 6px;
+  }
+  :global(.mi-row-actions) {
+    justify-content: flex-end;
+    white-space: nowrap;
+  }
+  :global(.mi-table-wrap) {
+    min-height: 0;
+    overflow: auto;
+    flex: 1;
+  }
+  :global(.mi-table-wrap) table {
+    font: inherit;
+    color: inherit;
+    width: 100%;
+    border-spacing: 0;
+    text-align: left;
+  }
+  :global(.mi-table-wrap) th,
+  :global(.mi-table-wrap) td {
+    padding: 10px 12px;
+    height: 49px;
+    font-size: var(--fasrun-font-size-sm);
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    overflow-wrap: anywhere;
+    min-width: 118px;
+  }
+  :global(.mi-table-wrap) th {
+    position: sticky;
+    top: 0;
+    background: color-mix(in srgb, var(--fasrun-bg-subtle) 40%, var(--fasrun-bg-surface));
+    height: 40px;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-2xs);
+    font-weight: 600;
+    white-space: nowrap;
+    z-index: 1;
+  }
+  :global(.mi-table-wrap) td:nth-child(2) {
+    min-width: 168px;
+  }
+  :global(.mi-table-wrap) th:nth-child(5) {
+    text-align: right;
+  }
+  :global(.mi-sheet) :global(.mi-empty) {
+    text-align: center;
+    color: var(--fasrun-color-text-muted);
+    margin: 52px auto;
+  }
+  :global(.mi-info) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 20px 0;
+    border: 1px solid var(--fasrun-border-default);
+    border-left: 3px solid var(--fasrun-color-primary);
+    border-radius: var(--fasrun-radius, 3px);
+    padding: 10px 14px;
+    color: var(--fasrun-color-text-secondary);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  :global(.mi-info) svg,
+  :global(.mi-sheet) :global(.mi-link) {
+    color: var(--fasrun-color-primary);
+  }
+  :global(.mi-team-grid) {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+    padding: 18px 20px;
+  }
+  :global(.mi-team-grid) article {
+    padding: 14px 16px 10px;
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    background: var(--fasrun-bg-surface);
+  }
+  :global(.mi-team-grid) article:hover {
+    border-color: var(--fasrun-border-strong);
+    box-shadow: var(--fasrun-shadow-sm);
+  }
+  :global(.mi-team-grid) p {
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-muted);
+    margin: 4px 0 19px;
+  }
+  :global(.mi-team-grid) :global(.mi-link) {
+    width: 100%;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--fasrun-border-default);
+    margin-bottom: 10px;
+    font-size: var(--fasrun-font-size-sm);
+  }
+  :global(.mi-team-grid) article > [data-fasrun-button-variant] {
+    margin-right: 6px;
+  }
+  :global(.mi-team-grid) :global(.mi-risk) {
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.mi-tools-panel) {
+    padding: 16px;
+  }
+  @container (max-width:760px) {
+    .panel {
+      flex-direction: column;
+    }
+    :global(.mi-tree) {
+      width: 100%;
+      max-height: 180px;
+    }
+    :global(.mi-sheet) > header,
+    :global(.mi-filters) {
+      padding-inline: 10px;
+    }
+    :global(.mi-sheet) :global(.mi-search) {
+      flex: 1 1 180px;
+    }
+    :global(.mi-tree) :global(.mi-search) {
+      flex: none;
+    }
+    :global(.mi-sheet) h2 {
+      font-size: var(--fasrun-font-size-md);
+    }
+  }
+
+  .directory :global(.tm-layout) {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    box-shadow: var(--fasrun-shadow-sm);
+  }
+  :global(.config-content) > .directory :global(.tm-layout) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .directory :is(:global(.tm-tree), :global(.tm-main)) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+  }
+  .directory :global(.tm-tree) {
+    flex: none;
+    width: 252px;
+    border-right: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-tree) header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px 8px 16px;
+    flex: none;
+    min-height: 49px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-tree) header > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .directory :global(.tm-tree) h2 {
+    font-weight: 600;
+    font-size: var(--fasrun-font-size-md);
+    line-height: 1.5;
+    margin: 0;
+  }
+  .directory :global(.tm-tree) p {
+    font-size: var(--fasrun-font-size-xs);
+    line-height: 20px;
+    color: var(--fasrun-color-text-muted);
+    margin: 0;
+  }
+  .directory :global(.tm-nodes) {
+    padding: 10px;
+    overflow: auto;
+    flex: 1;
+  }
+  .directory :global(.tm-nodes) hr {
+    border: 0;
+    border-top: 1px solid var(--fasrun-border-default);
+    margin: 10px 0;
+  }
+  .directory :global(.tm-layout) button,
+  .directory :global(.tm-tools) button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 0;
+    background: none;
+    border-radius: var(--fasrun-radius, 3px);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 0 8px;
+    height: 28px;
+  }
+  .directory :global(.tm-layout) button:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .directory :global(.tm-layout) :is(button, input, select):focus-visible {
+    outline: 2px solid var(--fasrun-color-primary);
+    outline-offset: -2px;
+  }
+  .directory :global(.tm-layout) button:hover:not(:disabled) {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-nodes) :is(:global(.tm-root), :global(.tm-node)) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
+    height: 34px;
+    font-size: var(--fasrun-font-size-sm);
+    border-radius: var(--fasrun-radius, 3px);
+    color: var(--fasrun-color-text-secondary);
+  }
+  .directory :global(.tm-node) span:first-of-type,
+  .directory :global(.tm-main) h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .directory :global(.tm-node) svg {
+    flex: none;
+    color: var(--fasrun-color-text-muted);
+  }
+  .directory :global(.tm-node) span:last-child {
+    margin-left: auto;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  .directory :global(.tm-root) :global(.tm-node) {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .directory :global(.tm-root) > button:not(:global(.tm-node)) {
+    padding: 0;
+    width: 26px;
+  }
+  .directory :global(.tm-branch):not(:has(> button[aria-expanded]:not(:global(.directory-more)))) {
+    padding-inline-start: 26px;
+  }
+  :is(.directory, .editor) :global(.tm-badges) > span:not(:has(> span)) {
+    padding: 2px 7px;
+    color: var(--fasrun-color-primary);
+    background: var(--fasrun-color-primary-bg);
+  }
+  .directory :global(.tm-branches) :global(.tm-branches) {
+    padding-inline-start: var(--fasrun-space-3);
+  }
+  .directory :global(.tm-scroll) td summary {
+    color: var(--fasrun-color-primary);
+    cursor: pointer;
+  }
+  .directory :global(.tm-nodes):not(:global(.tm-team-tree)) :global(.tm-branches) svg {
+    color: var(--fasrun-color-primary);
+  }
+  .directory
+    :global(.tm-nodes):not(:global(.tm-team-tree))
+    :is([data-active='true'], [aria-pressed='true'], [aria-pressed='true']:hover) {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary);
+    font-weight: 600;
+  }
+  .directory :global(.tm-node)[aria-pressed='true'] :is(svg, span) {
+    color: inherit;
+  }
+  /* The team directory uses a single hierarchy with the count next to its label. */
+  :global(.tm-nodes.tm-team-tree) {
+    padding: 10px 8px;
+    --tree-text: color-mix(in srgb, var(--fasrun-color-text-primary) 69%, var(--fasrun-bg-surface));
+  }
+  .directory :global(.tm-team-tree) :is(:global(.tm-root), :global(.tm-node)) {
+    font-size: var(--fasrun-font-size-md);
+    gap: 5px;
+    color: var(--tree-text);
+  }
+  .directory :global(.tm-team-tree) :global(.tm-root) {
+    padding-inline: 10px 4px;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-root) > button:not(:global(.tm-node), :global(.directory-more)) {
+    width: 18px;
+    flex: none;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-root) > button[aria-expanded]:not(:global(.directory-more)) {
+    color: var(--tree-text);
+  }
+  .directory :global(.tm-team-tree) button[aria-expanded]:not(:global(.directory-more)) svg {
+    stroke-width: 3;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-node) svg {
+    color: color-mix(in srgb, var(--fasrun-color-primary) 55%, var(--fasrun-bg-surface));
+  }
+  .directory :global(.tm-team-tree) :global(.tm-node) span:last-child {
+    margin: 0;
+    font: inherit;
+    color: inherit;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-branches) {
+    padding-inline-start: 21px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-branches) > :global(.tm-node) {
+    padding-inline: 10px 4px;
+  }
+  .directory :global(.tm-team-tree) :global(.tm-branches) > :global(.tm-node):before,
+  .directory
+    :global(.tm-team-tree)
+    :global(.tm-branch):not(:has(> button[aria-expanded]:not(:global(.directory-more)))):before {
+    content: '';
+    flex: none;
+    width: 18px;
+    height: 4px;
+    background: radial-gradient(circle, var(--fasrun-border-strong) 2px, transparent 2px);
+  }
+  .directory :global(.tm-team-tree) :global(.tm-root) :global(.tm-node) {
+    background: transparent;
+    color: inherit;
+  }
+  .directory
+    :global(.tm-team-tree)
+    :is(:global(.tm-root):has([aria-pressed='true']), :global(.tm-branches) > :global(.tm-node)[aria-pressed='true']) {
+    background: color-mix(in srgb, var(--fasrun-color-primary) 12%, var(--fasrun-bg-surface));
+    color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-team-tree) :global(.tm-root):not(:has([aria-pressed='true'])):hover {
+    background: var(--fasrun-bg-subtle);
+  }
+  .directory :global(.tm-team-tree) :global(.tm-empty-branch) {
+    margin: 4px 0 6px 34px;
+    color: var(--fasrun-color-text-muted);
+  }
+  .directory :global(.tm-main) {
+    flex: 1;
+  }
+  .directory :global(.tm-main) > header,
+  .directory :global(.tm-main) > footer,
+  .directory :global(.tm-bar),
+  .directory :global(.tm-batch) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    flex: none;
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-main) > header {
+    min-height: 49px;
+    padding-block: 8px;
+  }
+  .directory :global(.tm-heading) {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+  }
+  .directory :global(.tm-heading) button {
+    flex: none;
+    width: 28px;
+    padding: 0;
+    margin-left: -6px;
+  }
+  .directory :global(.tm-main) h2 {
+    font-size: var(--fasrun-font-size-md);
+    font-weight: 600;
+    line-height: 24px;
+    margin: 0;
+  }
+  .directory :global(.tm-tools),
+  .directory :global(.tm-main) > footer > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .directory :global(.tm-tools) button,
+  .directory :global(.tm-layout) :global(.tm-primary),
+  .directory :global(.tm-scroll) button {
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-layout) button:global(.tm-primary) {
+    color: var(--fasrun-bg-surface);
+    background: var(--fasrun-color-primary);
+    padding: 0 12px;
+  }
+  .directory :global(.tm-layout) button:global(.tm-primary):hover:not(:disabled) {
+    background: var(--fasrun-color-primary);
+    color: var(--fasrun-bg-surface);
+    filter: brightness(0.93);
+  }
+  .directory :global(.tm-bar) {
+    justify-content: flex-end;
+    gap: 8px;
+    padding-block: 9px;
+  }
+  .directory :global(.tm-bar) strong {
+    margin-right: auto;
+  }
+  .directory :global(.tm-bar) strong span {
+    padding: 2px 7px;
+    background: var(--fasrun-bg-subtle);
+    border-radius: var(--fasrun-radius-full);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .directory :global(.tm-bar) label {
+    position: relative;
+    width: 240px;
+  }
+  .directory :global(.tm-bar) button:global(.fr-select) {
+    width: 142px;
+    justify-content: space-between;
+  }
+  .directory :global(.tm-bar) button:global(.fr-select):first-of-type {
+    width: 120px;
+  }
+  .directory :global(.tm-bar) label svg {
+    position: absolute;
+    left: 11px;
+    top: 9px;
+    color: var(--fasrun-color-text-muted);
+  }
+  .directory :global(.tm-bar) button:global(.fr-select) {
+    font: inherit;
+    font-size: var(--fasrun-font-size-sm);
+    line-height: normal;
+    color: inherit;
+    background: var(--fasrun-bg-surface);
+    border-radius: var(--fasrun-radius, 3px);
+    padding: 0 10px;
+    height: 34px;
+    max-width: 100%;
+  }
+  .directory :global(.tm-bar) input[type='search'] {
+    width: 100%;
+    padding-left: 33px;
+  }
+  .directory :global(.tm-batch) {
+    order: 10;
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary);
+    justify-content: flex-start;
+  }
+  .directory :global(.tm-scroll) {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+  }
+  .directory :global(.tm-scroll) table {
+    width: 100%;
+    border-spacing: 0;
+    text-align: left;
+    border-collapse: separate;
+    font: inherit;
+  }
+  .directory :global(.tm-scroll) :is(th, td) {
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-scroll) th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    height: 42.5px;
+    padding-block: 10px;
+  }
+  .directory :global(.tm-scroll) th:has(input) {
+    width: 38px;
+  }
+  .directory :global(.tm-scroll) :is(td, th):last-child {
+    text-align: right;
+  }
+  .directory :global(.tm-scroll) td[data-source='invite'] {
+    color: var(--fasrun-color-warning);
+  }
+  .directory :global(.tm-scroll) td[data-source='idp'] {
+    color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-scroll) td button {
+    color: var(--fasrun-color-text-secondary);
+    font-weight: 500;
+  }
+  .directory :global(.tm-scroll) input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    vertical-align: middle;
+    accent-color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-scroll) tbody tr {
+    cursor: pointer;
+  }
+  .directory :global(.tm-scroll) tbody tr:is(:hover, [aria-selected='true']) {
+    background: var(--fasrun-color-primary-bg);
+  }
+  .directory :global(.tm-person) {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-width: 190px;
+    max-width: 300px;
+  }
+  .directory :global(.tm-person) div {
+    min-width: 0;
+  }
+  .directory :global(.tm-person) :is(strong, small) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.35;
+  }
+  .directory :global(.tm-person-name) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+  }
+  .directory :global(.tm-person) strong {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .directory :global(.tm-person-name) button:global(.tm-rename) {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    color: var(--fasrun-color-text-muted);
+    border-radius: var(--fasrun-radius, 3px);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .directory tr:not(:hover) :global(.tm-rename):not(:focus-visible) {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+  .directory :global(.tm-person) small {
+    margin-top: 0;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+    line-height: 18px;
+  }
+  :is(.directory, .editor) :global(.tm-badges) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 146px;
+    max-width: 320px;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :is(.directory, .editor) :global(.tm-badges) > span {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    overflow: hidden;
+  }
+  :is(.directory, .editor) :global(.tm-badges) > span > span {
+    padding: 2px 7px;
+    color: var(--fasrun-color-primary);
+    background: var(--fasrun-color-primary-bg);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.directory, .editor) :global(.tm-badges) > span > span:first-child {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-muted);
+  }
+  .directory :global(.tm-active) {
+    color: var(--fasrun-color-success);
+  }
+  .directory :global(.tm-active):before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 6px;
+    background: currentColor;
+    vertical-align: middle;
+  }
+  .directory :global(.tm-main) > footer {
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-xs);
+    border: 0;
+    border-top: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-main) > footer button {
+    min-width: 28px;
+    border: 1px solid var(--fasrun-border-default);
+  }
+  .directory :global(.tm-main) > footer [aria-current] {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary);
+    border-color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-empty) {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    width: 100%;
+    padding: 32px 12px;
+    color: var(--fasrun-color-text-muted);
+  }
+  .editor :is(header, footer) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .editor button:global(.tm-primary) {
+    color: var(--fasrun-color-accent-contrast);
+    background: var(--fasrun-color-accent);
+    border: 0;
+    border-radius: var(--fasrun-radius, 3px);
+    padding: var(--fasrun-space-2) var(--fasrun-space-3);
+  }
+  .editor form {
+    display: grid;
+    gap: 14px;
+    overflow-wrap: anywhere;
+  }
+  .editor p {
+    margin: 0;
+  }
+
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-bar) {
+    border: 0;
+    gap: 10px;
+    padding: 10px 16px;
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-bar) label {
+    width: min(280px, 100%);
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-bar) button:global(.fr-select) {
+    height: 30px;
+    width: 112px;
+    font-size: var(--fasrun-font-size-md);
+  }
+  .directory :global(.tm-member-actions) {
+    display: flex;
+    gap: 10px;
+    margin-right: auto;
+  }
+  .directory :global(.tm-member-actions) button {
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+    background: var(--fasrun-bg-surface);
+    height: 30px;
+    padding: 0 15px;
+    font-size: var(--fasrun-font-size-md);
+  }
+  .directory :global(.tm-member-actions) button:disabled {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-muted);
+    cursor: not-allowed;
+  }
+  .directory :global(.tm-member-actions) button:not(:disabled):hover {
+    color: var(--fasrun-color-primary);
+    border-color: currentColor;
+  }
+  .directory :global(.tm-member-actions) :global(.tm-remove):not(:disabled) {
+    color: var(--fasrun-color-danger);
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-scroll) {
+    margin: 0 16px 12px;
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius);
+  }
+  .directory :global(.tm-main)[data-compact='true'] table {
+    min-width: 710px;
+    table-layout: fixed;
+    font-size: var(--fasrun-font-size-md);
+  }
+  .directory :global(.tm-main)[data-compact='true'] :is(th, td) {
+    height: 35px;
+    padding: 0 10px;
+    text-align: left;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .directory :global(.tm-main)[data-compact='true'] th {
+    font-size: var(--fasrun-font-size-md);
+    color: inherit;
+    font-weight: 500;
+  }
+  .directory :global(.tm-main)[data-compact='true'] :is(th, td):has(input[type='checkbox']) {
+    width: 34px;
+    padding: 0 0 0 20px;
+  }
+  .directory :global(.tm-main)[data-compact='true'] th:nth-last-child(4) {
+    width: 31%;
+  }
+  .directory :global(.tm-main)[data-compact='true'] th:nth-last-child(3) {
+    width: 25%;
+  }
+  .directory :global(.tm-main)[data-compact='true'] th:nth-last-child(2) {
+    width: 24%;
+  }
+  .directory :global(.tm-main)[data-compact='true'] input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-person) {
+    min-width: 0;
+    gap: 6px;
+    max-width: none;
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-person-name) :global(.tm-open-person) {
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-person-name) :global(.tm-open-person):hover {
+    color: var(--fasrun-color-primary);
+  }
+  .directory :global(.tm-main)[data-compact='true'] :global(.tm-person) small {
+    flex: none;
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius-full);
+    padding: 0 7px;
+  }
+  @container (max-width:1140px) {
+    .directory :global(.tm-person) {
+      max-width: 260px;
+    }
+    .directory :global(.tm-scroll) :is(th, td):nth-child(n + 3) {
+      padding-inline: 10px;
+    }
+  }
+  @container (max-width:960px) {
+    .directory :global(.tm-tree) {
+      width: 228px;
+    }
+    .directory :global(.tm-bar) label {
+      width: 180px;
+    }
+  }
+  @container (max-width:650px) {
+    .directory :global(.tm-layout) {
+      flex-direction: column;
+      overflow: auto;
+    }
+    .directory :global(.tm-layout) :global(.tm-tree) {
+      width: 100%;
+      max-height: 200px;
+      border-right: 0;
+      border-bottom: 1px solid var(--fasrun-border-default);
+    }
+    .directory :global(.tm-nodes) {
+      flex: auto;
+    }
+    .directory :global(.tm-main) {
+      flex: 1 0 auto;
+    }
+    .directory :global(.tm-scroll) {
+      flex: 1 0 95px;
+    }
+    .directory :global(.tm-bar) {
+      justify-content: flex-start;
+    }
+    .directory :global(.tm-bar) label {
+      width: 100%;
+    }
+  }
+}

@@ -1,6 +1,6 @@
+import { Select, Input, Button, ConfirmDialog } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import { TEAM_SERVICE_SCOPES, type ServiceAccountToken } from '@fasrun/plugin-identity-common';
-import { Input, Button, ConfirmDialog } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 import { SecretCopy } from './SecretCopy.js';
 
@@ -106,11 +106,11 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
                 >
                   <label>
                     权限范围（可多选）
-                    <select name="permission" multiple required defaultValue={['work.view']}>
+                    <Select native name="permission" multiple required defaultValue={['work.view']}>
                       {Array.from(TEAM_SERVICE_SCOPES).map((p) => (
                         <option key={p}>{p}</option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label>
                     有效天数

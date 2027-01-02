@@ -1,14 +1,14 @@
 .fr-intro {
-  --accent: var(--info);
-  --tint: var(--info-soft);
+  --accent: var(--fasrun-color-info);
+  --tint: var(--fasrun-color-info-bg);
   --ok: var(--fasrun-color-success-text);
   --line: var(--fasrun-brand-200);
   box-sizing: border-box;
   padding: 0;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--fasrun-border-default);
   border-radius: var(--fasrun-radius, 3px);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  background: var(--fasrun-bg-surface);
+  color: var(--fasrun-color-text-primary);
   font: inherit;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
@@ -17,7 +17,7 @@
   --accent: var(--fasrun-color-primary-hover);
   --tint: var(--fasrun-color-primary-weak);
   --line: var(--fasrun-brand-200);
-  --ok: var(--success);
+  --ok: var(--fasrun-color-success);
 }
 .fr-intro :is(h2, h3, h4, p, ol) {
   margin: 0;
@@ -58,7 +58,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13.5px;
+  font-size: var(--fasrun-font-size-sm);
   font-weight: 600;
 }
 .fr-intro-welcome .intro-pipeline {
@@ -67,12 +67,12 @@
   gap: 8px;
   padding: 6px 10px;
   margin-top: 18px;
-  background: var(--bg-surface);
+  background: var(--fasrun-bg-surface);
   border: 1px solid var(--line);
   border-radius: var(--fasrun-radius, 3px);
-  font-size: 11.5px;
+  font-size: var(--fasrun-font-size-2xs);
   font-weight: 500;
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--fasrun-shadow-xs);
 }
 .intro-pipeline span {
   display: flex;
@@ -88,8 +88,8 @@
 .fr-intro-welcome p {
   margin-top: 7px;
   line-height: 1.65;
-  font-size: 13.5px;
-  color: var(--text-secondary);
+  font-size: var(--fasrun-font-size-sm);
+  color: var(--fasrun-color-text-secondary);
 }
 .fr-intro-welcome ol {
   margin: 20px 0 24px;
@@ -101,8 +101,8 @@
   line-height: 19px;
   height: 100%;
   padding: 13px 14px;
-  background: var(--bg-subtle);
-  border-color: var(--border-subtle);
+  background: var(--fasrun-bg-subtle);
+  border-color: var(--fasrun-border-subtle);
 }
 .fr-intro-welcome li button:hover,
 .fr-intro-guide li button[aria-current] {
@@ -111,7 +111,7 @@
   background: var(--tint);
 }
 .fr-intro-welcome b {
-  font: 700 12px var(--font-mono);
+  font: 600 12px var(--fasrun-font-mono);
   color: var(--accent);
 }
 .fr-intro-welcome li span {
@@ -119,7 +119,7 @@
   margin-top: 5px;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--text-muted);
+  color: var(--fasrun-color-text-muted);
 }
 .fr-intro-welcome .intro-skip {
   margin-top: 12px;
@@ -129,7 +129,7 @@
 /* Keep the header and actions visible while the path itself scrolls. */
 .fr-intro-guide {
   position: fixed;
-  top: calc(var(--topbar-h) + 14px);
+  top: calc(var(--fasrun-topbar-h) + 14px);
   right: 18px;
   bottom: 72px;
   width: 368px;
@@ -138,14 +138,14 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--shadow-modal);
+  box-shadow: var(--fasrun-shadow-lg);
 }
 .fr-intro-guide .intro-track {
   flex: none;
 }
 .fr-intro-guide header {
   padding: 15px 18px 12px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--fasrun-border-subtle);
 }
 .fr-intro-guide header > svg {
   color: var(--accent);
@@ -155,14 +155,14 @@
 }
 .fr-intro-guide header .intro-chip {
   margin-right: auto;
-  font-family: var(--font-mono);
+  font-family: var(--fasrun-font-mono);
 }
 .fr-intro-guide .intro-chip {
   color: var(--accent);
   font-size: 11px;
   font-weight: 600;
   padding: 1px 7px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--fasrun-radius-full);
   background: var(--tint);
 }
 .fr-intro-guide .intro-scroll {
@@ -174,8 +174,8 @@
 .fr-intro-guide :is(.intro-focus, .intro-complete) {
   padding: 14px 15px;
   border-radius: var(--fasrun-radius, 3px);
-  border: 1px solid var(--border-default);
-  background: var(--bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  background: var(--fasrun-bg-subtle);
   margin-bottom: 16px;
 }
 .fr-intro-guide h3 {
@@ -183,7 +183,7 @@
   letter-spacing: -0.01em;
 }
 .fr-intro-guide p {
-  color: var(--text-secondary);
+  color: var(--fasrun-color-text-secondary);
   line-height: 1.6;
 }
 .fr-intro-guide .intro-focus .intro-row:last-child {
@@ -191,8 +191,8 @@
   flex-wrap: wrap;
 }
 .fr-intro-guide .intro-scroll > .intro-row {
-  font-size: 11.5px;
-  color: var(--text-muted);
+  font-size: var(--fasrun-font-size-2xs);
+  color: var(--fasrun-color-text-muted);
   margin-bottom: 8px;
 }
 .fr-intro-guide h4 {
@@ -208,7 +208,7 @@
   align-items: center;
   gap: 10px;
   padding: 9px 11px;
-  font-size: 13.5px;
+  font-size: var(--fasrun-font-size-sm);
   font-weight: 500;
 }
 .fr-intro-guide li button:disabled {
@@ -216,22 +216,22 @@
   cursor: default;
 }
 .fr-intro-guide li button:not([aria-current]):hover {
-  background: var(--bg-hover);
+  background: var(--fasrun-bg-hover);
 }
 .fr-intro-guide b {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
-  background: var(--bg-hover);
+  background: var(--fasrun-bg-hover);
   border-radius: 50%;
-  font: 700 11.5px var(--font-mono);
+  font: 600 var(--fasrun-font-size-2xs) var(--fasrun-font-mono);
 }
 .fr-intro-guide li button[aria-current] {
   font-weight: 600;
 }
 .fr-intro-guide [aria-current] b {
-  background: var(--info);
+  background: var(--fasrun-color-info);
   color: var(--fasrun-color-text-inverse);
 }
 .fr-intro-guide small {
@@ -244,9 +244,9 @@
 .fr-intro-guide .intro-complete,
 .fr-intro-guide .intro-chip[data-complete='true'],
 .fr-intro-guide [data-complete='true'] b {
-  background: var(--success-soft);
+  background: var(--fasrun-color-success-bg);
   color: var(--ok);
-  border-color: var(--success-border);
+  border-color: var(--fasrun-color-success-border);
 }
 .fr-intro-guide .intro-complete {
   text-align: center;
@@ -254,20 +254,20 @@
 }
 .fr-intro-guide footer {
   padding: 12px 18px 16px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--fasrun-border-subtle);
 }
 .fr-intro-guide footer p {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-muted);
+  color: var(--fasrun-color-text-muted);
   margin-bottom: 11px;
   font-size: 12px;
 }
 :is(.fr-shell [data-guide-target], .fr-shell[data-guide-create] [data-testid='home-quick-create']) {
   position: relative;
-  outline: 2px solid var(--info);
-  box-shadow: 0 0 0 5px var(--brand-ring);
+  outline: 2px solid var(--fasrun-color-info);
+  box-shadow: 0 0 0 5px var(--fasrun-color-ring);
 }
 :is(.fr-shell [data-guide-target], .fr-shell[data-guide-create] [data-testid='home-quick-create']):after {
   content: '';
@@ -276,8 +276,8 @@
   right: -3px;
   pointer-events: none;
   border-radius: 50%;
-  border: 2px solid var(--bg-surface);
-  background: var(--info);
+  border: 2px solid var(--fasrun-bg-surface);
+  background: var(--fasrun-color-info);
   width: 7px;
   height: 7px;
 }
@@ -288,7 +288,7 @@
 }
 @keyframes fr-intro-pulse {
   50% {
-    box-shadow: 0 0 0 5px var(--brand-ring);
+    box-shadow: 0 0 0 5px var(--fasrun-color-ring);
   }
 }
 @media (min-width: 1181px) {
@@ -328,7 +328,7 @@
 }
 @media (max-height: 480px) {
   .fr-intro-guide {
-    top: calc(var(--topbar-h) + 4px);
+    top: calc(var(--fasrun-topbar-h) + 4px);
     bottom: 4px;
   }
   .fr-intro-guide header,
@@ -342,12 +342,12 @@
 
 .fr-guide-bar,
 .fr-guide-mini {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
   border-radius: var(--fasrun-radius, 3px);
   padding: 12px 18px;
   font-size: 13px;
-  color: var(--text-primary);
+  color: var(--fasrun-color-text-primary);
   font-variant-numeric: tabular-nums;
 }
 .fr-guide-bar {
@@ -360,16 +360,16 @@
 .fr-guide-bar progress {
   margin-left: 14px;
   vertical-align: middle;
-  accent-color: var(--info);
+  accent-color: var(--fasrun-color-info);
 }
 .fr-guide-mini {
   position: fixed;
   right: 24px;
   bottom: 22px;
   z-index: 45;
-  box-shadow: var(--shadow-modal);
+  box-shadow: var(--fasrun-shadow-lg);
   cursor: pointer;
-  color: var(--info);
+  color: var(--fasrun-color-info);
   font-weight: 600;
 }
 

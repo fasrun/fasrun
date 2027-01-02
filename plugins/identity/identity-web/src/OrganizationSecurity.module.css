@@ -1,0 +1,8 @@
+@layer fasrun.page {
+  .button {
+    height: 30px;
+    min-width: 60px;
+    font-size: var(--fasrun-font-size-md);
+    font-weight: 500;
+  }
+}

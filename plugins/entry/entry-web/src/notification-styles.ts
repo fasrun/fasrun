@@ -4,7 +4,7 @@ export const notificationStyles = `
   box-sizing:border-box;
   margin:0 auto;
   width:min(100%,1000px);
-  height:calc(100dvh - var(--topbar-h,56px) - 20px);
+  height:calc(100dvh - var(--fasrun-topbar-h,56px) - 20px);
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:0;overflow:hidden;
   border:1px solid var(--notice-line);
   background:var(--fasrun-bg-surface,white);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Input, Button, ConfirmDialog, Select, ChevronRight, MemberSelect, UserAvatar, X } from '@fasrun/ui';
+import { Input, Button, ConfirmDialog, Select, ChevronRight, MemberSelect, Avatar, X } from '@fasrun/ui';
 import { memberName, roleLabelZh } from './role-labels.js';
 import type { MemberApi } from './MemberManagement.js';
 import type { OrganizationMember } from './OrganizationMembers.js';
@@ -79,7 +79,6 @@ export function OrganizationMemberDetail({
       working(false);
     }
   }
-  const actionStyle = { height: 34, fontWeight: 400 };
   const roles = [...new Set(member.roles.map((role) => roleLabelZh(role.roleCode)))];
   const canManage =
     api?.data.canAdmin &&
@@ -110,14 +109,14 @@ export function OrganizationMemberDetail({
   return (
     <div className="om-page om-detail">
       <nav aria-label="成员详情导航">
-        <button type="button" disabled={busy} onClick={back}>
+        <Button type="button" disabled={busy} onClick={back}>
           组织成员
-        </button>
+        </Button>
         <ChevronRight size={16} />
         <h2>成员详情</h2>
       </nav>
       <section className="om-profile" aria-label="成员信息">
-        <UserAvatar size="detail" decorative name={memberName(profile)} memberId={member.id} />
+        <Avatar.Member size="detail" decorative name={memberName(profile)} memberId={member.id} />
         <h3>{memberName(profile)}</h3>
         <p>{member.email}</p>
         <h4>所属团队</h4>
@@ -129,7 +128,7 @@ export function OrganizationMemberDetail({
               team?.memberCount ??
               members.filter((m) => m.status === 'active' && m.teams.some((v) => v.id === t.id)).length;
             return (
-              <button
+              <Button
                 key={t.id}
                 type="button"
                 disabled={busy || !team}
@@ -139,7 +138,7 @@ export function OrganizationMemberDetail({
                 <span>{t.name}</span>
                 <small>{count}</small>
                 {team && <ChevronRight size={16} />}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -179,7 +178,7 @@ export function OrganizationMemberDetail({
           <label htmlFor="om-manager">直属上级</label>
           {editable ? (
             <div className="om-manager">
-              {selected && <UserAvatar size="option" name={selected.name} memberId={selected.id} decorative />}
+              {selected && <Avatar.Member size="option" name={selected.name} memberId={selected.id} decorative />}
               <MemberSelect
                 id="om-manager"
                 aria-label="直属上级"
@@ -230,16 +229,11 @@ export function OrganizationMemberDetail({
       {canManage && (
         <div className="om-manage">
           {(editable || member.suspended) && offboard && (
-            <Button variant="danger" style={actionStyle} disabled={busy} onClick={offboard}>
+            <Button variant="danger" size="lg" disabled={busy} onClick={offboard}>
               离职
             </Button>
           )}
-          <Button
-            variant={editable ? 'danger-outline' : 'primary'}
-            disabled={busy}
-            onClick={() => ask(true)}
-            style={actionStyle}
-          >
+          <Button variant={editable ? 'danger-outline' : 'primary'} disabled={busy} onClick={() => ask(true)} size="lg">
             {action}
           </Button>
           {confirm && (

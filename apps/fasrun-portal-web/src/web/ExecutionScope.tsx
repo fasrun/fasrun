@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type { PortalAuthSession } from '../auth.js';
 import { portalApi, workbenchApi } from './api/portal-api.js';
@@ -58,7 +59,8 @@ export function useExecutionScope(
   const filter = (
     <label className="ex-team">
       团队
-      <select
+      <Select
+        native
         aria-label="团队筛选"
         value={token}
         disabled={!canChoose || !teams.length}
@@ -80,7 +82,7 @@ export function useExecutionScope(
             {t.name}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   const href = (path: string) => path + (path.includes('?') ? '&' : '?') + 'team=' + encodeURIComponent(token);

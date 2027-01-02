@@ -1,5 +1,5 @@
+import { Checkbox, Button, ChevronDown, ChevronRight, Dialog, Input, Search, Avatar, X } from '@fasrun/ui';
 import { useState, type ReactNode } from 'react';
-import { Button, ChevronDown, ChevronRight, Dialog, Input, Search, UserAvatar, X } from '@fasrun/ui';
 import { TeamFolderIcon } from './TeamMemberTree.js';
 
 export type PickerPerson = {
@@ -42,7 +42,7 @@ function PickerMember({ person }: { person: PickerPerson }) {
   const initial = name.trim().match(/\p{Script=Han}$/u)?.[0] ?? name;
   return (
     <>
-      <UserAvatar size="option" name={initial} memberId={id} decorative />
+      <Avatar.Member size="option" name={initial} memberId={id} decorative />
       <span className="picker-person-name" title={name}>
         {name}
       </span>
@@ -147,39 +147,41 @@ export function TeamMemberPicker({
       <div className="picker-folder" key={f.id}>
         <div>
           {expandable ? (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               aria-label={(expanded ? '收起' : '展开') + f.name}
               aria-expanded={expanded}
               onClick={toggleFolder}
             >
               {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </button>
+            </Button>
           ) : (
             <span className="picker-leaf" aria-hidden="true" />
           )}
-          <input
-            type="checkbox"
+          <Checkbox
+            labelled
+
             disabled={busy || !values.length}
             aria-label={'选择' + f.name}
-            ref={(el) => {
-              if (el) el.indeterminate = count > 0 && count < values.length;
-            }}
+            indeterminate={count > 0 && count < values.length}
             checked={values.length > 0 && count === values.length}
             onChange={(e) => toggle(values, e.target.checked)}
           />
-          <button type="button" disabled={!expandable} onClick={toggleFolder}>
+          <Button variant="rimless" embedded type="button" disabled={!expandable} onClick={toggleFolder}>
             <TeamFolderIcon />
             {f.name}
-          </button>
+          </Button>
         </div>
         {expanded && (
           <section>
             {f.children.map(folder)}
             {f.people.map((p) => (
               <label key={p.id}>
-                <input
-                  type="checkbox"
+                <Checkbox
+                  labelled
+
                   checked={selected.has(p.id)}
                   disabled={busy}
                   onChange={(e) => toggle([p.id], e.target.checked)}
@@ -220,7 +222,9 @@ export function TeamMemberPicker({
         <section>
           <div className="picker-tabs">
             {['部门', '用户组'].map((t) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 key={t}
                 aria-pressed={tab === t}
@@ -232,7 +236,7 @@ export function TeamMemberPicker({
                 }}
               >
                 {t}
-              </button>
+              </Button>
             ))}
           </div>
           <DirectorySearch
@@ -247,11 +251,17 @@ export function TeamMemberPicker({
           <div className="picker-tree">
             {tab === '部门' ? (
               <>
-                <button type="button" aria-expanded={!collapsed} onClick={() => fold(!collapsed)}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  type="button"
+                  aria-expanded={!collapsed}
+                  onClick={() => fold(!collapsed)}
+                >
                   {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                   <TeamFolderIcon />
                   {teamName}
-                </button>
+                </Button>
                 {!collapsed && (
                   <section>
                     {rows}

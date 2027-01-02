@@ -1,5 +1,5 @@
+import { Checkbox, Button, ConfirmDialog, RefreshCw } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button, ConfirmDialog, RefreshCw } from '@fasrun/ui';
 
 export function OrgSyncManual({
   busy,
@@ -30,7 +30,9 @@ export function OrgSyncManual({
         <span>同步来源</span>
         <div className="ods-segment" role="group" aria-label="目录来源">
           {['feishu', 'slack'].map((key) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={key}
               type="button"
               aria-pressed={key === provider}
@@ -41,7 +43,7 @@ export function OrgSyncManual({
               }}
             >
               {key === 'feishu' ? '飞书通讯录' : 'Slack 目录'}
-            </button>
+            </Button>
           ))}
         </div>
         <Button
@@ -56,7 +58,7 @@ export function OrgSyncManual({
       </div>
       <div className="ods-offboard">
         <label>
-          <input type="checkbox" disabled={busy} checked={deactivateMissing} onChange={(e) => set(e.target.checked)} />
+          <Checkbox labelled disabled={busy} checked={deactivateMissing} onChange={(e) => set(e.target.checked)} />
           对该目录中缺失的已关联成员执行离职
         </label>
         <p role="status">

@@ -1,5 +1,13 @@
 import { Action } from './Action.js';
-import { FormSection, SettingRow } from './patterns/index.js';
+import {
+  DetailDrawer,
+  SectionCard,
+  StateView,
+  MetricCard,
+  StatStrip,
+  FormSection,
+  SettingRow,
+} from './patterns/index.js';
 import { Stack, Inline, Grid, Box } from './layout.js';
 import { DataTable, FilterBar, StatusBadge, PageShell, PageSkeleton } from './patterns/index.js';
 import { DisplaySamples } from './DisplaySamples.js';
@@ -697,6 +705,7 @@ function PrimitiveSamples() {
 }
 
 function PatternSamples() {
+  const [detail, openDetail] = useState(false);
   const [query, search] = useState('');
   const rows = [
     { name: '发布检查', count: 12, done: true },
@@ -715,6 +724,11 @@ function PatternSamples() {
         'PageShell',
         'StatusBadge',
         'PageSkeleton',
+        'DetailDrawer',
+        'MetricCard',
+        'StatStrip',
+        'SectionCard',
+        'StateView',
         'FormSection',
         'SettingRow',
         'Action.Group',
@@ -735,6 +749,25 @@ function PatternSamples() {
           }
         >
           <Stack gap="4">
+            <SectionCard
+              title="执行概览"
+              subtitle="最近 7 天"
+              actions={<Button onClick={() => openDetail(true)}>查看详情</Button>}
+            >
+              <StatStrip>
+                <MetricCard label="执行次数" value={16} delta="+4" deltaTone="success" />
+                <MetricCard label="待确认" value={0} hint="无待处理任务" />
+              </StatStrip>
+            </SectionCard>
+            <DetailDrawer
+              open={detail}
+              title="执行详情"
+              onClose={() => openDetail(false)}
+              badges={<StatusBadge tone="success">完成</StatusBadge>}
+              footer={<Button onClick={() => openDetail(false)}>关闭</Button>}
+            >
+              <StateView variant="empty" title="暂无失败记录" />
+            </DetailDrawer>
             <DataTable
               rowActions={(row) => (
                 <Action.Group>

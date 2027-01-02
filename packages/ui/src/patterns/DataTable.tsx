@@ -43,7 +43,12 @@ export interface DataTableProps<T> {
 function value<T>(row: T, key: string) {
   return row[key as keyof T];
 }
-export function DataTable<T>({
+// Compound mode keeps custom row groups, merged cells and existing row event handlers.
+export function DataTable<T>(props: DataTableProps<T> | (ComponentProps<'table'> & { children: ReactNode })) {
+  if ('children' in props) return <TableFrame {...props} />;
+  return <ColumnTable {...props} />;
+}
+function ColumnTable<T>({
   columns,
   rows,
   rowKey,
@@ -101,8 +106,7 @@ export function DataTable<T>({
   return (
     <div className="fr-datatable" aria-busy={!!loading}>
       <div className="fr-datatable-scroll">
-        {/* fasrun-ds-exempt: DataTable 负责原生表格语义与键盘交互 */}
-        <table data-sticky={stickyHeader}>
+        <TableFrame data-sticky={stickyHeader}>
           <thead>
             <tr>
               {selectable && (
@@ -204,9 +208,20 @@ export function DataTable<T>({
               </tr>
             )}
           </tbody>
-        </table>
+        </TableFrame>
       </div>
       {pagination && <TablePagination {...(pagination === true ? page.pagination : pagination)} />}
     </div>
+  );
+}
+
+function TableFrame({ children, ...props }: ComponentProps<'table'>) {
+  return (
+    <>
+      {/* fasrun-ds-exempt: DataTable 负责原生表格语义与键盘交互 */}
+      <table {...props} data-fr-table="true">
+        {children}
+      </table>
+    </>
   );
 }
