@@ -39,6 +39,10 @@ export const assistantConversation = entrySchema.table(
   },
   (t) => [
     primaryKey({ name: 'pk_assistant_conversation', columns: [t.id] }),
+    check(
+      'ck_assistant_conversation_scope_work',
+      sql`(${t.scopeKind} = 'personal' AND ${t.workId} IS NULL) OR (${t.scopeKind} = 'work_session' AND ${t.workId} IS NOT NULL AND ${t.teamId} IS NOT NULL)`,
+    ),
     check('ck_assistant_conversation_scope_kind', sql`${t.scopeKind} IN ('personal','work_session')`),
     check('ck_assistant_conversation_status', sql`${t.status} IN ('active','archived')`),
     uniqueIndex('uq_assistant_conv_work_session')

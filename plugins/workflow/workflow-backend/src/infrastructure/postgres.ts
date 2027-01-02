@@ -319,7 +319,7 @@ export function createPostgresWorkflowRepository(
         const wait = Object.values((row.graph as Session).journal).find((j) => j.wait?.id === id)?.wait;
         return wait ? { run: run(row.run), wait } : undefined;
       }),
-    async claim(org, h, now, payload) {
+    async claim(org, h, now, payload, rework) {
       const state = await db.withOrg(org, async (tx) => {
         const match = and(eq(w.orgId, org), eq(w.tokenDigest, h));
         const [item] = await tx.select({ id: w.runId }).from(w).where(match);
@@ -340,6 +340,7 @@ export function createPostgresWorkflowRepository(
           },
           now,
           payload,
+          rework && wait.waitKind === 'human',
         );
         const expired = wait.timeoutAt && wait.timeoutAt.getTime() <= now;
         await tx

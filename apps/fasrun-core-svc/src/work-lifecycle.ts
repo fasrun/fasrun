@@ -558,7 +558,7 @@ export function createWorkLifecycle(deps: Deps) {
             archive?: { archivePath: string; indexed: boolean; archivePr: GithubPrSnapshot; summary: string };
           };
         }
-      | { returnRun: string; reason: string; admin: boolean }
+      | { returnRun: string; reason: string; admin: boolean; gateId?: string; validateOnly?: boolean }
       | {
           sync: true;
           gate?: string;
@@ -961,6 +961,23 @@ export function createWorkLifecycle(deps: Deps) {
         });
         await setStep(s, 'running', { ['steer:' + r.id]: pending });
       };
+      if ('infra' in event && current?.metadata['autoRetryLocked']) {
+        if (current.metadata['runId'] !== event.infra.run.id || ended(work)) return;
+        const run = runs.find((r) => r.id === event.infra.run.id && r.stepRunId === current.id);
+        if (!run || run.status === 'taken_over') return;
+        await revoke(run);
+        await release(run, 'taken_over');
+        await stopGates();
+        await setStep(current, 'blocked', { autoRetryLocked: true });
+        await update({ status: 'needs_human' });
+        await deps.audit.record(actor, 'orchestration.execution.taken_over', {
+          workId,
+          runId: run.id,
+          reason: 'node_disconnected',
+        });
+        announce(run.id, 'execution.updated', { status: 'taken_over' });
+        return;
+      }
       if (
         current?.metadata['autoRetryLocked'] &&
         (('action' in event && event.action !== 'cancel') || 'infra' in event || 'queued' in event || 'steer' in event)
@@ -1992,6 +2009,7 @@ export function createWorkLifecycle(deps: Deps) {
           )
             return conflict('当前节点无法接管');
           await setStep(current, current.status, { autoRetryLocked: true, takeoverActor: actorId });
+          await revoke(run);
           after.push(() =>
             grpc.sendToNode(node, { kind: 'takeover', runId: run.id, payload: { actorId, reason: event.note } }),
           );
@@ -2024,6 +2042,14 @@ export function createWorkLifecycle(deps: Deps) {
           previous?.status === 'closed'
         )
           return conflict('当前执行不可打回');
+        if (
+          event.gateId &&
+          (merge.metadata['gateId'] !== event.gateId ||
+            work.replanCount >= work.maxReplans ||
+            (previous && count(current.metadata['repairAttempts']) >= policy.maxRepairs))
+        )
+          return conflict('闸门已变化或返工预算已耗尽');
+        if (event.validateOnly) return;
         humanAnswer = redactNodeText(event.reason, 1000);
         await deps.audit.record(actor, 'orchestration.review.returned', { workId, runId: run.id, reason: humanAnswer });
         await stopGates();
@@ -3142,8 +3168,11 @@ export function createWorkLifecycle(deps: Deps) {
               diffStat: redactNodeText(payload['diffStat'], 2000),
               changedFiles: Array.isArray(payload['changedFiles'])
                 ? payload['changedFiles']
-                    .filter((v) => typeof v === 'string' && !v.startsWith('/') && !v.includes('..'))
+                    .filter(
+                      (v) => typeof v === 'string' && !/^(?:\/|[A-Za-z]:)|[\\\r\n\0]/.test(v) && !v.includes('..'),
+                    )
                     .slice(0, 100)
+                    .map((v) => redactNodeText(v, 300))
                 : [],
             },
           });
@@ -3418,7 +3447,7 @@ export function createWorkLifecycle(deps: Deps) {
           front.planDocument.steps.some((s) => s.catalogKey === 'gate.spec_review') || launch?.endMode === 'spec_only';
         const context = await getContext();
         const summary = clarify
-          ? clarificationReport(work, goal, context.metadata)
+          ? [clarificationReport(work, goal, context.metadata), redactNodeText(answerText)].filter(Boolean).join('\n')
           : [
               work.title,
               repo,
@@ -3554,6 +3583,14 @@ export function createWorkLifecycle(deps: Deps) {
       if (decision === 'add_context_rerun' || decision === 'route_back') {
         const target = todo.kind === 'spec_review' ? draftStep : current;
         humanAnswer = redactNodeText(event.todo.additionalContext || answerText || '按评审意见重新执行', 2000);
+        // Locally generated specs and clarifications have no executor run.
+        if (work.phase === 'front' && !target?.metadata['runId'] && ['acceptance', 'spec_review'].includes(todo.kind)) {
+          const review = target ?? steps.find((s) => s.cfvId === front?.id && s.status === 'waiting_gate');
+          if (!review) return conflict('找不到待评审步骤');
+          await stopGates();
+          if (await consumeReplan(review, 'gate_rework')) await startFront(humanAnswer);
+          return;
+        }
         if (!target && work.phase === 'front') return startFront(humanAnswer);
         if (!target) return conflict('缺少可重新派发的步骤');
         await stop();
@@ -3741,8 +3778,32 @@ export function createWorkLifecycle(deps: Deps) {
       const work = await repository.findWorkById(input.orgId, id);
       if (!work) return;
       if (input.decision === 'route_back' || input.decision === 'add_context_rerun') {
-        if (!input.interactiveMember || input.actorKind !== 'member' || work.triggerMemberId === input.actorId)
+        const steps = await repository.listStepRunsByWork(input.orgId, id);
+        const independent =
+          kind === 'spec_review'
+            ? requiresPrApproval({ kind, gateId }, steps)
+            : kind === 'merge_approval' || work.phase === 'execution';
+        const step = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === stepKey);
+        if (
+          !input.interactiveMember ||
+          input.actorKind !== 'member' ||
+          (independent &&
+            (work.triggerMemberId === input.actorId || step?.metadata['taskTriggerMemberId'] === input.actorId))
+        )
           throw new FasrunError(ErrorCodes.FORBIDDEN, '不能自审或代签');
+        if (ended(work) || work.replanCount >= work.maxReplans)
+          throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束或返工预算已耗尽');
+        if (kind !== 'spec_review' && work.phase === 'execution') {
+          const runId = step?.metadata['runId'];
+          if (typeof runId !== 'string') throw new FasrunError(ErrorCodes.CONFLICT, '当前执行不可打回');
+          await change(input.orgId, id, input.actorId, input.requestId, {
+            returnRun: runId,
+            reason: '',
+            admin: true,
+            validateOnly: true,
+            gateId,
+          });
+        }
         return;
       }
       if (kind === 'spec_review') {
@@ -3798,6 +3859,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (work?.phase === 'execution' && typeof step?.metadata['runId'] === 'string')
           return change(todo.orgId, t.workId, todo.actorId, todo.requestId, {
             returnRun: step.metadata['runId'],
+            gateId: t.gateId,
             reason: todo.additionalContext || '评审退回',
             admin: true,
           });

@@ -3,7 +3,10 @@ SET LOCAL lock_timeout = '3s';
 ALTER TABLE entry.assistant_conversation
   ADD COLUMN scope_kind TEXT NOT NULL DEFAULT 'personal' CONSTRAINT ck_assistant_conversation_scope_kind CHECK (scope_kind IN ('personal','work_session')),
   ADD COLUMN team_id TEXT,
-  ADD COLUMN work_id TEXT,
+  ADD COLUMN work_id TEXT CONSTRAINT ck_assistant_conversation_scope_work CHECK (
+    (scope_kind = 'personal' AND work_id IS NULL) OR
+    (scope_kind = 'work_session' AND work_id IS NOT NULL AND team_id IS NOT NULL)
+  ),
   ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CONSTRAINT ck_assistant_conversation_status CHECK (status IN ('active','archived')),
   ADD COLUMN pinned_gate_id TEXT;
 --> statement-breakpoint
@@ -43,6 +46,9 @@ ALTER TABLE entry.assistant_message
   ADD COLUMN reply_to_message_id TEXT;
 --> statement-breakpoint
 COMMENT ON TABLE entry.assistant_message IS '助手消息与协同时间线';
+--> statement-breakpoint
+UPDATE entry.assistant_message SET author_kind = 'main_bot'
+WHERE role = 'assistant' AND author_kind = 'human' AND author_member_id IS NULL;
 --> statement-breakpoint
 COMMENT ON COLUMN entry.assistant_message.author_kind IS '助手消息与协同时间线 · author_kind (human|main_bot|persona|employee|system_event)';
 --> statement-breakpoint

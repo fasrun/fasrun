@@ -1,13 +1,47 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, ne, or, sql } from 'drizzle-orm';
 import { assistantConversation as t, sessionParticipant as p, assistantMessage as m } from './schema/assistant.js';
 import { toConversationRecord } from './assistant-repository.js';
 
 export function createSessionStore(db: OrgScopedDatabaseService) {
   return {
+    async findActiveId(orgId: string, workId: string, teamId: string) {
+      return db.withOrg(
+        orgId,
+        async (tx) =>
+          (
+            await tx
+              .select({ id: t.id })
+              .from(t)
+              .where(
+                and(
+                  eq(t.orgId, orgId),
+                  eq(t.workId, workId),
+                  eq(t.teamId, teamId),
+                  eq(t.scopeKind, 'work_session'),
+                  eq(t.status, 'active'),
+                ),
+              )
+              .limit(1)
+          )[0]?.id ?? null,
+      );
+    },
     async open(orgId: string, workId: string, teamId: string, ownerMemberId: string, memberId?: string) {
       return db.withOrg(orgId, async (tx) => {
+        // Do not expose a previous team's history or participants after a transfer.
+        await tx
+          .update(t)
+          .set({ status: 'archived', pinnedGateId: null, updatedAt: new Date(), version: sql`${t.version}+1` })
+          .where(
+            and(
+              eq(t.orgId, orgId),
+              eq(t.workId, workId),
+              ne(t.teamId, teamId),
+              eq(t.scopeKind, 'work_session'),
+              eq(t.status, 'active'),
+            ),
+          );
         const retentionExpiresAt = new Date(Date.now() + 30 * 86400000);
         const [row] = await tx
           .insert(t)

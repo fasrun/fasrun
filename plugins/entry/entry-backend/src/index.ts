@@ -90,6 +90,7 @@ export {
   type SearchAuthzCheckFn,
 } from './application/search-service.js';
 export {
+  canHandleTodo,
   createTodoNotificationService,
   publishTodoResolution,
   type CreateTodoNotificationServiceOptions,

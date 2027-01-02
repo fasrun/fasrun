@@ -15,7 +15,21 @@ import {
 const requiresReview = (permission: string) =>
   ['policy.propose', 'policy.confirm', 'plugin.security_review', 'plugin.approve'].includes(permission);
 
+const guardedReads = new Set([
+  'orchestration.get_work',
+  'orchestration.get_task_status',
+  'orchestration.read_data_ref',
+  'spec.get_spec_layer',
+  'knowledge.query_code_map',
+  'spec.query_archived_designs',
+]);
 export function hostAssistantTools(opts: {
+  checkContent?: (
+    scope: Parameters<AssistantTools>[0],
+    tool: string,
+    args: Record<string, unknown>,
+    output: unknown,
+  ) => Promise<void>;
   collaboration?: AssistantTools;
   runtimeConfig?: RuntimeConfig;
   resolveVariables?: RuntimeVariableResolver;
@@ -107,21 +121,16 @@ export function hostAssistantTools(opts: {
     for (const t of opts.mcp.listMcpTools({ includeAdmin: false })) {
       if (
         t.requiresHumanConfirmation ||
-        ![
-          'orchestration.get_work',
-          'orchestration.get_task_status',
-          'orchestration.read_data_ref',
-          'spec.get_spec_layer',
-          'knowledge.query_code_map',
-          'spec.query_archived_designs',
-          'entry.list_todos',
-          'entry.list_notifications',
-          'entry.search',
-          'entry.search_docs',
-          'knowledge.list_guidelines',
-          'spec.list_drifts',
-          'orchestration.start_work',
-        ].includes(t.name)
+        (!guardedReads.has(t.name) &&
+          ![
+            'entry.list_todos',
+            'entry.list_notifications',
+            'entry.search',
+            'entry.search_docs',
+            'knowledge.list_guidelines',
+            'spec.list_drifts',
+            'orchestration.start_work',
+          ].includes(t.name))
       )
         continue;
       const readOnly = t.risk.readOnly && !t.risk.destructive;
@@ -152,7 +161,12 @@ export function hostAssistantTools(opts: {
             permissions: [t.permission],
             readOnlyMode: readOnly,
           });
-          return t.outputSchema.parse(result);
+          const output: unknown = t.outputSchema.parse(result);
+          if (guardedReads.has(t.name)) {
+            if (!opts.checkContent) throw new FasrunError(ErrorCodes.FORBIDDEN, '无法核验内容排除策略');
+            await opts.checkContent(scope, t.name, parsed.data as Record<string, unknown>, output);
+          }
+          return output;
         },
       });
     }

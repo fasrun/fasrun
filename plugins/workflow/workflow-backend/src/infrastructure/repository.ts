@@ -32,6 +32,7 @@ export function checkWait(
   w: { resumeAt?: string | null | undefined; formSchema?: ApprovalForm | null | undefined },
   now: number,
   payload: unknown,
+  rework = false,
 ) {
   if (w.resumeAt && Date.parse(w.resumeAt) > now) throw conflict();
   if (!w.formSchema) return;
@@ -45,7 +46,7 @@ export function checkWait(
     throw invalid();
   for (const f of w.formSchema) {
     if (!Object.hasOwn(obj, f.key)) {
-      if (f.required) throw invalid();
+      if (!rework && f.required) throw invalid();
       continue;
     }
     const value = (obj as Record<string, unknown>)[f.key];
@@ -58,7 +59,7 @@ export function checkWait(
       throw invalid();
   }
 }
-export function checkHumanForm(wait: Wait, payload: unknown) {
+export function checkHumanForm(wait: Wait, payload: unknown, rework = false) {
   const obj = payload === undefined ? {} : payload;
   if (!obj || typeof obj !== 'object' || Array.isArray(obj) || Object.keys(obj).length > 16) throw invalid();
   for (const [key, val] of Object.entries(obj)) {
@@ -67,7 +68,7 @@ export function checkHumanForm(wait: Wait, payload: unknown) {
       throw invalid();
   }
   if (Buffer.byteLength(JSON.stringify(obj)) > 65536) throw invalid();
-  checkWait(wait, 0, obj);
+  checkWait(wait, 0, obj, rework);
 }
 export interface Wait {
   id: string;
@@ -114,7 +115,7 @@ export interface WorkflowRepository {
   fail(org: string, runId: string, waitId?: string): Promise<void>;
   listDueTimerWaits(org: string, nowIso: string, limit: number): Promise<string[]>;
   wait(org: string, id: string): Promise<{ run: Run; wait: Wait } | undefined>;
-  claim(org: string, hash: string, now: number, payload?: unknown): Promise<Session>;
+  claim(org: string, hash: string, now: number, payload?: unknown, rework?: boolean): Promise<Session>;
 }
 export function createMemoryWorkflowRepository(): WorkflowRepository {
   const defs = new Map<string, Definition>(),
@@ -252,11 +253,11 @@ export function createMemoryWorkflowRepository(): WorkflowRepository {
       const w = [...waits.values()].find((x) => x.run.orgId === org && x.state && x.wait.id === id);
       return Promise.resolve(w ? structuredClone({ run: w.run, wait: w.wait }) : undefined);
     },
-    claim(org, h, now, payload) {
+    claim(org, h, now, payload, rework) {
       const w = waits.get(h);
       if (!w || w.run.orgId !== org) throw missing();
       if (!w.state || w.run.status !== 'waiting' || w.run.commandState !== 'running') throw conflict();
-      checkWait(w.wait, now, payload);
+      checkWait(w.wait, now, payload, rework && w.wait.waitKind === 'human');
       const state = w.state;
       w.state = null;
       if (now >= w.timeoutAt) {

@@ -1,3 +1,4 @@
+import { assistantConversation } from './schema/assistant.js';
 import type { OutboxSummary } from '@fasrun/plugin-entry-common';
 import { formatTodoCode } from '@fasrun/contracts-core';
 // PostgreSQL repository for entry separated todos, notifications, preferences, coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
@@ -511,6 +512,10 @@ export function createEntryTodoNotificationRepository(
           })
           .where(and(eq(todoItem.orgId, orgId), eq(todoItem.gateId, gateId), eq(todoItem.status, 'pending')))
           .returning();
+        await tx
+          .update(assistantConversation)
+          .set({ pinnedGateId: null, updatedAt: now, version: sql`${assistantConversation.version}+1` })
+          .where(and(eq(assistantConversation.orgId, orgId), eq(assistantConversation.pinnedGateId, gateId)));
         collect?.(updated.map(toTodo));
         return updated.length;
       });

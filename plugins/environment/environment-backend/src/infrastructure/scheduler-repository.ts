@@ -294,7 +294,19 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
           .select()
           .from(executionRun)
           .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)));
-        if (!existing || ['completed', 'failed', 'cancelled', 'taken_over'].includes(existing.status)) return undefined;
+        // Infra exhaustion detaches the node and releases the slot before notifying
+        // the lifecycle. A pending manual takeover must still be able to finish.
+        if (
+          !existing ||
+          (['completed', 'failed', 'cancelled', 'taken_over'].includes(existing.status) &&
+            !(
+              finalStatus === 'taken_over' &&
+              existing.status === 'failed' &&
+              !existing.nodeId &&
+              existing.infraRetryCount > 0
+            ))
+        )
+          return undefined;
 
         const [updated] = await tx
           .update(executionRun)

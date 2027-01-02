@@ -6,6 +6,7 @@
 // TC-AST-002 — R-entry-008.S2: Feishu DM & group @Fasrun strictly read-only Q&A via DB-less connect-svc + FeishuSimulator,
 // refusing write operations with workbench URLs, filtering group responses strictly by the effective-permission intersection
 // of ALL group participants with zero unauthorized data leakage, and making zero Feishu /open-apis/contact/* calls.
+import { createSessionStore, createEntryTodoNotificationRepository } from '@fasrun/plugin-entry-backend';
 import Fastify from 'fastify';
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -272,6 +273,7 @@ async function setupAssistantStack(options?: {
                 orgId: orgA.id,
                 teamId: teamAlpha.id,
                 modelsUrl: options.catalog,
+                completionsUrl: new URL('/v1/chat/completions', options.catalog).href,
                 provider: 'provider',
                 modelId: 'test-model',
               },
@@ -380,6 +382,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     let served = ['test-model', 'extra-model', 'private-model'];
     let probes = 0;
     let receivedToolResult = false;
+    let sawAuthor = false;
     const catalog = createServer((req, res) => {
       if (req.url === '/v1/chat/completions') {
         let raw = '';
@@ -392,12 +395,15 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
             messages: { role: string; content: string }[];
             tools: { function: { name: string; description: string } }[];
           };
+          if (request.messages.some((m) => m.content?.includes('source="history" author="'))) sawAuthor = true;
           const data = request.messages.find((m) => m.role === 'tool');
           const tool = request.tools.find((t) => t.function.description.includes('List Actionable Todos'));
           if (data) receivedToolResult = data.content.includes('pendingCount');
-          const message = data
-            ? { content: '已核对团队待办' }
-            : { tool_calls: [{ function: { name: tool?.function.name ?? 'missing', arguments: '{}' } }] };
+          const message = request.messages.some((m) => m.content?.includes('@spec_reviewer'))
+            ? { content: '已检查规格' }
+            : data
+              ? { content: '已核对团队待办' }
+              : { tool_calls: [{ function: { name: tool?.function.name ?? 'missing', arguments: '{}' } }] };
           res.end(JSON.stringify({ choices: [{ message }] }));
         });
         return;
@@ -428,6 +434,36 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
         ],
       });
       expect(probes).toBe(1);
+      const session = await server.inject({
+        method: 'GET',
+        url: '/api/entry/v1/works/' + stack.work.id + '/session',
+        headers,
+      });
+      const talk = (message = '工作进展') =>
+        server.inject({
+          method: 'POST',
+          url: '/api/entry/v1/sessions/' + session.json<{ session: { id: string } }>().session.id + '/messages',
+          headers,
+          payload: { message },
+        });
+      const reply = await talk();
+      expect(reply.statusCode, reply.body).toBe(200);
+      expect(reply.json()).toMatchObject({
+        assistantMessage: { modelProvider: 'provider', modelId: 'test-model', content: '已核对团队待办' },
+      });
+      expect(receivedToolResult).toBe(true);
+      const config = await server.inject({
+        method: 'PUT',
+        url: '/api/entry/v1/assistant/personas/settings/organization',
+        headers: { authorization: 'Bearer tok-orgadmin' },
+        payload: { spec_reviewer: { enabled: true, model: { provider: 'second', modelId: 'extra-model' } } },
+      });
+      expect(config.statusCode, config.body).toBe(200);
+      const custom = await talk('@spec_reviewer 工作进展');
+      expect(custom.statusCode, custom.body).toBe(200);
+      expect(custom.json()).toMatchObject({ assistantMessage: { modelProvider: 'second', modelId: 'extra-model' } });
+      expect(sawAuthor).toBe(true);
+      receivedToolResult = false;
       const send = (teamId: string, selection?: { modelProvider?: string; modelId?: string }) =>
         server.inject({
           method: 'POST',
@@ -1781,7 +1817,6 @@ it('routes durable workflow approvals through assigned todos and enforces employ
       resolve,
       {
         decision,
-        formData: form.formData,
         additionalContext: '补充测试',
         ...(decision === 'route_back' ? { targetNodeId: 'approval' } : {}),
       },
@@ -2045,6 +2080,14 @@ it('CH-1 shares one active work session while isolating private replies, actions
     payload: { slug: 'collaborator', name: '协作助手' },
   });
   expect(employee.statusCode, employee.body).toBe(200);
+  const mixed = await server.inject({
+    method: 'POST',
+    url: url + '/messages',
+    headers: { authorization: 'Bearer tok-member' },
+    payload: { message: '整批校验失败', mentions: ['@general', '@audit_analyst'] },
+  });
+  expect(mixed.statusCode, mixed.body).toBe(403);
+  expect((await open('member')).body).not.toContain('整批校验失败');
   const shared = '请分别检查规格和执行结果';
   const group = await server.inject({
     method: 'POST',
@@ -2130,6 +2173,28 @@ it('CH-1 shares one active work session while isolating private replies, actions
   }
   expect(text).toContain('visible');
   expect(text).not.toMatch(/private|unrelated|"old"/);
+  const empty = await fetch(live + '/api/entry/v1/events/stream?workId=' + work.id, {
+    headers: { ...headers, 'Last-Event-ID': '' },
+    signal: AbortSignal.timeout(5000),
+  });
+  const next = empty.body!.getReader();
+  let fresh = '';
+  try {
+    hub.publish(work.orgId, 'session.message_created', {
+      workId: work.id,
+      teamId: work.teamId,
+      messageId: 'after-subscription',
+    });
+    while (!fresh.includes('after-subscription')) {
+      const { done, value } = (await next.read()) as { done: boolean; value?: Uint8Array };
+      if (done) break;
+      fresh += new TextDecoder().decode(value);
+    }
+  } finally {
+    await next.cancel();
+  }
+  expect(fresh).toContain('after-subscription');
+  expect(fresh).not.toContain('visible');
   const client = await appPool.connect();
   try {
     await client.query('BEGIN');
@@ -2142,4 +2207,128 @@ it('CH-1 shares one active work session while isolating private replies, actions
     await client.query('ROLLBACK');
     client.release();
   }
+});
+
+it('blocks opaque work handles for excluded repositories and paths before exposing MCP output', async () => {
+  const { host, orgA, teamAlpha, teamLead } = await setupAssistantStack();
+  for (const [repo, title] of [
+    ['org/classified-vault', '正常标题'],
+    ['org/trade-engine', '修改 secrets/password.txt'],
+  ] as const) {
+    const { work } = await host.teamOrchestrationService.createWorkFromWorkbench({
+      orgId: orgA.id,
+      triggerMemberId: teamLead.id,
+      requestId: newId('req'),
+      payload: {
+        teamId: teamAlpha.id,
+        projectId: 'prj_trade',
+        repo,
+        workType: 'feature',
+        title,
+        goal: '验证策略阻断',
+        callMode: 'team_api',
+        maxReplans: 2,
+      },
+    });
+    for (const tool of [
+      { name: 'mcp:orchestration.get_work', args: { workId: work.id } },
+      ...(repo === 'org/classified-vault'
+        ? [{ name: 'mcp:orchestration.get_task_status', args: { taskId: work.id } }]
+        : []),
+    ]) {
+      const result = await host.backend.server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/assistant/messages',
+        headers: { authorization: 'Bearer tok-lead', 'x-fasrun-team-id': teamAlpha.id },
+        payload: {
+          message: '查询工作',
+          surface: 'workbench',
+          contextRef: { page: '/works', teamId: teamAlpha.id },
+          tool,
+        },
+      });
+      expect(result.statusCode, result.body).toBe(403);
+      expect(result.body).not.toContain(title);
+    }
+  }
+});
+
+it('keeps transferred todos visible without touching or exposing the old team session and permits an escalated recipient', async () => {
+  const { host, work, teamLead, teamAlpha, regularMember, orgAdmin, appPool, db } = await setupAssistantStack();
+  const server = host.backend.server;
+  const orgId = work.orgId,
+    teamId = teamAlpha.id;
+  const entry = createDatabaseService(appPool, 'entry');
+  const store = createSessionStore(entry);
+  const todo = await host.todoNotificationService.createTodo({
+    orgId,
+    teamId,
+    actorId: teamLead.id,
+    requestId: newId('req'),
+    workId: work.id,
+    gateId: newId('gat'),
+    kind: 'waiting_input',
+    title: '检查 Bearer tok_PRIVATEabcd12345678',
+    assigneeMemberIds: [teamLead.id],
+    decisionCard: { blockingReason: '确认输入', allowFreeTextAnswer: true, options: [] },
+  });
+  const repo = createEntryTodoNotificationRepository(entry);
+  await repo.escalateTodo({ orgId, todoId: todo.id, nextLevel: 1, addMemberIds: [regularMember.id], now: new Date() });
+  await repo.reassignTodo({ orgId, todoId: todo.id, assigneeMemberIds: [teamLead.id], now: new Date() });
+  const previous = await store.findActiveId(orgId, work.id, teamId);
+  expect(previous).toBeTruthy();
+  const owner = new pg.Pool({ connectionString: db.ownerUrl });
+  pools.push(owner);
+  await owner.query('UPDATE entry.assistant_conversation SET team_id=$1 WHERE id=$2', [newId('tem'), previous]);
+  const headers = { authorization: 'Bearer tok-member', 'x-fasrun-team-id': teamId };
+  const inbox = await server.inject({ method: 'GET', url: '/api/entry/v1/inbox?workId=' + work.id, headers });
+  expect(inbox.statusCode, inbox.body).toBe(200);
+  expect(inbox.json<{ items: unknown[] }>().items).toContainEqual(
+    expect.objectContaining({ id: todo.id, sessionId: null }),
+  );
+  expect(inbox.body).not.toContain('tok_PRIVATE');
+  expect(await store.findActiveId(orgId, work.id, teamId)).toBeNull();
+  const session = await server.inject({ method: 'GET', url: '/api/entry/v1/works/' + work.id + '/session', headers });
+  expect(session.statusCode, session.body).toBe(200);
+  expect(session.body).not.toContain('tok_PRIVATE');
+  const id = session.json<{ session: { id: string } }>().session.id;
+  expect(id).not.toBe(previous);
+  const detail = await server.inject({
+    method: 'POST',
+    url: '/api/entry/v1/sessions/' + id + '/messages',
+    headers,
+    payload: { message: '查看详情', tool: { name: 'entry.get_todo_detail', args: { todoId: todo.id } } },
+  });
+  expect(detail.statusCode, detail.body).toBe(200);
+  // A second escalation grants assignment, while work.answer is still checked independently.
+  await repo.escalateTodo({ orgId, todoId: todo.id, nextLevel: 2, addMemberIds: [orgAdmin.id], now: new Date() });
+  await repo.reassignTodo({ orgId, todoId: todo.id, assigneeMemberIds: [teamLead.id], now: new Date() });
+  const responder = { ...headers, authorization: 'Bearer tok-orgadmin' };
+  const proposal = await server.inject({
+    method: 'POST',
+    url: '/api/entry/v1/sessions/' + id + '/messages',
+    headers: responder,
+    payload: {
+      message: '回复升级待办',
+      tool: { name: 'entry.resolve_todo', args: { todoId: todo.id, decision: 'answer', answerText: '已处理' } },
+    },
+  });
+  expect(proposal.statusCode, proposal.body).toBe(200);
+  const card = proposal.json<SendAssistantMessageResult>().pendingActionCard!;
+  const confirmed = await server.inject({
+    method: 'POST',
+    url: '/api/entry/v1/assistant/actions/' + card.id + '/confirm',
+    headers: responder,
+    payload: { confirmationToken: card.confirmationToken, decision: 'confirm' },
+  });
+  expect(confirmed.statusCode, confirmed.body).toBe(200);
+  expect(await host.todoNotificationService.getTodo(orgId, todo.id)).toMatchObject({
+    status: 'completed',
+    resolvedBy: orgAdmin.id,
+  });
+  await store.pin(orgId, id, todo.gateId, false);
+  await repo.invalidateGateTodos(orgId, todo.gateId, new Date());
+  expect((await owner.query('SELECT pinned_gate_id FROM entry.assistant_conversation WHERE id=$1', [id])).rows).toEqual(
+    [{ pinned_gate_id: null }],
+  );
 });

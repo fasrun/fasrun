@@ -325,6 +325,10 @@ it('checks team, assignee, choice and required confirmation before resolving an 
     todo.assigneeMemberIds = ['M1'];
     for (const invalid of [
       { selectedOptionId: 'other' },
+      { additionalContext: 'secret' },
+      { targetNodeId: 'node' },
+      { decision: 'route_back', targetNodeId: 1, selectedOptionId: undefined },
+      { decision: 'add_context_rerun', additionalContext: {}, selectedOptionId: undefined },
       { answerText: ' ' },
       { confirmedRisk: false },
       { decision: 'approve' },
@@ -333,6 +337,7 @@ it('checks team, assignee, choice and required confirmation before resolving an 
     ])
       expect((await submit({ ...valid, ...invalid })).statusCode).toBe(400);
     expect(resolveTodo).not.toHaveBeenCalled();
+    Object.assign(todo, { assigneeMemberIds: [], escalatedToMemberIds: ['M1'] });
     const res = await submit(valid);
     expect(res.statusCode).toBe(200);
     expect(res.json<{ syncResults: unknown[] }>().syncResults).toEqual([{ channel: 'github', synced: false }]);
@@ -392,4 +397,14 @@ it('CH-1 replays only newer events from the requested organization in a bounded 
   let count = 0;
   hub.subscribe('a', () => count++, 0)();
   expect(count).toBe(256);
+});
+
+it('advances the local SSE sequence on remote delivery and never lowers the tenant cursor', () => {
+  const hub = createEntryEventStreamHub();
+  const first = hub.publish('a', 'execution.updated', {});
+  hub.receive({ ...first, seq: 9876 });
+  hub.receive({ ...first, seq: 123 });
+  expect(hub.lastSeq?.('a')).toBe(9876);
+  expect(hub.lastSeq?.('b')).toBe(0);
+  expect(hub.publish('a', 'execution.updated', {}).seq).toBe(9877);
 });

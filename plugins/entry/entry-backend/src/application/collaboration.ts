@@ -1,16 +1,17 @@
-import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import type { createContextAssistantService } from './assistant-service.js';
+import { ErrorCodes, FasrunError, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
   ASSISTANT_PERSONA_IDS,
   SessionMessageSchema,
   type AssistantPersonaId,
   type SendAssistantMessageResult,
 } from '@fasrun/plugin-entry-common';
-import type { ContextAssistantService, EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
+import type { EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AssistantRepository } from '../infrastructure/assistant-repository.js';
 import type { createSessionStore } from '../infrastructure/sessions.js';
-import { sendAssistantError } from './assistant-routes.js';
+import { sendAssistantError, type RegisterEntryAssistantRoutesOptions } from './assistant-routes.js';
 
 interface InboxRow {
   id: string;
@@ -28,7 +29,8 @@ interface Options {
   repo: AssistantRepository;
   hub: EntryEventStreamHub;
   todos: TodoNotificationService;
-  assistant: ContextAssistantService;
+  assistant: ReturnType<typeof createContextAssistantService>;
+  assistantGateway?: RegisterEntryAssistantRoutesOptions['assistantGateway'];
   actor: (
     request: FastifyRequest,
   ) => Promise<{ org: string; member: string; team?: string | undefined; display: string }>;
@@ -101,7 +103,7 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
       return {
         session,
         participants,
-        activeTodos,
+        activeTodos: activeTodos.map((t) => redactSecrets(t)),
         messages,
         pendingActions: messages.flatMap((m) =>
           m.ownerMemberId === member && m.pendingActionCard?.status === 'pending' ? [m.pendingActionCard] : [],
@@ -140,6 +142,11 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '每条消息最多提及 20 个对象、4 个助手');
       if (body.tool && ai.length > 1)
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '显式工具调用必须指定唯一助手');
+      const teamId = session.contextRef.teamId;
+      if (!teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '工作团队不可用');
+      const gateway = await o.assistantGateway?.(org, member, teamId);
+      if (gateway && gateway.status !== 'ready')
+        throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '团队网关暂不可用');
       const roles = [];
       for (const target of ai.length ? ai : ['general']) {
         const slug = target.startsWith('employee:') ? target.slice(9) : undefined;
@@ -147,7 +154,20 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
         const personaId = (slug ? 'general' : target) as AssistantPersonaId;
         if ((slug && !employeeId) || !ASSISTANT_PERSONA_IDS.includes(personaId))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '助手不可用');
-        roles.push({ personaId, employeeId });
+        const binding = await o.assistant.preflightRole(
+          { orgId: org, teamId, actorId: member, actorDisplay: display, personaId, workId, requestId: req.id },
+          employeeId,
+        );
+        if (binding && !gateway) throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '该团队尚未接入模型');
+        const model = binding
+          ? gateway?.models.find((m) => m.provider === binding.provider && m.modelId === binding.modelId)
+          : gateway?.models[0];
+        if (gateway && !model) throw new FasrunError(ErrorCodes.FORBIDDEN, '所选模型不可用');
+        roles.push({
+          personaId,
+          employeeId,
+          ...(model ? { modelProvider: model.provider, modelId: model.modelId } : {}),
+        });
       }
       // Each role gets its own tool whitelist, policy checks and budget evaluation.
       const turns: SendAssistantMessageResult[] = [];
@@ -210,9 +230,9 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
         }
       }
       const key = (r: InboxRow) => r.createdAt + '|' + r.id;
-      const sessions = new Map<string, string>();
+      const sessions = new Map<string, string | null>();
       const items = [];
-      for (const row of rows.sort((a, b) => (key(a) < key(b) ? 1 : -1))) {
+      for (const row of rows.sort((a, b) => (key(a) === key(b) ? 0 : key(a) < key(b) ? 1 : -1))) {
         if (
           (mine && !row.mine) ||
           (q.kind && q.kind !== row.kind && q.kind !== row.source) ||
@@ -224,7 +244,7 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
         if (row.workId?.startsWith('wrk_') && !sessions.has(row.workId)) {
           try {
             const work = await o.work(org, member, row.workId, row.teamId);
-            sessions.set(row.workId, (await o.store.open(org, row.workId, work.teamId, work.triggerMemberId)).id);
+            sessions.set(row.workId, await o.store.findActiveId(org, row.workId, work.teamId));
           } catch (error) {
             if (
               error instanceof FasrunError &&
@@ -234,7 +254,11 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
             throw error;
           }
         } else if (row.workId && !row.workId.startsWith('wrk_') && !row.mine) continue;
-        items.push({ ...row, sessionId: row.workId ? (sessions.get(row.workId) ?? null) : null });
+        items.push({
+          ...row,
+          title: redactSecretString(row.title),
+          sessionId: row.workId ? (sessions.get(row.workId) ?? null) : null,
+        });
         if (items.length > q.limit) break;
       }
       return { items: items.slice(0, q.limit), nextCursor: items.length > q.limit ? key(items[q.limit - 1]!) : null };

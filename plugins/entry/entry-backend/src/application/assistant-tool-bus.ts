@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { ErrorCodes, FasrunError, newId, redactSecretString } from '@fasrun/contracts-core';
 import {
   ASSISTANT_PERSONAS,
@@ -11,6 +11,11 @@ import {
 } from '@fasrun/plugin-entry-common';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { AssistantAuthzInput } from './assistant-service.js';
+
+export function safeTokenEqual(expected: string, actual: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(expected), digest(actual));
+}
 
 export interface ToolScope {
   workId?: string | undefined;
@@ -206,7 +211,7 @@ export function createAssistantToolBus(opts: {
     if (
       card.status !== 'pending' ||
       !token ||
-      token !== card.confirmationToken ||
+      !safeTokenEqual(card.confirmationToken, token) ||
       card.personaId !== s.personaId ||
       card.parameters.teamId !== s.teamId
     )

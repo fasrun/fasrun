@@ -2055,6 +2055,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         status: 'offline',
         createdBy: enrolledDeclaration.ownerMemberId,
       });
+      let loseTakeoverAck = false;
       const steered: string[] = [];
       const client = createNodeGrpcClient({
         orgId,
@@ -2068,6 +2069,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         declaration: enrolledDeclaration,
         onFrameReceived(frame) {
           if (frame.kind === 'takeover') {
+            if (loseTakeoverAck) return;
             client.sendFrame({
               kind: 'status',
               runId: frame.runId!,
@@ -2716,31 +2718,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(connected).toMatchObject({
           modelsByExecutor: { agy: [{ id: 'gemini-neon-medium', label: 'Gemini Neon (Medium)' }] },
         });
-        client.sendFrame({
-          kind: 'heartbeat',
-          payload: {
-            executors: [
-              {
-                executor: 'codex',
-                version: '1.0.0',
-                personalSubscriptionLoggedIn: false,
-                models: [{ id: 'gpt-5-codex' }],
-              },
-              {
-                executor: 'agy',
-                version: '1.5.26',
-                personalSubscriptionLoggedIn: false,
-                models: [{ id: 'gemini-4-neon-medium' }],
-              },
-              { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
-            ],
-          },
-        });
-        await vi.waitFor(async () =>
-          expect(await request<typeof options>(catalogPath)).toMatchObject({
-            modelsByExecutor: { agy: [{ id: 'gemini-4-neon-medium' }] },
-          }),
-        );
+        const reportModels = async () => {
+          client.sendFrame({
+            kind: 'heartbeat',
+            payload: {
+              executors: [
+                {
+                  executor: 'codex',
+                  version: '1.0.0',
+                  personalSubscriptionLoggedIn: false,
+                  models: [{ id: 'gpt-5-codex' }],
+                },
+                {
+                  executor: 'agy',
+                  version: '1.5.26',
+                  personalSubscriptionLoggedIn: false,
+                  models: [{ id: 'gemini-4-neon-medium' }],
+                },
+                { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
+              ],
+            },
+          });
+          await vi.waitFor(async () =>
+            expect(await request<typeof options>(catalogPath)).toMatchObject({
+              modelsByExecutor: { agy: [{ id: 'gemini-4-neon-medium' }] },
+            }),
+          );
+        };
+        await reportModels();
         const nodeId = connected.nodes.find((n) => n.name === 'test-node')!.id;
         expect(
           JSON.stringify(
@@ -2780,9 +2785,21 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         });
         await request(works + '/' + agy + '/handback', { note: '已修改，请继续' });
         await vi.waitFor(async () => expect((await context(agy)).runs[0]?.status).toBe('running'), { timeout: 5000 });
+        loseTakeoverAck = true;
+        const detachedRun = (await context(agy)).latestExecutionId;
+        await request(works + '/' + agy + '/takeover', { reason: '节点失联' });
+        expect(revoked.has('key-' + issued)).toBe(true);
+        await core.nodeGrpcServer!.scanHeartbeats(new Date(Date.now() + 3600000));
+        expect(await core.environmentRepository.findRunById(orgId, detachedRun)).toMatchObject({
+          status: 'taken_over',
+        });
+        await vi.waitFor(() => expect(core!.nodeGrpcServer!.isNodeConnected(nodeId)).toBe(true), { timeout: 10000 });
+        await reportModels();
+        await request(works + '/' + agy + '/handback', { note: '恢复连接' });
+        await vi.waitFor(async () => expect((await context(agy)).runs[0]?.status).toBe('running'), { timeout: 5000 });
         await request(works + '/' + agy + '/cancel', {});
         await request(strategyPath, { defaultEnvTemplateId: null });
-        expect(issued).toBe(8);
+        expect(issued).toBe(9);
         expect(revoked.size).toBe(issued);
         expect(receivedKeys).toEqual(new Set([...revoked].map((id) => 'fixture-' + id)));
         expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(
@@ -3132,6 +3149,19 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             },
           ],
         });
+        const pendingReturn = await request<{ items: { id: string; kind: string }[] }>(specApprovals, undefined, lead);
+        const mergeTodo = pendingReturn.items.find((t) => t.kind === 'merge_approval')!;
+        expect(mergeTodo).toBeDefined();
+        const beforeReturn = (await core.orchestrationRepository.findWorkById(orgId, self))!;
+        await core.orchestrationRepository.updateWork({ orgId, workId: self, replanCount: beforeReturn.maxReplans });
+        await request(
+          'entry/v1/todos/' + mergeTodo.id + '/resolve',
+          { decision: 'add_context_rerun', additionalContext: '预算已耗尽' },
+          lead,
+          409,
+        );
+        expect(await core.todoNotificationService.getTodo(orgId, mergeTodo.id)).toMatchObject({ status: 'pending' });
+        await core.orchestrationRepository.updateWork({ orgId, workId: self, replanCount: beforeReturn.replanCount });
         await request(path + '/return-for-repair', { runId: manual.evidenceRunId, reason: '完善说明' });
         const returned = await stage(9, 'ci_repair', 'codex');
         expect(JSON.stringify(returned.payload.diagnostics)).toContain('完善说明');
@@ -3808,6 +3838,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         201,
       );
       await resolveGate(specOnly.work.id, 'waiting_input', 'confirm');
+      const reviewUrl = 'entry/v1/todos?mineOnly=true&status=pending&workId=' + specOnly.work.id;
+      const ownReview = (await request<{ items: { id: string }[] }>(reviewUrl)).items[0]!;
+      await request('entry/v1/todos/' + ownReview.id + '/resolve', {
+        decision: 'route_back',
+        targetNodeId: 'front_draft_spec',
+        additionalContext: '补充边界条件',
+      });
+      expect(await core.todoNotificationService.getTodo(orgId, ownReview.id)).toMatchObject({ status: 'completed' });
       await resolveGate(specOnly.work.id, 'spec_review', 'approve');
       expect(await request(works + '/' + specOnly.work.id)).toMatchObject({ status: 'completed' });
       expect((await context(specOnly.work.id)).runs).toHaveLength(0);

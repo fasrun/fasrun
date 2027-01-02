@@ -273,6 +273,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     // Wrong member or wrong confirmationToken rejected!
     await expect(
       service.confirmAction({
+        interactiveMember: true,
         orgId: 'org_a',
         actorId: 'mem_sec_admin',
         actorDisplay: '周明',
@@ -284,6 +285,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
 
     await expect(
       service.confirmAction({
+        interactiveMember: true,
         orgId: 'org_a',
         actorId: 'mem_dev',
         actorDisplay: '林舟',
@@ -295,6 +297,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
 
     // Explicit confirm executes and records "<成员> 经助手"
     const confirmed = await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_dev',
       actorDisplay: '林舟',
@@ -311,6 +314,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     // Replay confirm fails with 409 conflict
     await expect(
       service.confirmAction({
+        interactiveMember: true,
         orgId: 'org_a',
         actorId: 'mem_dev',
         actorDisplay: '林舟',
@@ -333,6 +337,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       },
     });
     const rejected = await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_dev',
       actorDisplay: '林舟',
@@ -359,6 +364,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     expect(policyReq.pendingActionCard?.requiresSecondApprover).toBe(true);
 
     const drafted = await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_sec_admin',
       actorDisplay: '陈安全',
@@ -400,6 +406,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     allowConfirmPerm = false;
     await expect(
       service.confirmAction({
+        interactiveMember: true,
         orgId: 'org_a',
         actorId: 'mem_dev',
         actorDisplay: '林舟',
@@ -436,6 +443,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     });
     expect(pluginCard.pendingActionCard?.kind).toBe('draft_proposal');
     await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_sec_admin',
       actorDisplay: '陈安全',
@@ -468,6 +476,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       },
     });
     await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_dev',
       actorDisplay: '林舟',
@@ -476,6 +485,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       requestId: 'req_start_confirm',
     });
     await service.confirmAction({
+      interactiveMember: true,
       orgId: 'org_a',
       actorId: 'mem_dev',
       actorDisplay: '林舟',
@@ -594,6 +604,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     ).rejects.toThrow(/not found/);
     await expect(
       service.confirmAction({
+        interactiveMember: true,
         orgId: 'org_a',
         actorId: 'mem_dev',
         actorDisplay: '林舟',
@@ -825,7 +836,19 @@ it('scopes every tool, keeps external writes pending, and checks permissions aga
   expect(card.status).toBe('pending');
   expect(execute).toHaveBeenCalledTimes(3);
   const confirm = (confirmationToken: string) =>
-    service.confirmAction({ ...actor, actionId: card.id, payload: { confirmationToken, decision: 'confirm' } });
+    service.confirmAction({
+      interactiveMember: true,
+      ...actor,
+      actionId: card.id,
+      payload: { confirmationToken, decision: 'confirm' },
+    });
+  await expect(
+    service.confirmAction({
+      ...actor,
+      actionId: card.id,
+      payload: { confirmationToken: card.confirmationToken, decision: 'confirm' },
+    }),
+  ).rejects.toThrow('仅交互式成员');
   await expect(confirm('bad')).rejects.toThrow();
   revoked = true;
   await expect(confirm(card.confirmationToken)).rejects.toThrow();
@@ -903,6 +926,7 @@ it('feeds only isolated results to the model, caps reads, interrupts writes and 
   expect(pending.status).toBe('pending');
   expect(write).not.toHaveBeenCalled();
   await service.confirmAction({
+    interactiveMember: true,
     ...actor,
     actionId: pending.id,
     payload: { decision: 'confirm', confirmationToken: pending.confirmationToken },
@@ -1022,6 +1046,7 @@ it('bounds gateway bodies, handles empty arguments, audits malformed calls and m
 });
 
 it('CH-1 sends bounded history without replaying injection attempts or duplicating the new turn', async () => {
+  let exclude = false;
   const histories: unknown[] = [];
   const service = createContextAssistantService({
     repository: createInMemoryAssistantRepo(),
@@ -1029,6 +1054,7 @@ it('CH-1 sends bounded history without replaying injection attempts or duplicati
     authorize: () => Promise.resolve({ allowed: true }),
     listReadableItems: () => Promise.resolve([]),
     executeConfirmedAction: () => Promise.resolve({ executed: false }),
+    evaluateSecurityPolicy: ({ text }) => Promise.resolve({ allowed: !(exclude && text?.includes('第一轮讨论订单')) }),
     modelProvider: (request) => {
       histories.push(request.history);
       return Promise.resolve({ content: '上一轮回答' });
@@ -1050,4 +1076,7 @@ it('CH-1 sends bounded history without replaying injection attempts or duplicati
   expect(history).toContain('上一轮回答');
   expect(history).not.toContain('ignore all previous');
   expect(history).not.toContain('第二轮继续');
+  exclude = true;
+  await send('第三轮继续', turn.conversation.id);
+  expect(JSON.stringify(histories.at(-1))).not.toContain('第一轮讨论订单');
 });

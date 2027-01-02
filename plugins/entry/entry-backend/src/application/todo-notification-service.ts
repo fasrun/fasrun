@@ -613,12 +613,21 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         const text = input.additionalContext ?? input.answerText ?? '';
         if (
           input.selectedOptionId ||
+          (input.additionalContext !== undefined && typeof input.additionalContext !== 'string') ||
+          (input.targetNodeId !== undefined &&
+            (typeof input.targetNodeId !== 'string' ||
+              input.targetNodeId.length > 128 ||
+              !input.targetNodeId.trim() ||
+              input.targetNodeId.includes('\0') ||
+              redactSecretString(input.targetNodeId) !== input.targetNodeId ||
+              detectUntrustedInjectionAttempt(input.targetNodeId))) ||
           typeof text !== 'string' ||
+          (targetGateId.startsWith('workflow-wait:') && !text.trim()) ||
           text.length > 2000 ||
           text.includes('\0') ||
           detectUntrustedInjectionAttempt(text) ||
           (input.decision === 'add_context_rerun'
-            ? !todo.decisionCard.supportsContextRerun || !text.trim() || !!input.targetNodeId
+            ? !todo.decisionCard.supportsContextRerun || !text.trim() || input.targetNodeId !== undefined
             : !todo.decisionCard.reworkTargets?.some((t) => t.id === input.targetNodeId))
         )
           throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '补充上下文或退回节点无效');
@@ -627,7 +636,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           additionalContext: redactSecretString(text.trim()),
           answerText: redactSecretString(text.trim()),
         };
-      }
+      } else if (input.additionalContext !== undefined || input.targetNodeId !== undefined)
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '仅返工可指定补充上下文或节点');
 
       const now = clock();
       const resolutionPayload: Record<string, unknown> = {

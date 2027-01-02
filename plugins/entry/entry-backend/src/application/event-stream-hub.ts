@@ -8,8 +8,12 @@ export function createEntryEventStreamHub(
   const listenersByOrg = new Map<string, Set<(event: EntrySseEvent) => void>>();
   let seq = 0;
 
+  const highWater = new Map<string, number>();
   const buffers = new Map<string, EntrySseEvent[]>();
   function receive(event: EntrySseEvent) {
+    if (!Number.isSafeInteger(event.seq) || event.seq < 0) return;
+    seq = Math.max(seq, event.seq);
+    highWater.set(event.orgId, Math.max(highWater.get(event.orgId) ?? 0, event.seq));
     const buffer = buffers.get(event.orgId) ?? [];
     buffer.push(event);
     if (buffer.length > 256) buffer.shift();
@@ -18,7 +22,7 @@ export function createEntryEventStreamHub(
   }
   return {
     receive,
-    lastSeq: (org) => buffers.get(org)?.at(-1)?.seq ?? 0,
+    lastSeq: (org) => highWater.get(org) ?? 0,
     publish(orgId: string, type: EntrySseEventType, payload: Readonly<Record<string, unknown>>): EntrySseEvent {
       seq = relay ? Math.max(seq + 1, Date.now() * 1000) : seq + 1;
       const event: EntrySseEvent = {

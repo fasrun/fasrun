@@ -317,6 +317,13 @@ export function registerEntryTodoNotificationRoutes(
         (body.selectedOptionId !== undefined && !choice) ||
         ((effectiveDecision === 'approve' || effectiveDecision === 'reject') && !choice) ||
         (rework && selected !== undefined) ||
+        (body.additionalContext !== undefined &&
+          (!rework || typeof body.additionalContext !== 'string' || body.additionalContext.length > 2000)) ||
+        (body.targetNodeId !== undefined &&
+          (effectiveDecision !== 'route_back' ||
+            typeof body.targetNodeId !== 'string' ||
+            !body.targetNodeId.trim() ||
+            body.targetNodeId.length > 128)) ||
         (!rework && !choice && (!card.allowFreeTextAnswer || !note)) ||
         (effectiveAnswerText !== undefined && typeof effectiveAnswerText !== 'string') ||
         (!rework && note && !card.allowFreeTextAnswer && !choice?.requireNote) ||
@@ -671,7 +678,8 @@ export function registerEntryTodoNotificationRoutes(
       const { workId } = request.query as { workId?: string };
       if (workId !== undefined && (!workId || !(await options.canViewWork?.(request, workId))))
         return reply.status(403).send({ status: 403 });
-      const since = Number(request.headers['last-event-id']);
+      const last = request.headers['last-event-id'];
+      const since = typeof last === 'string' && /^\d+$/.test(last) ? Number(last) : NaN;
       reply.hijack();
       const raw = reply.raw;
       raw.writeHead(200, {

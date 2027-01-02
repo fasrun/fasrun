@@ -346,7 +346,9 @@ export function createGraphRunner(
         };
       };
     }
-    checkHumanForm(wait, payload);
+    if (rework && (!rework.note.trim() || (rework.targetNodeId !== undefined && rework.targetNodeId !== wait.nodeId)))
+      throw invalid();
+    checkHumanForm(wait, payload, !!rework);
     let token: string;
     try {
       token = openWait(org, wait);
@@ -357,7 +359,7 @@ export function createGraphRunner(
       throw conflict();
     }
     return async (store: WorkflowRepository) => {
-      const state = await store.claim(org, wait.tokenDigest, now(), payload);
+      const state = await store.claim(org, wait.tokenDigest, now(), payload, !!rework);
       // Only server-validated routing metadata may extend the form after both schema checks.
       const result = rework
         ? { ...(payload as object), ...rework, targetNodeId: rework.targetNodeId ?? wait.nodeId }

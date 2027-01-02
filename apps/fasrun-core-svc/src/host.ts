@@ -1,3 +1,4 @@
+import { listenForEntryEvents } from './entry-listener.js';
 import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { portablePolicy } from '@fasrun/plugin-governance-common';
 import { dashboardSettings } from '@fasrun/plugin-entry-backend';
@@ -221,6 +222,7 @@ import {
   createM4McpTools,
   createM5McpTools,
   createMcpToolRegistry,
+  canHandleTodo,
   createTodoNotificationService,
   publishTodoResolution,
   createUnifiedSearchService,
@@ -2091,34 +2093,32 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const assistantRepo = createEntryAssistantRepository(entryDb);
   const sessions = createSessionStore(entryDb);
   const replica = randomUUID();
-  const listener = new pg.Client({
-    connectionString: config.getRequired('DATABASE_URL'),
-    connectionTimeoutMillis: 2000,
-  });
   const entryEventStreamHub = createEntryEventStreamHub((event) => {
     const data = JSON.stringify({ replica, event });
-    if (Buffer.byteLength(data) < 7900)
+    const bytes = Buffer.byteLength(data);
+    if (bytes > 7900)
+      logger.warn({ bytes, channel: 'fasrun_entry', eventType: event.type }, 'Entry event too large for NOTIFY');
+    else
       void pool
         .query('SELECT pg_notify($1,$2)', ['fasrun_entry', data])
         .catch(() => logger.warn('Entry event relay unavailable'));
   });
-  listener.on('error', () => logger.warn('Entry event listener disconnected'));
-  listener.on('notification', (notification) => {
-    try {
-      const data = JSON.parse(notification.payload ?? '') as {
-        replica: string;
-        event: Parameters<typeof entryEventStreamHub.receive>[0];
-      };
-      if (data.replica !== replica && data.event?.orgId && typeof data.event.type === 'string' && data.event.payload)
-        entryEventStreamHub.receive(data.event);
-    } catch {
-      logger.warn('Invalid entry notification');
-    }
-  });
-  const listening = listener
-    .connect()
-    .then(() => listener.query('LISTEN fasrun_entry'))
-    .catch(() => logger.warn('Entry event relay using process-local delivery'));
+  const closeEntryListener = listenForEntryEvents(
+    () => new pg.Client({ connectionString: config.getRequired('DATABASE_URL'), connectionTimeoutMillis: 2000 }),
+    (notification) => {
+      try {
+        const data = JSON.parse(notification.payload ?? '') as {
+          replica: string;
+          event: Parameters<typeof entryEventStreamHub.receive>[0];
+        };
+        if (data.replica !== replica && data.event?.orgId && typeof data.event.type === 'string' && data.event.payload)
+          entryEventStreamHub.receive(data.event);
+      } catch {
+        logger.warn('Invalid entry notification');
+      }
+    },
+    () => logger.warn('Entry event relay disconnected, retrying'),
+  );
   const mailPreference = async (org: string, id: string) =>
     (await personalSettingsService.getPreferences(org, id)).mail;
   async function feishuIntegration(org: string) {
@@ -8717,8 +8717,54 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     await assistantOptions.assertTeamAccess!(orgId, memberId, work.teamId);
     return { teamId: work.teamId, triggerMemberId: work.triggerMemberId };
   }
+  async function checkAssistantContent(
+    scope: {
+      orgId: string;
+      actorId: string;
+      requestId: string;
+      teamId?: string;
+      projectId?: string;
+      targetRepo?: string;
+      targetPath?: string;
+      targetEntityId?: string;
+    },
+    text: string,
+  ) {
+    const check = (target: { targetRepo?: string; targetPath?: string }) =>
+      securityPolicyService.evaluateCheck({ ...scope, ...target, category: 'content_exclusion' });
+    const base = await check({});
+    if (!base.allowed || !text) return base;
+    // Evaluate matching policy candidates, not every file in a large code map.
+    // Passing the canonical policy spelling keeps case/escaping from bypassing the evaluator.
+    const normalized = text.replace(/\\+/g, '/').toLowerCase();
+    for (const policy of await securityPolicyService.listActivePolicies(scope.orgId)) {
+      if (policy.category !== 'content_exclusion') continue;
+      for (const field of ['excludedRepos', 'excludedPaths'] as const) {
+        const values = policy.rulePayload[field];
+        if (!Array.isArray(values)) continue;
+        for (const value of values) {
+          if (typeof value !== 'string' || !value) continue;
+          const stem = field === 'excludedPaths' ? value.replace(/\*+$/, '') : value;
+          if (
+            !normalized.includes(stem.toLowerCase()) &&
+            !(value.endsWith('/**') && normalized.includes(stem.slice(0, -1).toLowerCase()))
+          )
+            continue;
+          const verdict = await check(
+            field === 'excludedRepos' ? { targetRepo: value } : { targetPath: stem || value },
+          );
+          if (!verdict.allowed) return verdict;
+        }
+      }
+    }
+    return base;
+  }
   const assistantOptions: CreateContextAssistantServiceOptions = {
     eventHub: entryEventStreamHub,
+    async resolveHistoryScope(orgId, workId, actorId, teamId) {
+      const work = await requireVisibleWork(orgId, workId, actorId, teamId);
+      return { projectId: work.projectId, ...(work.repo ? { repo: work.repo } : {}) };
+    },
     assertWorkAccess: async (org, member, team, id) => {
       await sessionWork(org, member, id, team);
     },
@@ -8726,6 +8772,36 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(assistantGateways ? { modelProvider: assistantModel(assistantGateways) } : {}),
     personas,
     tools: hostAssistantTools({
+      async checkContent({ orgId, teamId, actorId, requestId }, tool, args, output) {
+        // Resolve opaque handles on the server. Neither model arguments nor the projection
+        // returned by a status tool are authoritative for repository ownership.
+        let id = args['workId'] ?? args['taskId'];
+        if (tool === 'spec.get_spec_layer')
+          id = (await specRepo.findSpecLayerById(orgId, String(args['specLayerId'])))?.workId;
+        if (tool === 'orchestration.read_data_ref')
+          id = (await orchestrationRepository.findDataObjectByRef(orgId, String(args['dataRef'])))?.workId;
+        if (tool !== 'knowledge.query_code_map' && tool !== 'spec.query_archived_designs' && typeof id !== 'string')
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '无法核验来源工作');
+        const work = typeof id === 'string' ? await requireVisibleWork(orgId, id, actorId, teamId) : undefined;
+        const targetRepo = work?.repo ?? (typeof args['repo'] === 'string' ? args['repo'] : undefined);
+        const targetPath = typeof args['modulePath'] === 'string' ? args['modulePath'] : undefined;
+        const result = await checkAssistantContent(
+          {
+            orgId,
+            teamId,
+            actorId,
+            requestId,
+            ...(work ? { projectId: work.projectId, targetEntityId: work.id } : {}),
+            ...(targetRepo ? { targetRepo } : {}),
+            ...(targetPath ? { targetPath } : {}),
+          },
+          JSON.stringify([args, output]),
+        );
+        if (!result.allowed)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '内容排除策略禁止读取', {
+            problemCode: 'entry.assistant_content_excluded',
+          });
+      },
       collaboration({ orgId, teamId, actorId, actorDisplay, requestId, workId }) {
         async function checkGate(args: Record<string, unknown>) {
           const todo =
@@ -8736,11 +8812,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             !todo ||
             todo.teamId !== teamId ||
             (workId && todo.workId !== workId) ||
-            !((await canResolveTodo(orgId, todo, actorId)) ?? todo.assigneeMemberIds.includes(actorId))
+            !(await canHandleTodo(orgId, todo, actorId, canResolveTodo))
           )
             throw new FasrunError(ErrorCodes.FORBIDDEN, '待办不可访问');
           const work = await sessionWork(orgId, actorId, todo.workId, teamId);
-          if (todo.status !== 'pending' || (args['decision'] !== 'answer' && actorId === work.triggerMemberId))
+          const rework = args['decision'] === 'route_back' || args['decision'] === 'add_context_rerun';
+          if (
+            todo.status !== 'pending' ||
+            (!rework && args['decision'] !== 'answer' && actorId === work.triggerMemberId)
+          )
             throw new FasrunError(ErrorCodes.FORBIDDEN, '仅可处理当前有权决策的待办');
         }
         const definitions = [
@@ -8780,9 +8860,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 : undefined;
               if (
                 name.startsWith('entry.') &&
-                (!todo ||
-                  todo.teamId !== teamId ||
-                  !((await canResolveTodo(orgId, todo, actorId)) ?? todo.assigneeMemberIds.includes(actorId)))
+                (!todo || todo.teamId !== teamId || !(await canHandleTodo(orgId, todo, actorId, canResolveTodo)))
               )
                 throw new FasrunError(ErrorCodes.FORBIDDEN, '待办不可访问');
               const id = todo?.workId ?? (str('workId') || workId || '');
@@ -9010,61 +9088,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         });
         return { allowed: res.allowed, ...(res.reason ? { reason: res.reason } : {}) };
       }
-      if (policyInput.repo) {
-        const repoRes = await securityPolicyService.evaluateCheck({
+      return checkAssistantContent(
+        {
           orgId: policyInput.orgId,
-          category: 'content_exclusion',
-          targetRepo: policyInput.repo,
-          actorId: 'assistant',
+          actorId: policyInput.memberId ?? 'assistant',
           requestId: newId('req'),
-        });
-        if (!repoRes.allowed) {
-          return { allowed: false, ...(repoRes.reason ? { reason: repoRes.reason } : {}) };
-        }
-      }
-      if (policyInput.text) {
-        const activePolicies = await securityPolicyService.listActivePolicies(policyInput.orgId);
-        const lowerText = policyInput.text.toLowerCase();
-        for (const pol of activePolicies) {
-          if (pol.category !== 'content_exclusion') continue;
-          const excludedRepos = Array.isArray(pol.rulePayload['excludedRepos'])
-            ? (pol.rulePayload['excludedRepos'] as string[])
-            : [];
-          const excludedPaths = Array.isArray(pol.rulePayload['excludedPaths'])
-            ? (pol.rulePayload['excludedPaths'] as string[])
-            : [];
-          for (const repoName of excludedRepos) {
-            if (lowerText.includes(repoName.toLowerCase())) {
-              const res = await securityPolicyService.evaluateCheck({
-                orgId: policyInput.orgId,
-                category: 'content_exclusion',
-                targetRepo: repoName,
-                actorId: 'assistant',
-                requestId: newId('req'),
-              });
-              if (!res.allowed) {
-                return { allowed: false, ...(res.reason ? { reason: res.reason } : {}) };
-              }
-            }
-          }
-          for (const pathPattern of excludedPaths) {
-            const stem = pathPattern.replace(/\/?\*+$/g, '');
-            if (stem.length > 0 && lowerText.includes(stem.toLowerCase())) {
-              const res = await securityPolicyService.evaluateCheck({
-                orgId: policyInput.orgId,
-                category: 'content_exclusion',
-                targetPath: stem,
-                actorId: 'assistant',
-                requestId: newId('req'),
-              });
-              if (!res.allowed) {
-                return { allowed: false, ...(res.reason ? { reason: res.reason } : {}) };
-              }
-            }
-          }
-        }
-      }
-      return { allowed: true };
+          ...(policyInput.teamId ? { teamId: policyInput.teamId } : {}),
+          ...(policyInput.projectId ? { projectId: policyInput.projectId } : {}),
+          ...(policyInput.repo ? { targetRepo: policyInput.repo } : {}),
+        },
+        policyInput.text ?? '',
+      );
     },
     evaluateBudget: async (budgetInput) => {
       const res = await governanceBudgetService.evaluateExecutionBudget({
@@ -9685,6 +9719,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
 
   registerCollaborationRoutes(assembled.server, {
+    ...(assistantGateways ? { assistantGateway } : {}),
     store: sessions,
     repo: assistantRepo,
     hub: entryEventStreamHub,
@@ -13305,8 +13340,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     mcpTimelineEvents,
     async stop() {
       await backend.stop();
-      await listening;
-      await listener.end().catch(() => undefined);
+      await closeEntryListener();
       await pool.end();
     },
   };
