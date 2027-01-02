@@ -234,7 +234,6 @@
     font-weight: 600;
   }
   .terminal :global(.wt-actions) {
-    opacity: 0.48;
     font-size: var(--fasrun-font-size-2xs);
     gap: 8px;
     flex: none;

@@ -41,10 +41,6 @@
       background: var(--fasrun-bg-surface);
       border-color: color-mix(in srgb, var(--fasrun-color-primary) 35%, var(--fasrun-border-default));
     }
-    :global(.ib-choice) button:global(.ib-submit) {
-      background: var(--fasrun-color-primary);
-      color: var(--fasrun-color-text-inverse);
-    }
     button:disabled {
       opacity: 0.48;
       cursor: default;
@@ -591,11 +587,6 @@
     }
     :global(.ib-submit) {
       justify-self: start;
-      background: var(--fasrun-color-primary);
-      color: var(--fasrun-color-text-inverse);
-      font-weight: 600;
-      border-radius: var(--fasrun-radius-overlay);
-      padding: 8px 16px;
     }
     :global(.ib-row) {
       position: relative;
@@ -847,7 +838,9 @@
       flex-wrap: wrap;
       margin-top: 5px;
     }
-    :global(.ib-choice) :global(.ib-submit),
+    :global(.ib-choice) button:global(.ib-submit) {
+      flex: none;
+    }
     :global(.ib-choice) :global(.ib-detail-link) {
       font-weight: 600;
       font-size: var(--fasrun-font-size-xs);
@@ -858,14 +851,12 @@
       padding: 0 16px;
       box-shadow: var(--fasrun-shadow-xs);
     }
-    :global(.ib-choice) button:global(.ib-submit) {
-      background: var(--fasrun-brand-500);
-      color: var(--fasrun-color-text-inverse);
-      border: 0;
+    :global(.ib-choice) button:global(.ib-submit):disabled {
+      cursor: not-allowed;
     }
     :global(.ib-choice) :global(.ib-submit) kbd {
       background: color-mix(in srgb, var(--fasrun-color-text-inverse) 15%, transparent);
-      color: var(--fasrun-color-text-inverse);
+      color: inherit;
       padding: 0 4px;
       font-size: var(--fasrun-font-size-2xs);
       border: none;

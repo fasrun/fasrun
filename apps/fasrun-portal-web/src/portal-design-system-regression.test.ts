@@ -80,7 +80,16 @@ const session: PortalAuthSession = {
   teamId: team.teamId,
   teamName: team.name,
   roles: ['org_admin'],
-  permissions: ['work.view', 'member.manage', 'organization.manage', 'automation.manage', 'team.manage'],
+  permissions: [
+    'work.view',
+    'work.answer',
+    'work.intervene',
+    'observe.view',
+    'member.manage',
+    'organization.manage',
+    'automation.manage',
+    'team.manage',
+  ],
   scopes: { currentOrgId: org.orgId, currentTeamId: team.teamId, adminScopes: [org], workbenchScopes: [org] },
 };
 function fixture(path: string) {
@@ -102,7 +111,8 @@ function fixture(path: string) {
         contextRef: { teamId: team.teamId },
         title: '工作会话',
       },
-      participants: [{ memberId: org.memberId, role: 'owner' }],
+      participants: [{ memberId: org.memberId, name: '工作成员', role: 'owner' }],
+      mentionableMembers: [{ id: org.memberId, name: '工作成员' }],
       messages: [
         {
           id: 'msg_1',
@@ -135,7 +145,30 @@ function fixture(path: string) {
       lastEventSeq: 1,
     };
   if (path.endsWith('/works/wrk_1'))
-    return { id: 'wrk_1', workKey: 'FR-123', teamId: team.teamId, runs: [], steps: [], layers: [] };
+    return {
+      id: 'wrk_1',
+      workKey: 'FR-123',
+      teamId: team.teamId,
+      workStatus: 'executing',
+      canObserve: true,
+      availableActions: ['pause', 'cancel'],
+      runs: [
+        {
+          id: 'run_1',
+          status: 'running',
+          attemptNumber: 1,
+          executionCode: 'RUN-1',
+          canSteer: true,
+          updatedAt: '2026-12-31T00:00:10Z',
+          startedAt: '2026-12-31T00:00:00Z',
+          progress: { currentStep: '验证变更', planItems: [{ text: '检查规格', status: 'completed' }] },
+          instructions: [{ messageId: 'ins_1', text: '补充用例', sentAt: '2026-12-31T00:00:05Z', status: 'delivered' }],
+        },
+      ],
+      steps: [],
+      layers: [],
+    };
+  if (path.endsWith('/runs/run_1/logs')) return { items: [{ seq: 1, stream: 'stdout', text: '正在校验规格' }] };
   if (path.endsWith('/assistant/gateway')) return { orgId: org.orgId, teamId: team.teamId, status: 'unconfigured' };
   if (path.endsWith('/permission-rules')) return { canAdmin: true, items: [] };
   if (path.endsWith('/organization/info')) return { name: org.name, logoPng: null, timezone: org.timezone };

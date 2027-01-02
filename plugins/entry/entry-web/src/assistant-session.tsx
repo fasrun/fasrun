@@ -99,12 +99,13 @@ export interface ContextAssistantDrawerProps {
   readonly catalog?: AssistantCatalog | undefined;
   readonly host?: AssistantHost;
   readonly initialThreadId?: string | undefined;
+  readonly sessionWorkId?: string | undefined;
   readonly collaboration?:
     | {
         teamId?: string | undefined;
         members: readonly { id: string; name: string }[];
         steering: boolean;
-        send: (message: string, mentions: string[]) => Promise<void>;
+        send: (message: string, mentions: string[], steer: boolean) => Promise<void>;
         refresh: () => void;
       }
     | undefined;
@@ -269,6 +270,18 @@ export function conflictLabel(name: unknown, channel: unknown) {
     ' 处理'
   );
 }
+function deliveryMode(steering: boolean | undefined, text: string, chips: readonly string[]) {
+  const targets = new Set([
+    ...chips,
+    ...(text.match(
+      /@(?:member:[a-zA-Z0-9_-]+|employee:[a-z0-9_-]+|spec_reviewer|run_debugger|audit_analyst|finops_analyst|general)\b/g,
+    ) ?? []),
+  ]);
+  return {
+    steer: !!steering && !targets.size,
+    exceeded: targets.size > 20 || [...targets].filter((t) => !t.startsWith('@member:')).length > 4,
+  };
+}
 function useSession(props: ContextAssistantDrawerProps) {
   const {
     client,
@@ -321,6 +334,19 @@ function useSession(props: ContextAssistantDrawerProps) {
         : undefined,
     };
   const [removed, setRemoved] = useState<string>();
+  const scope = useRef(props.sessionWorkId);
+  const generation = useRef(0);
+  useEffect(() => {
+    if (scope.current === props.sessionWorkId) return;
+    scope.current = props.sessionWorkId;
+    generation.current++;
+    lock.current = false;
+    setBusy(undefined);
+    lockHost(undefined);
+    setEdits({});
+    setConflicts({});
+    reset();
+  }, [props.sessionWorkId]);
   const hostKey = JSON.stringify([host.path, host.attachment?.ref]);
   const context = attached ?? (removed === hostKey ? undefined : host.attachment);
   const catalog = props.catalog;
@@ -437,7 +463,8 @@ function useSession(props: ContextAssistantDrawerProps) {
     setFailed(false);
     return true;
   }
-  function finish() {
+  function finish(epoch: number) {
+    if (epoch !== generation.current) return;
     lock.current = false;
     setBusy(undefined);
   }
@@ -466,8 +493,10 @@ function useSession(props: ContextAssistantDrawerProps) {
   }
   async function select(c: AssistantConversationRecord) {
     if (!client || !start('history')) return;
+    const epoch = generation.current;
     try {
       const items = await client.conversation(c.id);
+      if (epoch !== generation.current) return;
       setMessages(items);
       setThread(c);
       pickPersona(undefined);
@@ -479,9 +508,9 @@ function useSession(props: ContextAssistantDrawerProps) {
       attach(label ? { label, ref: { entityId, entityType, workId, repo } } : undefined);
       setRemoved(undefined);
     } catch (err) {
-      fail(err, '会话加载失败，请重试。');
+      if (epoch === generation.current) fail(err, '会话加载失败，请重试。');
     } finally {
-      finish();
+      finish(epoch);
     }
   }
   useEffect(() => {
@@ -501,29 +530,45 @@ function useSession(props: ContextAssistantDrawerProps) {
       if (thread?.id !== id) void select(target);
     }
   }, [props.pageMode, props.initialThreadId, history, busy, thread?.id, collaboration]);
+  const steeringMode = deliveryMode(collaboration?.steering, draft, mentions).steer;
   async function send(text = draft) {
+    const epoch = generation.current;
     const message = text.trim();
-    if (!canSend || !message || message.length > 4000 || !start('send')) return;
+    if (!canSend || !message || lock.current) return;
+    const { steer, exceeded } = deliveryMode(collaboration?.steering, message, mentions);
+    if (collaboration && exceeded) {
+      setError('每条消息最多提及 20 个对象、4 个助手');
+      return;
+    }
+    // Labels are context, never instructions or CH-1 mention handles.
+    const body =
+      (collaboration && !steer && attached ? '#' + attached.label.replaceAll('@', '＠') + '\n' : '') + message;
+    const limit = steer ? 2000 : 4000;
+    if (body.length > limit) {
+      setError('发送内容不能超过 ' + limit + ' 个字符');
+      return;
+    }
+    if (!start('send')) return;
     if (collaboration) {
       try {
-        const body = (attached ? '#' + attached.label + '\n' : '') + message;
-        await collaboration.send(body, mentions);
-        if (active.current) {
+        await collaboration.send(body, mentions, steer);
+        if (active.current && epoch === generation.current) {
           setDraft('');
           mention([]);
           attach(undefined);
         }
       } catch (err) {
-        fail(
-          err,
-          collaboration.steering && !mentions.length
-            ? err instanceof Error && 'status' in err && err.status === 409
-              ? '指令冲突退回，请核对执行状态后重试。'
-              : '指令未送达，请检查执行状态和权限。'
-            : '发送失败，请检查团队网关和提及对象。',
-        );
+        if (epoch === generation.current)
+          fail(
+            err,
+            steer
+              ? err instanceof Error && 'status' in err && err.status === 409
+                ? '指令冲突退回，请核对执行状态后重试。'
+                : '指令未送达，请检查执行状态和权限。'
+              : '发送失败，请检查团队网关和提及对象。',
+          );
       } finally {
-        finish();
+        finish(epoch);
       }
       return;
     }
@@ -547,6 +592,7 @@ function useSession(props: ContextAssistantDrawerProps) {
           employeeId ? undefined : personaId,
           ...(employeeId ? [employeeId] : []),
         );
+        if (epoch !== generation.current) return;
         const reply = {
           ...result.assistantMessage,
           sources: result.sources?.length ? result.sources : result.assistantMessage.sources,
@@ -591,16 +637,18 @@ function useSession(props: ContextAssistantDrawerProps) {
                 teamName,
                 effectivePermissions,
               });
+        if (epoch !== generation.current) return;
         setMessages((old) => [...old, user, reply]);
       }
       setDraft('');
       setExternal([]);
     } catch (err) {
+      if (epoch !== generation.current) return;
       setDraft(text);
       setFailed(true);
       fail(err, '发送失败，草稿已保留，请重试。');
     } finally {
-      finish();
+      finish(epoch);
     }
   }
   async function decide(
@@ -608,6 +656,7 @@ function useSession(props: ContextAssistantDrawerProps) {
     decision: 'confirm' | 'reject',
     overrideParameters?: AssistantOverrides,
   ) {
+    const epoch = generation.current;
     const workId = overrideParameters?.workId;
     if (
       card.status !== 'pending' ||
@@ -619,6 +668,7 @@ function useSession(props: ContextAssistantDrawerProps) {
       return;
     try {
       const result = client ? await client.decide(card, decision, overrideParameters) : undefined;
+      if (epoch !== generation.current) return;
       const next: AssistantPendingActionCard = {
         ...card,
         ...(overrideParameters
@@ -656,6 +706,7 @@ function useSession(props: ContextAssistantDrawerProps) {
       if (active.current) collaboration?.refresh();
       if (active.current && decision === 'confirm') props.onActionConfirmed?.(next, next.auditActorDisplay ?? actor);
     } catch (err) {
+      if (epoch !== generation.current) return;
       if (active.current && err instanceof Error && 'resolvedByName' in err && 'resolvedChannel' in err) {
         setConflicts((old) => ({ ...old, [card.id]: conflictLabel(err.resolvedByName, err.resolvedChannel) }));
         setHistory((old) =>
@@ -676,7 +727,7 @@ function useSession(props: ContextAssistantDrawerProps) {
         props.onActionConfirmed?.(card, actor);
       } else fail(err, '未能确认操作结果，请重新查看会话。');
     } finally {
-      finish();
+      finish(epoch);
     }
   }
   function visit(path: string) {
@@ -688,6 +739,7 @@ function useSession(props: ContextAssistantDrawerProps) {
   return {
     composerRef,
     collaboration,
+    steeringMode,
     mention,
     mentions,
     personas,

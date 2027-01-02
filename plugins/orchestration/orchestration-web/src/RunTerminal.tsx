@@ -1,3 +1,5 @@
+import scope from './ExecutionScope.module.css';
+import terminal from './Terminal.module.css';
 import { Button, Input, ExecutionSpinner } from '@fasrun/ui';
 import { blockedRemoval, scriptLines, scriptTitle, shellTokens } from './terminal-shell.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -346,174 +348,176 @@ export function RunTerminal({
   });
   const rawFrames = raw ? frames.filter((f) => matches(f.text)) : [];
   return (
-    <div
-      className="wr-log"
-      role="region"
-      aria-label="脱敏执行日志"
-      ref={root}
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
-        switch (e.key) {
-          case '1':
-            setRaw(false);
-            break;
-          case '2':
-            setRaw(true);
-            break;
-          case '/':
-            grep.current?.focus();
-            break;
-          case 'e':
-            if (!raw && !keyword) setFolded(!folded);
-            break;
-          case 'r':
-            if (!live && length) {
-              seek(replay ? undefined : 1);
-              setFollow(true);
-            }
-            break;
-          default:
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-    >
-      {length > 0 && (
-        <nav className="wt-controls" aria-label="终端显示">
-          {!view && (
-            <span className="wt-views">
-              <Button variant="rimless" embedded type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
-                [1] 终端结构化
-              </Button>
-              <Button variant="rimless" embedded type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
-                [2] 原始流
-              </Button>
+    <div className={[terminal['terminal'], scope['root']].join(' ')}>
+      <div
+        className="wr-log"
+        role="region"
+        aria-label="脱敏执行日志"
+        ref={root}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+          switch (e.key) {
+            case '1':
+              setRaw(false);
+              break;
+            case '2':
+              setRaw(true);
+              break;
+            case '/':
+              grep.current?.focus();
+              break;
+            case 'e':
+              if (!raw && !keyword) setFolded(!folded);
+              break;
+            case 'r':
+              if (!live && length) {
+                seek(replay ? undefined : 1);
+                setFollow(true);
+              }
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        {length > 0 && (
+          <nav className="wt-controls" aria-label="终端显示">
+            {!view && (
+              <span className="wt-views">
+                <Button variant="rimless" embedded type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
+                  [1] 终端结构化
+                </Button>
+                <Button variant="rimless" embedded type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
+                  [2] 原始流
+                </Button>
+              </span>
+            )}
+            <span className="wt-filters">
+              {raw
+                ? 'raw stdout/stderr (' + frames.length + ' lines)'
+                : (Object.keys(filters) as Filter[]).map((k) => (
+                    <Button
+                      variant="rimless"
+                      embedded
+                      type="button"
+                      key={k}
+                      title={filters[k]}
+                      data-filter={k}
+                      aria-pressed={filter === k}
+                      onClick={() => setFilter(k)}
+                    >
+                      {filter === k ? '[' + k + ']' : k}
+                    </Button>
+                  ))}
             </span>
-          )}
-          <span className="wt-filters">
-            {raw
-              ? 'raw stdout/stderr (' + frames.length + ' lines)'
-              : (Object.keys(filters) as Filter[]).map((k) => (
+            <span className="wt-options">
+              <span className="wt-grep">
+                <span aria-hidden="true">/</span>
+                <Input
+                  variant="embedded"
+                  ref={grep}
+                  type="search"
+                  aria-label="搜索终端输出"
+                  placeholder="grep..."
+                  spellCheck={false}
+                  value={query}
+                  onChange={(e) => onQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      onQuery('');
+                      root.current?.focus({ preventScroll: true });
+                    }
+                  }}
+                />
+              </span>
+              {!raw && (
+                <>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className="wt-quiet"
+                    type="button"
+                    aria-pressed={quiet}
+                    onClick={() => setQuiet(!quiet)}
+                  >
+                    去噪({noise}):{quiet ? '开' : '关'}
+                  </Button>
                   <Button
                     variant="rimless"
                     embedded
                     type="button"
-                    key={k}
-                    title={filters[k]}
-                    data-filter={k}
-                    aria-pressed={filter === k}
-                    onClick={() => setFilter(k)}
+                    disabled={!!keyword}
+                    onClick={() => setFolded(!folded)}
                   >
-                    {filter === k ? '[' + k + ']' : k}
+                    {folded ? '展开全部' : '折叠全部'}
                   </Button>
-                ))}
-          </span>
-          <span className="wt-options">
-            <span className="wt-grep">
-              <span aria-hidden="true">/</span>
-              <Input
-                variant="embedded"
-                ref={grep}
-                type="search"
-                aria-label="搜索终端输出"
-                placeholder="grep..."
-                spellCheck={false}
-                value={query}
-                onChange={(e) => onQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    onQuery('');
-                    root.current?.focus({ preventScroll: true });
-                  }
-                }}
-              />
+                </>
+              )}
+              {!live && (
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="wt-replay"
+                  type="button"
+                  onClick={() => {
+                    seek(replay ? undefined : 1);
+                    setFollow(true);
+                  }}
+                >
+                  {replay ? '停止重放' : '重放'}
+                </Button>
+              )}
+              {active && !follow && (
+                <Button
+                  variant="rimless"
+                  embedded
+                  type="button"
+                  onClick={() => {
+                    setFollow(true);
+                    scroll();
+                  }}
+                >
+                  跟随输出 ↓
+                </Button>
+              )}
             </span>
-            {!raw && (
-              <>
-                <Button
-                  variant="rimless"
-                  embedded
-                  className="wt-quiet"
-                  type="button"
-                  aria-pressed={quiet}
-                  onClick={() => setQuiet(!quiet)}
-                >
-                  去噪({noise}):{quiet ? '开' : '关'}
-                </Button>
-                <Button
-                  variant="rimless"
-                  embedded
-                  type="button"
-                  disabled={!!keyword}
-                  onClick={() => setFolded(!folded)}
-                >
-                  {folded ? '展开全部' : '折叠全部'}
-                </Button>
-              </>
-            )}
-            {!live && (
-              <Button
-                variant="rimless"
-                embedded
-                className="wt-replay"
-                type="button"
-                onClick={() => {
-                  seek(replay ? undefined : 1);
-                  setFollow(true);
-                }}
-              >
-                {replay ? '停止重放' : '重放'}
-              </Button>
-            )}
-            {active && !follow && (
-              <Button
-                variant="rimless"
-                embedded
-                type="button"
-                onClick={() => {
-                  setFollow(true);
-                  scroll();
-                }}
-              >
-                跟随输出 ↓
-              </Button>
-            )}
-          </span>
-        </nav>
-      )}
-      {(raw ? rawFrames : visible).length === 0 ? (
-        <small>{keyword ? '暂无匹配日志' : length ? '暂无符合筛选条件的日志' : empty}</small>
-      ) : raw ? (
-        <Raw frames={rawFrames} query={keyword} />
-      ) : (
-        visible.map((item) => (
-          <Entry
-            key={item.frames[0]!.seq + ':' + folded}
-            item={item}
-            active={!!running && !replay}
-            quiet={quiet && !keyword}
-            folded={folded}
-            query={keyword}
-            showRaw={!!keyword && !matches(item.label + ' ' + item.command + ' ' + item.output)}
-          />
-        ))
-      )}
-      {length > 0 && (
-        <div className="wt-stats">
-          {commands} 条命令 · {blocked} 条拦截{quiet && !raw && noise > 0 ? ' · 已折叠 ' + noise + ' 条占位记录' : ''}
-          <span>1/2 切换 · / 搜索 · E 折叠{!live && ' · R 重放'}</span>
-        </div>
-      )}
-      {length > 0 && active && (
-        <div className="wt-live" role="status">
-          {!replay && <ExecutionSpinner inline />}
-          {replay ? '正在重放 ' + position + ' / ' + length : running}
-        </div>
-      )}
+          </nav>
+        )}
+        {(raw ? rawFrames : visible).length === 0 ? (
+          <small>{keyword ? '暂无匹配日志' : length ? '暂无符合筛选条件的日志' : empty}</small>
+        ) : raw ? (
+          <Raw frames={rawFrames} query={keyword} />
+        ) : (
+          visible.map((item) => (
+            <Entry
+              key={item.frames[0]!.seq + ':' + folded}
+              item={item}
+              active={!!running && !replay}
+              quiet={quiet && !keyword}
+              folded={folded}
+              query={keyword}
+              showRaw={!!keyword && !matches(item.label + ' ' + item.command + ' ' + item.output)}
+            />
+          ))
+        )}
+        {length > 0 && (
+          <div className="wt-stats">
+            {commands} 条命令 · {blocked} 条拦截{quiet && !raw && noise > 0 ? ' · 已折叠 ' + noise + ' 条占位记录' : ''}
+            <span>1/2 切换 · / 搜索 · E 折叠{!live && ' · R 重放'}</span>
+          </div>
+        )}
+        {length > 0 && active && (
+          <div className="wt-live" role="status">
+            {!replay && <ExecutionSpinner inline />}
+            {replay ? '正在重放 ' + position + ' / ' + length : running}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -9728,6 +9728,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teams: async (req) =>
       (await entryTeams(req)) ?? (await identityDirectoryRepo.listTeams(req.fasrunPrincipal!.orgId)).map((t) => t.id),
     work: sessionWork,
+    async mentionableMembers(org, team) {
+      const members = await identityDirectoryRepo.listMembersInTeam(org, team);
+      return members.filter((m) => !m.deactivatedAt).map((m) => ({ id: m.id, name: redactNodeText(m.name, 80) }));
+    },
     async actor(req) {
       const p = req.fasrunPrincipal!;
       if (!p || !(await activeInteractiveMember(p))) throw new FasrunError(ErrorCodes.FORBIDDEN, '需要交互式成员身份');
@@ -11346,6 +11350,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return {
             activity: meta?.['activity:' + id],
             progress: meta?.['progress:' + id],
+            canQueueSteer:
+              maySteer &&
+              activeAttempt &&
+              steps.some((s) => s.id === stepRunId && s.stepId !== 'ai_review' && s.cfvId === work.currentCfvId),
             canSteer:
               maySteer &&
               activeAttempt &&
@@ -11464,6 +11472,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return reply.send({
           id: work.id,
           teamId: work.teamId,
+          repo: work.repo,
+          title: redactNodeText(work.title),
+          source: work.source,
           goal: work.description ? redactNodeText(work.description) : work.description,
           specDirectory,
           referencedContext: referencedContext(metadata, guidelines, file?.rawContent ?? ''),

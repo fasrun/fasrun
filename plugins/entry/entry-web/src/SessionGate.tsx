@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Button, ConfirmDialog, Inline, Input, Select, Stack, Textarea } from '@fasrun/ui';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
 import type { WorkbenchActions } from './types.js';
@@ -46,7 +46,8 @@ export function Rework({
   const [mode, set] = useState<'add_context_rerun' | 'route_back'>();
   const [note, edit] = useState('');
   const targets = todo.decisionCard.reworkTargets ?? [];
-  const [target, choose] = useState(targets[0]?.id ?? '');
+  const [selection, choose] = useState('');
+  const target = targets.some((t) => t.id === selection) ? selection : (targets[0]?.id ?? '');
   const back = mode === 'route_back';
   if (!targets.length && !todo.decisionCard.supportsContextRerun) return null;
   const label = back ? '返工原因' : '补充上下文';
@@ -116,7 +117,9 @@ export function SessionGate({
   todo,
   resolve,
   disabled,
+  selfMerge = false,
 }: {
+  selfMerge?: boolean;
   todo: TodoItem;
   resolve: (input: DecisionInput) => Promise<void>;
   disabled: boolean;
@@ -129,8 +132,10 @@ export function SessionGate({
   const [done, finish] = useState(false);
   const data = approvalData(todo, fields);
   const card = todo.decisionCard;
+  const submitting = useRef(false);
   async function submit(input: DecisionInput) {
-    if (busy || disabled || done) return;
+    if (submitting.current || busy || disabled || done || selfMerge) return;
+    submitting.current = true;
     lock(true);
     fail(false);
     confirm(undefined);
@@ -140,10 +145,12 @@ export function SessionGate({
     } catch {
       fail(true);
     } finally {
+      submitting.current = false;
       lock(false);
     }
   }
   if (done) return <Alert tone="success">已提交决议</Alert>;
+  if (selfMerge) return <small>发起人不可审批自己的合并。</small>;
   if (disabled) return <small>仅可查看，需由指定处理人决策。</small>;
   return (
     <Stack gap="2">
@@ -180,13 +187,20 @@ export function SessionGate({
         {card.allowFreeTextAnswer && (
           <Button
             disabled={!note.trim() || busy || !data}
-            onClick={() => void submit({ todoId: todo.id, adoptedRecommendation: false, freeTextAnswer: note.trim() })}
+            onClick={() =>
+              void submit({
+                todoId: todo.id,
+                adoptedRecommendation: false,
+                freeTextAnswer: note.trim(),
+                ...(data && card.approvalFormSchema ? { formData: data } : {}),
+              })
+            }
           >
             提交回答并继续
           </Button>
         )}
       </Inline>
-      <Rework todo={todo} busy={busy} submit={(input) => void submit(input)} />
+      <Rework key={todo.id} todo={todo} busy={busy} submit={(input) => void submit(input)} />
       {risk && (
         <ConfirmDialog title="确认提交决定？" onClose={() => confirm(undefined)} onConfirm={() => void submit(risk)}>
           {card.options.find((o) => o.id === risk.selectedOptionId)?.label} · 此操作可能终止工作，请确认风险。

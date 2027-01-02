@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-entry-web B2/B7/B16/B17/B18 components (SF-7 T008, D-8, TC-UI-002).
 import { TODO_KINDS } from '@fasrun/plugin-entry-common';
+import { AssistantProvider, useAssistant } from './assistant-session.js';
+import { AssistantActionCard } from './assistant-core.js';
 import { batchOption, SessionGate } from './SessionGate.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
@@ -2599,6 +2601,90 @@ describe('协同决策', () => {
         'me',
       ),
     ).toBeUndefined();
+  });
+  it('全部团队工作会话允许确认，插话只发送原始输入并限制提及和正文总长', async () => {
+    const decide = vi.fn().mockResolvedValue({ status: 'confirmed' });
+    const send = vi.fn().mockResolvedValue(undefined);
+    let model: ReturnType<typeof useAssistant>;
+    function Session() {
+      model = useAssistant();
+      return (
+        <AssistantActionCard
+          card={{
+            id: 'a',
+            status: 'pending',
+            kind: 'confirm_action',
+            toolName: 'orchestration.pause_work',
+            actionLabel: '暂停',
+            targetObject: 'wrk_1',
+            parameters: {},
+            estimatedCostUsd: 0,
+            confirmationToken: 'confirm',
+            requiresSecondApprover: false,
+          }}
+        />
+      );
+    }
+    const { container, unmount } = renderElement(
+      <AssistantProvider
+        open
+        currentPageTitle="全部团队"
+        onClose={vi.fn()}
+        client={{
+          gateway: vi.fn().mockResolvedValue({ status: 'select-team' }),
+          history: vi.fn().mockResolvedValue([]),
+          conversation: vi.fn(),
+          send: vi.fn(),
+          decide,
+        }}
+        collaboration={{ teamId: 'team1', members: [], steering: true, send, refresh: vi.fn() }}
+      >
+        <Session />
+      </AssistantProvider>,
+    );
+    try {
+      await interact(() => {});
+      expect(model!.gateway).toBe('select-team');
+      await interact(() =>
+        container.querySelector<HTMLButtonElement>('[data-testid=assistant-card-confirm-btn]')!.click(),
+      );
+      expect(decide).toHaveBeenCalledTimes(1);
+      const attach = () => model!.mount({ label: '@general', ref: { entityType: 'work', entityId: 'wrk_1' } });
+      await interact(attach);
+      await act(() => model!.send('运行检查'));
+      expect(send).toHaveBeenCalledWith('运行检查', [], true);
+      await interact(attach);
+      await act(() => model!.send('@general ' + '长'.repeat(3990)));
+      expect(model!.error).toContain('4000');
+      await act(() => model!.send('长'.repeat(2001)));
+      expect(model!.error).toContain('2000');
+      await act(() => model!.send('@general @spec_reviewer @run_debugger @audit_analyst @finops_analyst'));
+      expect(model!.error).toContain('4 个助手');
+      await act(() => model!.send(Array.from({ length: 21 }, (_, i) => '@member:m' + i).join(' ')));
+      expect(model!.error).toContain('20 个对象');
+      expect(send).toHaveBeenCalledTimes(1);
+      await act(() => model!.send('@general 一起讨论'));
+      expect(send).toHaveBeenLastCalledWith('#＠general\n@general 一起讨论', [], false);
+    } finally {
+      unmount();
+    }
+  });
+  it('工作流等待节点不生成工作会话深链', () => {
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={{ ...state, todos: [{ ...todo, gateId: 'workflow-wait:step', workId: 'wfr_1' }] }}
+        actions={{ resolveTodo: vi.fn() }}
+        canDecide
+        memberId="me"
+        onNavigate={vi.fn()}
+      />,
+    );
+    try {
+      expect(container.textContent).toContain(todo.title);
+      expect(container.textContent).not.toContain('进入工作会话');
+    } finally {
+      unmount();
+    }
   });
   it.each(['light', 'dark'] as const)('内联决议与危险确认 %s', async (theme) => {
     for (const action of ['只读', '批准并继续', '终止', '退回返工', '补充上下文并重跑']) {

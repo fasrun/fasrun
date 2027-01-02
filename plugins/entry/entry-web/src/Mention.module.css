@@ -1,0 +1,23 @@
+@layer fasrun.page {
+  .list {
+    display: flex;
+    flex-direction: column;
+  }
+  .list .option {
+    flex: none;
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    padding-inline: var(--fasrun-space-2);
+  }
+  .list .option:hover {
+    background: var(--fasrun-bg-hover);
+  }
+  .list .option[aria-selected='true'] {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary-text);
+  }
+  .chips {
+    margin-bottom: var(--fasrun-space-2);
+  }
+}

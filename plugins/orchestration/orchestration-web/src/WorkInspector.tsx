@@ -66,6 +66,9 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 }
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  title?: string;
+  repo?: string;
+  source?: string;
   experiment?: Pick<AutopilotRatchetViewProps, 'run' | 'attempts'> | null;
   experimentReady?: Promise<Pick<InspectorContext, 'experiment' | 'experimentActions' | 'experimentError'>>;
   experimentError?: boolean;
@@ -258,6 +261,7 @@ export interface InspectorContext {
     callMode?: 'team_api' | 'personal_subscription';
     activeElapsedMs?: number;
     canSteer?: boolean;
+    canQueueSteer?: boolean;
     instructions?: {
       messageId: string;
       text: string;

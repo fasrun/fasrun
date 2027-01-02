@@ -98,6 +98,23 @@ async function measure() {
     );
     check(el.offsetHeight === 30, 'height ' + el.textContent + ' ' + el.offsetHeight);
   }
+  if (id === 'agent-page') {
+    const buttons = [...page().querySelectorAll('button')];
+    for (const label of ['暂停', '接管', '批准并继续', '补充上下文并重跑'])
+      check(
+        buttons.some((b) => b.textContent.trim() === label && !b.disabled),
+        'missing work action ' + label,
+      );
+    const tab = page().querySelector('[role=complementary] [role=tab][aria-selected=true]');
+    check(tab && getComputedStyle(tab).backgroundColor !== 'rgba(0, 0, 0, 0)', 'missing context tab highlight');
+    const receipt = page().querySelector('[data-receipt=delivered]');
+    check(receipt && getComputedStyle(receipt).paddingLeft !== '0px', 'missing receipt style');
+    buttons.find((b) => b.textContent.includes('执行记录'))?.click();
+    await wait(200);
+    const terminal = page().querySelector('[aria-label="脱敏执行日志"]');
+    check(terminal && getComputedStyle(terminal).display === 'flex', 'missing terminal layout');
+    check(page().textContent.includes('验证变更'), 'missing run progress');
+  }
   if (id === 'page-admin-integrations') {
     const original = page().querySelector('button.fr-btn:not([data-embedded])');
     check(!!original, 'missing connector button');

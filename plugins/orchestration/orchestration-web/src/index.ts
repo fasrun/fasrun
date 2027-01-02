@@ -80,3 +80,4 @@ export { RunTerminal } from './RunTerminal.js';
 export { RunInstructions, RunProgress, RunClock } from './RunInspector.js';
 export { useRunLogs, useInterventions } from './RunDetails.js';
 export { DeliverySummary, previewPrs } from './WorkQuickPreview.js';
+export { runStatus } from './RunStatus.js';

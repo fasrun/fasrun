@@ -188,6 +188,7 @@ type TodoPage = {
 export class WorkEditConflict extends Error {}
 export class WorkArchived extends WorkEditConflict {}
 export interface WorkSessionSnapshot {
+  mentionableMembers?: { id: string; name: string }[];
   session: AssistantConversationRecord;
   participants: { memberId: string; name?: string; role: string; lastReadMessageId?: string }[];
   activeTodos: TodoItem[];
@@ -2079,11 +2080,6 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
     }),
   readSession: (id: string, lastReadMessageId: string) =>
     request(entry + 'sessions/' + encodeURIComponent(id) + '/read', undefined, { lastReadMessageId }),
-  sessionMembers: (team: string, signal: AbortSignal) =>
-    request<{ orgId: string; teamId: string; members: { id: string; name: string; status?: string }[] }>(
-      '/api/identity/v1/teams/' + encodeURIComponent(team) + '/directory',
-      signal,
-    ),
   takeover: (id: string, note: string) =>
     request(works + '/' + encodeURIComponent(id) + '/takeover', undefined, { note }),
   handback: (id: string, note: string) =>

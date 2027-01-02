@@ -2072,6 +2072,13 @@ it('CH-1 shares one active work session while isolating private replies, actions
   expect(peer.statusCode, peer.body).toBe(200);
   const id = owner.json<{ session: { id: string } }>().session.id;
   expect(peer.json()).toMatchObject({ session: { id, scopeKind: 'work_session' } });
+  const directory = (await open('member')).json<{
+    participants: { name: string }[];
+    mentionableMembers: { id: string; name: string }[];
+  }>();
+  expect(directory.participants.map((p) => p.name)).toEqual(expect.arrayContaining(['林晓', '张普通']));
+  expect(directory.mentionableMembers).toContainEqual({ id: work.triggerMemberId, name: '林晓' });
+  expect(directory.mentionableMembers.every((m) => Object.keys(m).sort().join(',') === 'id,name')).toBe(true);
   const url = '/api/entry/v1/sessions/' + id;
   const employee = await server.inject({
     method: 'POST',

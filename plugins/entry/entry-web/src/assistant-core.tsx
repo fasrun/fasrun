@@ -1,3 +1,4 @@
+import mentionCss from './Mention.module.css';
 import assistantCss from './Assistant.module.css';
 import {
   Alert,
@@ -352,7 +353,8 @@ const impacts: Record<string, string> = {
   'entry.answer_todo': '提交所选方案，推进工作门禁并同步关联渠道。',
 };
 export function AssistantActionCard({ card }: { card: AssistantPendingActionCard }) {
-  const { decide, actor, busy, catalog, canCost, visit, gateway, edits, setEdits, conflicts } = useAssistant();
+  const { collaboration, decide, actor, busy, catalog, canCost, visit, gateway, edits, setEdits, conflicts } =
+    useAssistant();
   const edit = edits[card.id] ?? {};
   const update = (value: AssistantOverrides) => setEdits((prev) => ({ ...prev, [card.id]: value }));
   const { workId } = edit;
@@ -665,7 +667,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               disabled={
                 !!busy ||
                 externalReview ||
-                gateway !== 'ready' ||
+                (!collaboration && gateway !== 'ready') ||
                 (needsTarget && !selected) ||
                 (start && !repo) ||
                 (answer && !validAnswer)
@@ -988,7 +990,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
     clip,
     setClip,
   } = useAssistant();
-  const { composerRef: input, personas, mentions, mention, collaboration } = useAssistant();
+  const { steeringMode, composerRef: input, personas, mentions, mention, collaboration } = useAssistant();
   const listId = useId();
   const [popup, setPopup] = useState<'match' | 'external' | 'mention'>();
   const members = collaboration?.members ?? [];
@@ -1092,12 +1094,13 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
       }}
     >
       {popup === 'mention' && (
-        <div role="listbox" id={listId} aria-label="提及助手与协作者" className="as-picker">
+        <div role="listbox" id={listId} aria-label="提及助手与协作者" className={'as-picker ' + mentionCss['list']}>
           {!suggestions.length && <small>没有匹配的对象</small>}
           {suggestions.map((c, i) => (
             <Button
               type="button"
               role="option"
+              className={mentionCss['option']}
               tabIndex={-1}
               id={listId + '-' + i}
               aria-selected={index === i}
@@ -1110,13 +1113,24 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
         </div>
       )}
       {!!mentions.length && (
-        <Inline wrap gap="1">
-          {mentions.map((key) => (
-            <Button key={key} variant="subtle" size="xs" onClick={() => mention(mentions.filter((m) => m !== key))}>
-              @{candidates.find((c) => c.key === key)?.name ?? key.slice(1)} ×
-            </Button>
-          ))}
-        </Inline>
+        <div className={mentionCss['chips']}>
+          <Inline wrap gap="1">
+            {mentions.map((key) => {
+              const label = candidates.find((c) => c.key === key)?.name ?? key.slice(1);
+              return (
+                <Button
+                  key={key}
+                  aria-label={'移除提及 ' + label}
+                  variant="subtle"
+                  size="xs"
+                  onClick={() => mention(mentions.filter((m) => m !== key))}
+                >
+                  @{label} ×
+                </Button>
+              );
+            })}
+          </Inline>
+        </div>
       )}
       {!collaboration && (!landing || shortcutTasks.length > 0) && ready && !draft && (
         <div className="quick-prompts">
@@ -1199,7 +1213,10 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           embedded
           rows={1}
           ref={input}
-          maxLength={collaboration?.steering && !mentions.length ? 2000 : 4000}
+          maxLength={steeringMode ? 2000 : 4000}
+          role={popup === 'mention' ? 'combobox' : undefined}
+          aria-expanded={popup === 'mention' ? true : undefined}
+          aria-autocomplete={popup === 'mention' ? 'list' : undefined}
           aria-controls={popup === 'mention' ? listId : undefined}
           aria-activedescendant={popup === 'mention' && suggestions.length ? listId + '-' + index : undefined}
           className="composer-input"
@@ -1207,7 +1224,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           aria-label="向 Fasrun 助手提问或下达操作请求"
           placeholder={
             collaboration
-              ? collaboration.steering && !mentions.length
+              ? steeringMode
                 ? '补充执行指令，或用 @ 发送会话消息…'
                 : '输入消息，@ 提及，# 挂载情境…'
               : ready
@@ -1357,7 +1374,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
       <div className="composer-foot-hint">
         <span>Enter 发送 · Shift + Enter 换行</span>
         <span>
-          {draft.length} / {collaboration?.steering && !mentions.length ? 2000 : 4000}
+          {draft.length} / {steeringMode ? 2000 : 4000}
         </span>
       </div>
     </div>

@@ -397,7 +397,7 @@ function Decision({
               )}
             </div>
           )}
-          {todo.workId && (
+          {todo.workId && !todo.gateId?.startsWith('workflow-wait:') && (
             <Button size="xs" variant="link" onClick={() => onNavigate(sessionUrl(todo))}>
               进入工作会话
             </Button>

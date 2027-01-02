@@ -31,6 +31,7 @@ import {
   DeliverySummary,
   previewPrs,
   RunClock,
+  runStatus,
   RunInstructions,
   RunProgress,
   RunTerminal,
@@ -45,16 +46,14 @@ import {
   type WorkContext,
   type WorkSessionSnapshot,
 } from '../api/portal-api.js';
+import { ScopeChanged } from '../api/login.js';
 import { statusOf } from '../TenantHome.js';
 import css from './WorkSession.module.css';
 
 type Snapshot = { viewer: string; room: WorkSessionSnapshot; detail: WorkContext };
 type Run = WorkContext['runs'][number];
 type Command = 'takeover' | 'handback' | 'pause' | 'resume';
-const hasMention = (text: string) =>
-  /@(?:member:[a-zA-Z0-9_-]+|employee:[a-z0-9_-]+|general|run_debugger|spec_reviewer|audit_analyst|finops_analyst)\b/.test(
-    text,
-  );
+const statusLabel = (state: string) => (state === 'paused' ? '已暂停' : (runStatus(state)?.label ?? '状态未知'));
 const controls = { takeover: '接管', handback: '交还', pause: '暂停', resume: '恢复' };
 const events = [
   'session.message_created',
@@ -77,7 +76,6 @@ export function useWorkRoom(
   stream?: EventTarget,
 ): Room {
   const [snapshot, store] = useState<Snapshot>();
-  const [names, directory] = useState<{ team: string; items: { id: string; name: string }[] }>();
   const [failed, fail] = useState(false);
   const [inboxRevision, recount] = useState(0);
   // Preserve the in-flight read during event bursts, then fetch the latest state once.
@@ -91,13 +89,15 @@ export function useWorkRoom(
     team = auth?.teamId,
     me = auth?.user.memberId;
   const [pendingCommand, setCommand] = useState<{ workId: string; runId: string | undefined; action: Command }>();
-  const [receipt, record] = useState<{
-    runId: string;
-    messageId: string;
-    text: string;
-    sentAt: string;
-    status: 'sent' | 'deferred';
-  }>();
+  const [receipts, record] = useState<
+    {
+      runId: string;
+      messageId: string;
+      text: string;
+      sentAt: string;
+      status: 'sent' | 'deferred';
+    }[]
+  >([]);
   const allowed = active && !!auth && !!permissions?.has('work.view');
   const current =
     allowed &&
@@ -134,11 +134,16 @@ export function useWorkRoom(
     return () => ctrl.abort();
   }, [org, me, team, allowed, inboxRevision]);
   useEffect(() => {
+    fail(false);
+    store(undefined);
+    setCommand(undefined);
+    record([]);
     if (!allowed || !workId || !me) return;
     const id = workId,
       viewer = me;
     const ctrl = new AbortController();
     const { signal } = ctrl;
+    let loaded = false;
     let loading = false,
       dirty = false;
     function load() {
@@ -157,7 +162,8 @@ export function useWorkRoom(
             (team && room.session.contextRef.teamId !== team) ||
             (detail.teamId && room.session.contextRef.teamId !== detail.teamId)
           )
-            throw Error('会话范围变化');
+            throw new ScopeChanged('会话范围变化');
+          loaded = true;
           store({
             viewer,
             room: {
@@ -173,8 +179,12 @@ export function useWorkRoom(
           });
           fail(false);
         })
-        .catch(() => {
-          if (!signal.aborted) {
+        .catch((err: unknown) => {
+          const denied =
+            err instanceof ScopeChanged ||
+            (err instanceof Error && 'status' in err && [401, 403, 404].includes(Number(err.status)));
+          if (!signal.aborted && (!loaded || denied)) {
+            loaded = false;
             store(undefined);
             fail(true);
           }
@@ -194,21 +204,6 @@ export function useWorkRoom(
       reload.current = () => {};
     };
   }, [org, team, me, workId, allowed]);
-  useEffect(() => {
-    if (!allowed || !roomTeam) return;
-    const ctrl = new AbortController();
-    void portalApi
-      .sessionMembers(roomTeam, ctrl.signal)
-      .then((r) => {
-        if (!ctrl.signal.aborted && r.orgId === org && r.teamId === roomTeam)
-          directory({
-            team: roomTeam,
-            items: r.members.filter((m) => m.status !== 'deactivated').map(({ id, name }) => ({ id, name })),
-          });
-      })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [allowed, roomTeam, org]);
   const currentRoom = useRef(room);
   currentRoom.current = room;
   useEffect(() => {
@@ -265,30 +260,33 @@ export function useWorkRoom(
       document.removeEventListener('visibilitychange', changed);
     };
   }, [org, team, me, allowed, workId, stream]);
-  const intervene = !!permissions?.has('work.intervene');
-  const waiting = detail?.paused || ['preparing', 'queued', 'waiting_input', 'paused'].includes(run?.status ?? '');
-  const steering =
+  // The server resolves both capabilities against the work's team, including in all-teams scope.
+  const ended = ['completed', 'cancelled'].includes(detail?.workStatus ?? work?.status ?? '');
+  const intervene = !ended && !!permissions?.has('work.intervene') && (detail?.availableActions?.length ?? 0) > 0;
+  const waiting =
     !!run &&
-    (waiting
-      ? work?.triggerMemberId === me || (intervene && !!auth?.roles.some((r) => r === 'org_admin' || r === 'team_lead'))
-      : run.status === 'running' && !!run.canSteer);
+    !ended &&
+    !['taken_over', 'completed', 'cancelled', 'failed'].includes(run.status) &&
+    (!!detail?.paused || ['preparing', 'queued', 'waiting_input', 'paused'].includes(run.status));
+  const steering = !ended && !!run && (waiting ? !!run.canQueueSteer : run.status === 'running' && !!run.canSteer);
   const members = new Map<string, string>();
   for (const person of room?.participants ?? []) members.set(person.memberId, person.name || person.memberId);
   for (const person of detail?.approvers ?? []) members.set(person.memberId, person.name);
-  for (const person of names?.team === roomTeam ? (names?.items ?? []) : []) members.set(person.id, person.name);
+  for (const person of room?.mentionableMembers ?? []) members.set(person.id, person.name);
   if (work?.triggerMemberName) members.set(work.triggerMemberId, work.triggerMemberName);
   if (auth) members.set(auth.user.memberId, auth.user.name);
   const collaboration: ContextAssistantDrawerProps['collaboration'] =
     room && workId
       ? {
           teamId: roomTeam ?? undefined,
-          members: Array.from(members, ([id, name]) => ({ id, name })),
+          members: room.mentionableMembers ?? Array.from(members, ([id, name]) => ({ id, name })),
           steering,
           refresh,
-          async send(body, mentions) {
-            if (steering && run && !mentions.length && !hasMention(body)) {
+          async send(body, mentions, steer) {
+            if (steer && steering && run) {
               const result = await portalApi.steer(workId, run.id, body);
-              record({ ...result, text: body, runId: run.id });
+              if (currentRoom.current?.session.id === room.session.id)
+                record((old) => [...old, { ...result, text: body, runId: run.id }]);
             } else await portalApi.sendSession(room.session.id, body, mentions);
             refresh();
           },
@@ -311,7 +309,7 @@ export function useWorkRoom(
     members,
     command,
     ask,
-    receipt,
+    receipts,
     intervene,
     waiting,
   };
@@ -333,7 +331,7 @@ interface Room {
   members: Map<string, string>;
   command: Command | undefined;
   ask: (c?: Command) => void;
-  receipt: (NonNullable<Run['instructions']>[number] & { runId: string }) | undefined;
+  receipts: (NonNullable<Run['instructions']>[number] & { runId: string })[];
   intervene: boolean;
   waiting: boolean;
 }
@@ -396,7 +394,9 @@ export function WorkControls() {
   const [note, edit] = useState('');
   const [busy, lock] = useState(false);
   const [failed, fail] = useState(false);
+  const acting = useRef(false);
   if (!workId || !detail) return null;
+  const repo = work?.repo || detail.repo;
   const options: Command[] = (detail.availableActions ?? []).filter((a) => a === 'pause' || a === 'resume');
   if (run?.status === 'taken_over') options.splice(0, options.length, 'handback');
   else if (run && ['running', 'waiting_input'].includes(run.status)) options.push('takeover');
@@ -405,7 +405,8 @@ export function WorkControls() {
     edit('');
   };
   async function act() {
-    if (!intervene || !command || !workId || busy || !options.includes(command)) return;
+    if (!intervene || !command || !workId || busy || acting.current || !options.includes(command)) return;
+    acting.current = true;
     lock(true);
     fail(false);
     try {
@@ -418,6 +419,7 @@ export function WorkControls() {
       close();
       refresh();
     } finally {
+      acting.current = false;
       lock(false);
     }
   }
@@ -425,7 +427,7 @@ export function WorkControls() {
     <div className={css['controls']}>
       <Inline gap="2" align="center" wrap>
         <WorkStatusBadge status={statusOf(detail.workStatus ?? work?.status ?? 'received')} />
-        {work?.repo && <Tag>{work.repo}</Tag>}
+        {repo && <Tag>{repo}</Tag>}
         {room?.participants.length ? (
           <AvatarGroup
             label="会话参与者"
@@ -434,7 +436,7 @@ export function WorkControls() {
         ) : null}
         {run && (
           <>
-            <Tag>{(run.executionCode ?? '执行') + ' · ' + run.status}</Tag>
+            <Tag>{(run.executionCode ?? '执行') + ' · ' + statusLabel(run.status)}</Tag>
             <RunClock run={run} compact />
           </>
         )}
@@ -443,13 +445,18 @@ export function WorkControls() {
         </Button>
         {intervene &&
           options.map((a) => (
-            <Button key={a} disabled={busy} onClick={() => ask(a)}>
+            <Button
+              key={a}
+              variant={a === 'takeover' ? 'danger-outline' : a === 'handback' ? 'primary' : 'default'}
+              disabled={busy}
+              onClick={() => ask(a)}
+            >
               {controls[a]}
             </Button>
           ))}
       </Inline>
       {failed && <Alert tone="danger">操作失败，请检查最新执行状态或权限。</Alert>}
-      {command && options.includes(command) && (
+      {intervene && command && options.includes(command) && (
         <ConfirmDialog
           closeDisabled={busy}
           title={'确认' + controls[command] + '执行？'}
@@ -462,7 +469,13 @@ export function WorkControls() {
               ? '交还后将继续自动执行。'
               : '请确认变更当前执行状态。'}
           {(command === 'handback' || command === 'takeover') && (
-            <Textarea aria-label="人工说明" value={note} maxLength={2000} onChange={(e) => edit(e.target.value)} />
+            <Textarea
+              aria-label="人工说明"
+              placeholder={command === 'handback' ? '说明已完成的修复及后续执行要求' : '说明接管原因与人工处理计划'}
+              value={note}
+              maxLength={2000}
+              onChange={(e) => edit(e.target.value)}
+            />
           )}
         </ConfirmDialog>
       )}
@@ -489,20 +502,18 @@ function Logs({ run, workId }: { run: Run; workId: string }) {
   );
 }
 function Execution({ run }: { run: Run }) {
-  const { workId, detail, receipt } = useContext(RoomContext)!;
+  const { workId, detail, receipts } = useContext(RoomContext)!;
   const { props } = useAssistant();
   const instructions = run.instructions ?? [];
-  const updated =
-    receipt?.runId === run.id && !instructions.some((i) => i.messageId === receipt.messageId)
-      ? { ...run, instructions: [...instructions, receipt] }
-      : run;
+  const pending = receipts.filter((r) => r.runId === run.id && !instructions.some((i) => i.messageId === r.messageId));
+  const updated = pending.length ? { ...run, instructions: [...instructions, ...pending] } : run;
   return (
     <Stack gap="2">
       <Collapse
         items={[
           {
             key: run.id,
-            header: '执行记录 · ' + (run.executionCode ?? run.attemptNumber) + ' · ' + run.status,
+            header: '执行记录 · ' + (run.executionCode ?? run.attemptNumber) + ' · ' + statusLabel(run.status),
             children: (
               <Stack gap="2">
                 {run.progress && <RunProgress progress={run.progress} />}
@@ -525,49 +536,45 @@ function Execution({ run }: { run: Run }) {
   );
 }
 function Delivery() {
-  const { work, detail: context, auth } = useContext(RoomContext)!;
+  const { work, detail: context, auth, room } = useContext(RoomContext)!;
   const { props } = useAssistant();
-  if (
-    !work ||
-    !context ||
-    !auth ||
-    (!context.deliverySummary && !context.prChain?.length && !context.reviewPrs?.length)
-  )
+  if (!context || !auth || (!context.deliverySummary && !context.prChain?.length && !context.reviewPrs?.length))
     return null;
+  const title = work?.title ?? context.title ?? room?.session.title ?? context.id;
   const model: DetailedWorkModel = {
-    id: work.id,
+    id: context.id,
     orgId: auth.orgId,
-    teamId: work.teamId ?? context.teamId ?? '',
+    teamId: context.teamId ?? work?.teamId ?? '',
     teamName: auth.teamName ?? '',
-    key: work.workKey ?? work.id,
-    title: work.title,
-    summary: context.goal ?? work.title,
-    repository: work.repo,
-    sourceChannel: work.source,
-    triggerMemberName: work.triggerMemberName ?? '',
-    status: statusOf(work.status),
+    key: work?.workKey ?? context.workKey ?? context.id,
+    title,
+    summary: context.goal ?? title,
+    repository: work?.repo ?? context.repo ?? '',
+    sourceChannel: work?.source ?? context.source ?? '',
+    triggerMemberName: work?.triggerMemberName ?? context.triggerMemberName ?? '',
+    status: statusOf(context.workStatus ?? work?.status ?? 'received'),
     autonomyLevel: null,
     lastExecutionFailed: context.runs[0]?.status === 'failed',
     activeDurationMs: 0,
     latestExecutionId: context.runs[0]?.id ?? '',
-    latestTraceId: work.latestTraceId ?? '',
+    latestTraceId: work?.latestTraceId ?? '',
     specPrs: [],
     planSteps: [],
-    reviewPrs: context.reviewPrs ?? work.reviewPrs ?? [],
+    reviewPrs: context.reviewPrs ?? work?.reviewPrs ?? [],
   };
   const data = { work: model, context, layers: context.layers ?? [] };
   return (
     <DeliverySummary
       {...data}
       prs={previewPrs(data)}
-      archived={['completed', 'cancelled'].includes(work.status)}
-      open={() => props.onNavigate?.('/works/detail?work=' + encodeURIComponent(work.id) + '&tab=review')}
+      archived={['completed', 'cancelled'].includes(context.workStatus ?? work?.status ?? '')}
+      open={() => props.onNavigate?.('/works/detail?work=' + encodeURIComponent(context.id) + '&tab=review')}
     />
   );
 }
 type Todo = WorkSessionSnapshot['activeTodos'][number];
 function Gate({ todo }: { todo: Todo }) {
-  const { todoId, detail, work, auth, refresh } = useContext(RoomContext)!;
+  const { todoId, detail, work, auth, refresh, room } = useContext(RoomContext)!;
   const { props } = useAssistant();
   const member = auth!.user.memberId;
   const selected = todoId === todo.id;
@@ -575,10 +582,13 @@ function Gate({ todo }: { todo: Todo }) {
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView?.({ block: 'center' });
   }, [selected]);
+  const selfMerge =
+    todo.kind === 'merge_approval' &&
+    (todo.triggerMemberId ?? work?.triggerMemberId ?? room?.session.ownerMemberId) === member;
   const disabled =
     !props.effectivePermissions?.has('work.answer') ||
     (!todo.assigneeMemberIds.includes(member) && !todo.escalatedToMemberIds?.includes(member)) ||
-    (todo.kind === 'merge_approval' && (todo.triggerMemberId ?? work?.triggerMemberId) === member);
+    selfMerge;
   async function resolve(input: DecisionInput) {
     const option = todo.decisionCard.options.find((o) => o.id === input.selectedOptionId);
     try {
@@ -613,7 +623,7 @@ function Gate({ todo }: { todo: Todo }) {
       <SectionCard title={todo.title} subtitle={todo.decisionCard.blockingReason}>
         <Stack gap="2">
           <DecisionEvidence todo={todo} data={detail} onNavigate={props.onNavigate} />
-          <SessionGate todo={todo} disabled={disabled} resolve={resolve} />
+          <SessionGate key={todo.id} selfMerge={selfMerge} todo={todo} disabled={disabled} resolve={resolve} />
         </Stack>
       </SectionCard>
     </div>
@@ -712,7 +722,7 @@ function Timeline({ room, detail }: { room: WorkSessionSnapshot; detail: WorkCon
         room.session.updatedAt,
       node: <Delivery />,
     });
-  rows.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  rows.sort((a, b) => (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0));
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!todoId) end.current?.scrollIntoView?.({ block: 'nearest' });
@@ -730,9 +740,8 @@ function Timeline({ room, detail }: { room: WorkSessionSnapshot; detail: WorkCon
   );
 }
 export function WorkConversation() {
-  const { allowed, failed, refresh, room, detail, collaboration, run, waiting, intervene, ask } =
-    useContext(RoomContext)!;
-  const { mentions, draft } = useAssistant();
+  const { allowed, failed, refresh, room, detail, run, waiting, intervene, ask } = useContext(RoomContext)!;
+  const { steeringMode } = useAssistant();
   if (!allowed || failed)
     return (
       <Alert tone="danger" action={allowed ? <Button onClick={refresh}>重试</Button> : undefined}>
@@ -742,20 +751,29 @@ export function WorkConversation() {
   if (!room || !detail) return <span role="status">正在打开工作会话…</span>;
   return (
     <>
-      <WorkControls />
+      <WorkControls key={room.session.id} />
       <AssistantMessageStream>
         <Timeline room={room} detail={detail} />
       </AssistantMessageStream>
       <div className={css['mode']}>
         <Inline gap="2" align="center">
-          {collaboration?.steering && !mentions.length && !hasMention(draft) ? (
+          {run?.status === 'taken_over' ? (
+            <>
+              <StatusBadge tone="warning">已人工接管</StatusBadge>
+              {intervene && (
+                <Button variant="primary" size="xs" onClick={() => ask('handback')}>
+                  交还执行
+                </Button>
+              )}
+            </>
+          ) : steeringMode ? (
             <>
               <StatusBadge tone="primary" dot>
                 {waiting ? '插话排队' : '补充指令'}
               </StatusBadge>
               <small>输入 @ 可切换为点名成员或专职员工讨论</small>
               {intervene && run && ['running', 'waiting_input'].includes(run.status) && (
-                <Button size="xs" onClick={() => ask('takeover')}>
+                <Button variant="danger-outline" size="xs" onClick={() => ask('takeover')}>
                   快捷接管
                 </Button>
               )}
@@ -771,9 +789,24 @@ export function WorkConversation() {
 }
 export function WorkPanel({ narrow, close }: { narrow: boolean; close: () => void }) {
   const [key, select] = useState('活规格');
-  const { detail, work } = useContext(RoomContext)!;
+  const { detail, work, failed, allowed, refresh } = useContext(RoomContext)!;
   const { canCost } = useAssistant();
-  if (!detail) return null;
+  if (!detail)
+    return narrow ? (
+      <Drawer title="工作上下文" mask size="preview" footer={null} onClose={close}>
+        {failed || !allowed ? (
+          <Alert tone="danger" action={allowed ? <Button onClick={refresh}>重试</Button> : undefined}>
+            工作上下文不可用
+          </Alert>
+        ) : (
+          <span role="status">正在加载工作上下文…</span>
+        )}
+      </Drawer>
+    ) : null;
+  const costs = detail.runs.flatMap((r) =>
+    r.costCents == null || r.callMode === 'personal_subscription' ? [] : [r.costCents],
+  );
+  const cost = work?.costCents ?? (costs.length ? costs.reduce((a, b) => a + b, 0) : undefined);
   const diff = detail.deliverySummary ?? detail.runs[0]?.delivery;
   const content = (
     <>
@@ -824,8 +857,8 @@ export function WorkPanel({ narrow, close }: { narrow: boolean; close: () => voi
         )}
         {key === '预算与审计' && (
           <>
-            {canCost && work?.costCents != null ? (
-              <strong>工作费用 ${(work.costCents / 100).toFixed(2)}</strong>
+            {canCost && cost != null ? (
+              <strong>工作费用 ${(cost / 100).toFixed(2)}</strong>
             ) : (
               <small>暂无可见费用</small>
             )}
@@ -846,8 +879,8 @@ export function WorkPanel({ narrow, close }: { narrow: boolean; close: () => voi
       <div data-testid="agent-info">{content}</div>
     </Drawer>
   ) : (
-    <aside className={css['panel']} data-testid="agent-info">
+    <section role="complementary" aria-label="工作上下文" className={css['panel']} data-testid="agent-info">
       {content}
-    </aside>
+    </section>
   );
 }

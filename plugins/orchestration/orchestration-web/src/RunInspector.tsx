@@ -1,3 +1,4 @@
+import scope from './ExecutionScope.module.css';
 import {
   FormError,
   Progress,
@@ -231,7 +232,7 @@ export function RunInstructions({ run, steer }: { run: Execution; steer: Inspect
     }
   }
   return (
-    <>
+    <div className={[inspector['inspector'], scope['root']].join(' ')}>
       {!!messages.length && (
         <div className="wr-receipts" role="log" aria-label="补充指令回执">
           {messages.map((m) => (
@@ -265,30 +266,32 @@ export function RunInstructions({ run, steer }: { run: Execution; steer: Inspect
         </form>
       )}
       {error && <FormError as="small">发送未确认，请刷新核对回执及当前执行权限。</FormError>}
-    </>
+    </div>
   );
 }
 export function RunProgress({ progress: p }: { progress: NonNullable<Execution['progress']> }) {
   const done = p.planItems.filter((i) => i.status === 'completed').length;
   return (
-    <section className="wi-card wr-plan">
-      <h3>
-        执行计划{' '}
-        {p.planItems.length > 0 && (
-          <small>
-            {done} / {p.planItems.length}
-          </small>
-        )}
-      </h3>
-      {p.currentStep && <p>{p.currentStep}</p>}
-      {p.activeTool && <code>{p.activeTool}</code>}
-      {p.planItems.map((item, i) => (
-        <div key={i} data-progress={item.status}>
-          {item.status === 'in_progress' ? <ExecutionSpinner /> : item.status === 'completed' ? '✓' : '○'}{' '}
-          <span>{item.text}</span>
-        </div>
-      ))}
-    </section>
+    <div className={[inspector['inspector'], scope['root']].join(' ')}>
+      <section className="wi-card wr-plan">
+        <h3>
+          执行计划{' '}
+          {p.planItems.length > 0 && (
+            <small>
+              {done} / {p.planItems.length}
+            </small>
+          )}
+        </h3>
+        {p.currentStep && <p>{p.currentStep}</p>}
+        {p.activeTool && <code>{p.activeTool}</code>}
+        {p.planItems.map((item, i) => (
+          <div key={i} data-progress={item.status}>
+            {item.status === 'in_progress' ? <ExecutionSpinner /> : item.status === 'completed' ? '✓' : '○'}{' '}
+            <span>{item.text}</span>
+          </div>
+        ))}
+      </section>
+    </div>
   );
 }
 

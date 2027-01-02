@@ -1,3 +1,4 @@
+import roomCss from './WorkSession.module.css';
 import { RoomContext, WorkThreads, WorkPanel, WorkConversation, useWorkRoom } from './WorkSession.js';
 import { useContext } from 'react';
 import { Progress } from '@fasrun/ui';
@@ -325,7 +326,7 @@ export function AssistantBridge({
   return (
     <RoomContext.Provider value={room}>
       <AssistantProvider
-        key={room.workId ?? 'personal'}
+        sessionWorkId={room.workId}
         {...props}
         initialThreadId={workId ? undefined : threadId}
         collaboration={room.collaboration}
@@ -471,7 +472,7 @@ function History({
         </Button>
       )}
       <WorkThreads onPick={() => switchView(false)} query={query} only={only} />
-      <strong>自由对话</strong>
+      <h3 className={roomCss['railTitle']}>自由对话</h3>
       <div className="agent-threads">
         {historyError && <Button onClick={retry}>重新加载会话</Button>}
         {['今天', '昨天', '近 7 天', '更早'].map((group) => {
@@ -696,6 +697,8 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
   const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
   const [narrow, compact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
   const [right, hide] = useState(!room?.workId || narrow);
+  const inWork = !!room?.workId;
+  useEffect(() => hide(!inWork || narrow), [inWork, narrow]);
   useEffect(() => {
     function resize() {
       compact(window.innerWidth < 1200);
@@ -736,7 +739,7 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
               : room?.workId
                 ? [
                     room.work?.workKey ?? room.detail?.workKey,
-                    room.work?.title ?? room.room?.session.title ?? '工作会话',
+                    room.work?.title ?? room.detail?.title ?? room.room?.session.title ?? '工作会话',
                   ]
                     .filter(Boolean)
                     .join(' · ')

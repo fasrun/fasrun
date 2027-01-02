@@ -102,6 +102,7 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
           const state = options.getState();
           return (
             <TodoInboxPage
+              onNavigate={(path) => ctx.navigate(path)}
               key={JSON.stringify([ctx.memberId, state.orgId, state.teamId])}
               state={state}
               actions={options.actions}

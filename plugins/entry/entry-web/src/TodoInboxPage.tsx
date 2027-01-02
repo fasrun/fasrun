@@ -718,8 +718,10 @@ export function TodoInboxPage({
   const chosen = visible.filter(
     (t) => selection.includes(t.id) && allowed(t) && batchOption(t, memberId) && !submitted.current.has(t.id),
   );
+  const adopting = useRef(false);
   async function adoptAll() {
-    if (busy) return;
+    if (busy || adopting.current) return;
+    adopting.current = true;
     askBatch(false);
     setBusy(true);
     report([]);
@@ -759,6 +761,7 @@ export function TodoInboxPage({
       pickBatch(retry);
       toggleBatch(!!retry.length);
     } finally {
+      adopting.current = false;
       setBusy(false);
     }
   }
@@ -791,7 +794,12 @@ export function TodoInboxPage({
           </Button>
         )}
         {confirmBatch && (
-          <ConfirmDialog title="确认批量采纳推荐？" onClose={() => askBatch(false)} onConfirm={() => void adoptAll()}>
+          <ConfirmDialog
+            closeDisabled={busy}
+            title="确认批量采纳推荐？"
+            onClose={() => askBatch(false)}
+            onConfirm={() => void adoptAll()}
+          >
             {chosen.map((t) => (
               <p key={t.id}>
                 {t.title} · {batchOption(t, memberId)?.label}
@@ -866,7 +874,7 @@ export function TodoInboxPage({
                 {(t.repository || w?.repository) && (
                   <AttributeTag>{(t.repository || w?.repository)?.split('/').at(-1) ?? ''}</AttributeTag>
                 )}
-                {onNavigate && t.workId && (
+                {onNavigate && t.workId && !t.gateId?.startsWith('workflow-wait:') && (
                   <Button size="xs" variant="link" onClick={() => onNavigate(sessionUrl(t))}>
                     进入工作会话
                   </Button>
@@ -1396,7 +1404,7 @@ export function TodoInboxPage({
                 <section className="ib-block">
                   <div className="ib-line">
                     <small>卡在哪里</small>
-                    {todo.workId && onNavigate && (
+                    {todo.workId && onNavigate && !todo.gateId?.startsWith('workflow-wait:') && (
                       <Button variant="link" size="xs" onClick={() => onNavigate(sessionUrl(todo))}>
                         进入工作会话
                       </Button>

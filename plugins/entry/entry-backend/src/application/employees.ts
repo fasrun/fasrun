@@ -205,9 +205,9 @@ export function registerEmployees(
                   !employee.visibleTeamIds.includes(team))
               )
                 continue;
-              const { id, name, description, recommendedPages, readOnlyOnly } = employee;
+              const { id, slug, name, description, recommendedPages, readOnlyOnly } = employee;
               items.push({
-                ...(admin ? employee : { id, name, description, recommendedPages, readOnlyOnly }),
+                ...(admin ? employee : { id, slug, name, description, recommendedPages, readOnlyOnly }),
                 shortcutTasks: employee.shortcutTasks.filter(applies),
               });
             }

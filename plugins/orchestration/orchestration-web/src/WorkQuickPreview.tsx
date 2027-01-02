@@ -1,3 +1,5 @@
+import scope from './ExecutionScope.module.css';
+import inspector from './Inspector.module.css';
 import { Button, ExecutionSpinner, Copy, GitPullRequest } from '@fasrun/ui';
 import { useState } from 'react';
 import { LockedIcon } from './WorkComposerLayout.js';
@@ -230,73 +232,77 @@ export function DeliverySummary({
     work.launch?.branch;
   const source = [work.sourceChannel, work.externalTicketKey || work.externalTicketLabel].filter(Boolean).join(' · ');
   return (
-    <section className="wi-card wi-delivery">
-      <h3>
-        <Button variant="rimless" embedded type="button" onClick={open}>
-          <GitPullRequest size={14} />
-          交付 PR 与关联摘要
-          <span>
-            评审页 <ExternalLinkIcon size={12} />
-          </span>
-        </Button>
-      </h3>
-      <div>
-        {prs.length ? (
-          prs.map((p) => (
-            <Button
-              variant="rimless"
-              embedded
-              className="wi-pr-row"
-              key={p.order + p.name}
-              type="button"
-              onClick={open}
-            >
-              <span className="wi-pill">#{p.order}</span>
-              <strong title={p.name}>{p.name}</strong>
-              <span data-state={p.status}>
-                {prStatus[p.status] ?? (p.status === 'in_review' ? '评审中' : p.status)}
-              </span>
-              {!!p.ci?.total && (
-                <small>
-                  CI {p.ci.passed}/{p.ci.total} 通过
-                </small>
+    <div className={[inspector['inspector'], scope['root']].join(' ')}>
+      <section className="wi-card wi-delivery">
+        <h3>
+          <Button variant="rimless" embedded type="button" onClick={open}>
+            <GitPullRequest size={14} />
+            交付 PR 与关联摘要
+            <span>
+              评审页 <ExternalLinkIcon size={12} />
+            </span>
+          </Button>
+        </h3>
+        <div>
+          {prs.length ? (
+            prs.map((p) => (
+              <Button
+                variant="rimless"
+                embedded
+                className="wi-pr-row"
+                key={p.order + p.name}
+                type="button"
+                onClick={open}
+              >
+                <span className="wi-pill">#{p.order}</span>
+                <strong title={p.name}>{p.name}</strong>
+                <span data-state={p.status}>
+                  {prStatus[p.status] ?? (p.status === 'in_review' ? '评审中' : p.status)}
+                </span>
+                {!!p.ci?.total && (
+                  <small>
+                    CI {p.ci.passed}/{p.ci.total} 通过
+                  </small>
+                )}
+              </Button>
+            ))
+          ) : (
+            <small>{context.deliverySummary?.prSkippedReason || '暂未产出 PR'}</small>
+          )}
+          {(risk || !!conditions.length) && (
+            <div className="wi-risk">
+              {risk && (
+                <span>
+                  风险分 <strong>{risk.riskScore}</strong> ·{' '}
+                  {(
+                    { high: '高风险', medium: '中风险', low: '低风险', very_low: '极低风险' } as Record<string, string>
+                  )[risk.riskLevel] ?? risk.riskLevel}
+                </span>
               )}
-            </Button>
-          ))
-        ) : (
-          <small>{context.deliverySummary?.prSkippedReason || '暂未产出 PR'}</small>
-        )}
-        {(risk || !!conditions.length) && (
-          <div className="wi-risk">
-            {risk && (
-              <span>
-                风险分 <strong>{risk.riskScore}</strong> ·{' '}
-                {({ high: '高风险', medium: '中风险', low: '低风险', very_low: '极低风险' } as Record<string, string>)[
-                  risk.riskLevel
-                ] ?? risk.riskLevel}
-              </span>
+              {!!conditions.length && (
+                <span>
+                  合并条件已满足{' '}
+                  <strong>
+                    {conditions.filter((c) => c.met).length}/{conditions.length}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
+          <div className="wi-source">
+            {branch && (
+              <CopyValue text={branch} display={displayRunBranch(branch, work.id, work.key)} label="工作分支" />
             )}
-            {!!conditions.length && (
-              <span>
-                合并条件已满足{' '}
-                <strong>
-                  {conditions.filter((c) => c.met).length}/{conditions.length}
-                </strong>
-              </span>
-            )}
+            <small title={source}>{source}</small>
           </div>
-        )}
-        <div className="wi-source">
-          {branch && <CopyValue text={branch} display={displayRunBranch(branch, work.id, work.key)} label="工作分支" />}
-          <small title={source}>{source}</small>
+          {archived && (
+            <div className="wi-line wi-archived">
+              <LockedIcon />
+              已结束的工作已封存，不可编辑。
+            </div>
+          )}
         </div>
-        {archived && (
-          <div className="wi-line wi-archived">
-            <LockedIcon />
-            已结束的工作已封存，不可编辑。
-          </div>
-        )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

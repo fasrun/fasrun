@@ -40,6 +40,7 @@ interface Options {
     id: string,
     team?: string,
   ) => Promise<{ teamId: string; triggerMemberId: string }>;
+  mentionableMembers: (org: string, team: string) => Promise<{ id: string; name: string }[]>;
   teams: (request: FastifyRequest) => Promise<readonly string[]>;
   extra: (
     org: string,
@@ -88,21 +89,29 @@ export function registerCollaborationRoutes(server: FastifyInstance, o: Options)
         sessionId: session.id,
         memberId: member,
       });
-    return { ...actor, workId, session, notify };
+    return { ...actor, workId, session, notify, workTeam: work.teamId };
   }
   server.get(base + '/works/:workId/session', auth('打开工作协同会话', true), async (req, reply) => {
     try {
-      const { org, member, session, workId, notify } = await access(req);
+      const { org, member, session, workId, notify, workTeam } = await access(req);
       const lastEventSeq = o.hub.lastSeq?.(org) ?? 0;
       const messages = (await o.repo.listMessagesByConversation(org, session.id)).filter(
         (m) => m.visibility !== 'private_only' || m.ownerMemberId === member,
       );
-      const participants = await o.store.participants(org, session.id, member);
+      const [participants, mentionableMembers] = await Promise.all([
+        o.store.participants(org, session.id, member),
+        o.mentionableMembers(org, workTeam),
+      ]);
+      const names = new Map(mentionableMembers.map((m) => [m.id, m.name]));
       const activeTodos = await o.todos.listTodos({ orgId: org, memberId: member, workId, status: 'pending' });
       notify();
       return {
         session,
-        participants,
+        participants: participants.map((p) => ({
+          ...p,
+          name: names.get(p.memberId) ?? (p.memberId === member ? '我' : '其他参与者'),
+        })),
+        mentionableMembers,
         activeTodos: activeTodos.map((t) => redactSecrets(t)),
         messages,
         pendingActions: messages.flatMap((m) =>
