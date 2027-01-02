@@ -1051,6 +1051,7 @@ describe('Shared form controls and feedback', () => {
     const { container, unmount } = renderElement(
       <>
         <Alert>说明</Alert>
+        <Alert type="success">成功</Alert>
         <Alert tone="warning">警示</Alert>
         <Alert tone="danger">危险</Alert>
         <Progress aria-label="准备" value={-2} />
@@ -1059,7 +1060,14 @@ describe('Shared form controls and feedback', () => {
       </>,
     );
     try {
-      expect(container.querySelectorAll('[role=note] svg')).toHaveLength(2);
+      expect(container.querySelectorAll('[role=note] svg')).toHaveLength(3);
+      for (const tone of ['info', 'success', 'warning', 'danger']) {
+        const alert = container.querySelector<HTMLElement>('.fr-alert[data-tone=' + tone + ']')!;
+        const token = '--fasrun-color-' + (tone === 'info' ? 'primary' : tone);
+        expect(alert.style.getPropertyValue('--alert-bg')).toBe('var(' + token + '-bg)');
+        expect(alert.style.getPropertyValue('--alert-border')).toBe('var(' + token + '-border)');
+        expect(alert.style.getPropertyValue('--alert-icon')).toBe('var(' + token + ')');
+      }
       expect(container.querySelector('[role=alert]')?.textContent).toBe('危险');
       const bars = Array.from(container.querySelectorAll('[role=progressbar]'));
       expect(bars.map((b) => b.getAttribute('aria-valuenow'))).toEqual(['0', '25', '100']);
@@ -1535,7 +1543,10 @@ describe('DS-1 design invariants', () => {
                 <StatusBadge tone="warning" dot>
                   警告
                 </StatusBadge>
+                <Alert>默认设置</Alert>
+                <Alert tone="success">保存成功</Alert>
                 <Alert tone="warning">请复核变更</Alert>
+                <Alert type="error">同步失败</Alert>
               </FasrunThemeProvider>
             ))}
           </main>,

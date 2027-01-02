@@ -1,12 +1,12 @@
+import { DataTable, Button, Eye, PanelLeft, RefreshCw, Select, Settings, X } from '@fasrun/ui';
+import proactive from './Proactive.module.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button, Eye, PanelLeft, RefreshCw, Select, Settings, X } from '@fasrun/ui';
 import { proactiveMetrics, type ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
 import { WorkListEmpty, WorkListOptions, useWorkListPopup } from './WorkListPanels.js';
 import { ObservationTable } from './ProactiveTables.js';
 import { ProactiveDetails, confidence, statusLabels } from './ProactiveDetails.js';
 import { sourceName } from './ProactiveOverview.js';
 import { estimatedUsd } from './proactive-shared.js';
-import { proactiveStyles } from './proactive-styles.js';
 
 export function inboxObservation(o: ProactiveObservationRecord) {
   const triage = o.payload?.triage;
@@ -63,7 +63,7 @@ function ObservationStats({
   ];
   return (
     <>
-      <table aria-label="近 7 天统计">
+      <DataTable aria-label="近 7 天统计">
         <thead>
           <tr>
             <th scope="col">统计项</th>
@@ -74,7 +74,9 @@ function ObservationStats({
           {metrics.map(([key, label, value]) => (
             <tr key={key} data-metric-row={key}>
               <td>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   data-metric={key}
                   aria-pressed={key === active}
@@ -88,13 +90,13 @@ function ObservationStats({
                   onClick={() => select(key)}
                 >
                   {label}
-                </button>
+                </Button>
               </td>
               <td>{value}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </DataTable>
       <small>待研判含全部未处理记录</small>
     </>
   );
@@ -133,7 +135,9 @@ export function ProactiveDiscovery({
     }
   }, [expanded]);
   const toggleButton = (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       ref={toggleRef}
       type="button"
       aria-label={toggleLabel}
@@ -149,7 +153,7 @@ export function ProactiveDiscovery({
       <span className="pw-stats-toggle">
         <PanelLeft size={15} aria-hidden="true" />
       </span>
-    </button>
+    </Button>
   );
   const [{ status, metric }, setFilter] = useState<{ status: string; metric?: Metric }>({
     status: target ? '' : 'pending',
@@ -220,29 +224,34 @@ export function ProactiveDiscovery({
       statusLabels[o.status]
     );
   return (
-    <section className="pw-discovery" aria-label="主动发现">
-      <style>{proactiveStyles}</style>
+    <section className={['pw-discovery', proactive['discovery']].join(' ')} aria-label="主动发现">
       <div className="wl-left" data-testid="work-list-left-pane">
         <header className="wl-header">
           <div className="wl-flex wl-views">
             <div className="wl-tabs" data-fasrun-page-tabs="">
-              <button type="button" aria-pressed="true" onClick={() => table.current?.focus()}>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                aria-pressed="true"
+                onClick={() => table.current?.focus()}
+              >
                 观察记录<span>{observations.length}</span>
-              </button>
+              </Button>
             </div>
             {(!expanded || onRefresh || (canManageProactive && onOpenProactiveRules)) && (
               <div className="wl-tools">
                 {onRefresh && (
-                  <button type="button" disabled={refreshing} onClick={onRefresh}>
+                  <Button variant="rimless" embedded type="button" disabled={refreshing} onClick={onRefresh}>
                     <RefreshCw size={15} aria-hidden="true" />
                     刷新
-                  </button>
+                  </Button>
                 )}
                 {canManageProactive && onOpenProactiveRules && (
-                  <button type="button" onClick={onOpenProactiveRules}>
+                  <Button variant="rimless" embedded type="button" onClick={onOpenProactiveRules}>
                     <Settings size={16} aria-hidden="true" />
                     主动规则配置
-                  </button>
+                  </Button>
                 )}
                 {!expanded && toggleButton}
               </div>
@@ -323,7 +332,9 @@ export function ProactiveDiscovery({
                 ))}
               </Select>
             </label>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               onClick={() => {
                 applyMetric();
@@ -331,7 +342,7 @@ export function ProactiveDiscovery({
               }}
             >
               重置筛选
-            </button>
+            </Button>
           </div>
         )}
         {target && !found && (
@@ -364,7 +375,7 @@ export function ProactiveDiscovery({
                 >
                   {observations.length > 0 && (
                     <div className="wl-empty-actions">
-                      <button type="button" className="wl-btn" onClick={() => applyMetric()}>
+                      <Button variant="rimless" embedded type="button" className="wl-btn" onClick={() => applyMetric()}>
                         {pendingOnly ? (
                           <>
                             <Eye size={14} />
@@ -376,7 +387,7 @@ export function ProactiveDiscovery({
                             清除所有筛选
                           </>
                         )}
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </WorkListEmpty>

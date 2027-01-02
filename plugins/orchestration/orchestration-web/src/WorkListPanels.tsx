@@ -1,6 +1,7 @@
-import { downloadWorks } from './work-list-export.js';
-import { useEffect, useRef, useState } from 'react';
 import {
+  Button,
+  Radio,
+  Textarea,
   CheckCircle2,
   Input,
   Select,
@@ -15,6 +16,8 @@ import {
   WORK_STATUS_META,
   Dialog,
 } from '@fasrun/ui';
+import { downloadWorks } from './work-list-export.js';
+import { useEffect, useRef, useState } from 'react';
 import type { DetailedWorkModel, ExecutionDetailModel, OrchestrationActions } from './types.js';
 import { Badge, Initiator, StatusGlyph, type Row } from './work-list-row.js';
 
@@ -160,9 +163,15 @@ export function WorkListOptions({
           {children}
         </Select>
       </label>
-      <button className="wl-btn" aria-expanded={filterOpen} onClick={(e) => toggleFilters(e.currentTarget)}>
+      <Button
+        variant="rimless"
+        embedded
+        className="wl-btn"
+        aria-expanded={filterOpen}
+        onClick={(e) => toggleFilters(e.currentTarget)}
+      >
         筛选{filterCount > 0 && ` (${filterCount})`} <ChevronDown size={14} aria-hidden="true" />
-      </button>
+      </Button>
       <WorkListSearch {...{ searchLabel, placeholder, query, onQuery, shortcut, testId, reset }} />
     </div>
   );
@@ -189,11 +198,11 @@ export function WorkGroupHeader({
     <tr className="wl-group">
       <th colSpan={columns}>
         <div className="wl-flex">
-          <button aria-expanded={!collapsed} onClick={onToggle}>
+          <Button variant="rimless" embedded aria-expanded={!collapsed} onClick={onToggle}>
             <ChevronDown size={13} style={{ transform: collapsed ? 'rotate(-90deg)' : 'none' }} />{' '}
             <StatusGlyph status={status} />
             <span className="wl-group-title">{label}</span> <small>{count}</small>
-          </button>
+          </Button>
           {children}
         </div>
       </th>
@@ -294,10 +303,12 @@ export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () 
       footer={
         <>
           {failed && <small role="alert">下载失败，请重试</small>}
-          <button className="wl-btn wl-end" onClick={close}>
+          <Button variant="rimless" embedded className="wl-btn wl-end" onClick={close}>
             取消
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            embedded
             className="wl-btn wl-new"
             onClick={() => {
               try {
@@ -310,7 +321,7 @@ export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () 
           >
             <DownloadIcon />
             确认导出
-          </button>
+          </Button>
         </>
       }
     >
@@ -322,8 +333,9 @@ export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () 
         <div className="wl-formats" role="radiogroup" aria-label="导出格式">
           {formats.map(([value, name, description]) => (
             <label key={value}>
-              <input
-                type="radio"
+              <Radio
+                labelled
+
                 name="format"
                 value={value}
                 checked={value === format}
@@ -429,7 +441,9 @@ export function DecisionCard({
       </strong>
       <p>{d.prompt}</p>
       {d.options.map((option, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className="wl-option"
           key={option.id}
           aria-pressed={choice === option.id}
@@ -438,15 +452,22 @@ export function DecisionCard({
           <b>{letter(i)}</b>
           {option.label}
           {option.id === d.recommended && <small className="wl-end">推荐</small>}
-        </button>
+        </Button>
       ))}
       {d.custom && (
-        <button className="wl-option" aria-pressed={custom} onClick={() => setChoice(undefined)}>
+        <Button
+          variant="rimless"
+          embedded
+          className="wl-option"
+          aria-pressed={custom}
+          onClick={() => setChoice(undefined)}
+        >
           <b>{letter(d.options.length)}</b>自定义输入回答
-        </button>
+        </Button>
       )}
       {(custom || selected?.requireNote) && (
-        <textarea
+        <Textarea
+          embedded
           aria-label="自定义回答"
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
@@ -455,14 +476,20 @@ export function DecisionCard({
         />
       )}
       <div className="wl-flex wl-actions">
-        <button
+        <Button
+          variant="primary"
+          embedded
           className="wl-primary"
           disabled={!label || (selected?.requireNote && !answer.trim())}
           onClick={() => (risky ? setConfirm(true) : submit())}
         >
           {custom ? '提交回答' : '提交方案 ' + (selected ? letter(d.options.indexOf(selected)) : '')}
-        </button>
-        {todos && <button onClick={todos}>前往待我处理</button>}
+        </Button>
+        {todos && (
+          <Button variant="rimless" embedded onClick={todos}>
+            前往待我处理
+          </Button>
+        )}
       </div>
       {confirm && (
         <ConfirmDialog title="确认提交方案" word="确认" onClose={() => setConfirm(false)} onConfirm={submit}>
@@ -504,14 +531,19 @@ function Timeline({ row, canViewLogs }: { row: Row; canViewLogs: boolean }) {
             const logs = canViewLogs && run?.steps.length ? run.logs.filter((log) => log.stepName === s.name) : [];
             return (
               <li key={s.stepId} data-step={s.status}>
-                <button aria-expanded={open} onClick={() => setExpanded(open ? '' : s.stepId)}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  aria-expanded={open}
+                  onClick={() => setExpanded(open ? '' : s.stepId)}
+                >
                   <b>{s.name}</b>
                   <small className="wl-end">
                     {statuses[s.status]}
                     {'durationMs' in s && s.durationMs !== undefined && ' · ' + formatDurationChinese(s.durationMs)}
                   </small>
                   {s.status !== 'completed' && <ChevronRight size={14} />}
-                </button>
+                </Button>
                 {open && (
                   <pre>
                     {!canViewLogs
@@ -560,10 +592,12 @@ export function ReviewCard({ pr, open }: { pr: Row['work']['reviewPrs'][number];
         {pr.independentReviewers.length ? '等待独立评审人确认' : '等待评审人确认'}。
       </p>
       <div className="wl-flex wl-actions">
-        <button disabled title="请在评审详情中按权限处理">
+        <Button variant="rimless" embedded disabled title="请在评审详情中按权限处理">
           一键批准并合并
-        </button>
-        <button onClick={open}>查看评审详情</button>
+        </Button>
+        <Button variant="rimless" embedded onClick={open}>
+          查看评审详情
+        </Button>
       </div>
     </section>
   );
@@ -596,14 +630,16 @@ export function Preview({
         <code>{work.key}</code>
         <span className="wl-level">{work.autonomyLevel}</span>
         <code className="wl-repo">{work.repository}</code>
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className="wl-btn wl-end"
           data-testid="open-full-work-detail-btn"
           onClick={() => actions.onOpenWorkDetail(work.id, 'spec')}
         >
           <ExternalLinkIcon size={13} />
           打开完整工作详情
-        </button>
+        </Button>
       </div>
       <div className="wl-detail">
         <div className="wl-flex">
@@ -646,9 +682,14 @@ export function Preview({
             </span>
             {!failedRun && <small>暂无关联的失败执行记录</small>}
             {failedRun && canViewLogs && (
-              <button className="wl-end" onClick={() => actions.onOpenExecutionDetail?.(failedRun.id)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="wl-end"
+                onClick={() => actions.onOpenExecutionDetail?.(failedRun.id)}
+              >
                 查看失败日志 →
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -666,18 +707,26 @@ export function Preview({
             <div className="wl-flex wl-actions">
               {review && (
                 <>
-                  <button disabled title="请在评审详情中按权限处理">
+                  <Button variant="rimless" embedded disabled title="请在评审详情中按权限处理">
                     一键批准并合并
-                  </button>
-                  <button onClick={() => actions.onOpenWorkDetail(work.id, 'review')}>查看评审详情</button>
+                  </Button>
+                  <Button variant="rimless" embedded onClick={() => actions.onOpenWorkDetail(work.id, 'review')}>
+                    查看评审详情
+                  </Button>
                 </>
               )}
-              {todos && <button onClick={todos}>前往待我处理</button>}
+              {todos && (
+                <Button variant="rimless" embedded onClick={todos}>
+                  前往待我处理
+                </Button>
+              )}
             </div>
           </section>
         )}
         <div className="wl-jumps">
-          <button
+          <Button
+            variant="rimless"
+            embedded
             disabled={!run || !actions.onOpenExecutionDetail}
             data-testid="preview-open-execution-btn"
             onClick={() => run && actions.onOpenExecutionDetail?.(run.id)}
@@ -686,19 +735,19 @@ export function Preview({
               执行详情<small>{run?.code ?? '暂无执行'}</small>
             </span>
             <ChevronRight size={14} />
-          </button>
-          <button onClick={() => actions.onOpenWorkDetail(work.id, 'plan')}>
+          </Button>
+          <Button variant="rimless" embedded onClick={() => actions.onOpenWorkDetail(work.id, 'plan')}>
             <span>
               控制流计划<small>{work.planSteps.length} 步</small>
             </span>
             <ChevronRight size={14} />
-          </button>
-          <button onClick={() => actions.onOpenWorkDetail(work.id, 'review')}>
+          </Button>
+          <Button variant="rimless" embedded onClick={() => actions.onOpenWorkDetail(work.id, 'review')}>
             <span>
               评审 PR 链<small>{work.reviewPrs.length} 个 PR</small>
             </span>
             <ChevronRight size={14} />
-          </button>
+          </Button>
         </div>
         <Timeline row={row} canViewLogs={canViewLogs} />
       </div>

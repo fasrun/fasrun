@@ -1,3 +1,4 @@
+import { DataTable, Checkbox } from '@fasrun/ui';
 import { type ReactNode } from 'react';
 
 // Keep source line numbers while parsing. Fenced examples must never become interactive tasks.
@@ -114,7 +115,7 @@ export function markdownPreview(
       while (i < lines.length && lines[i]!.includes('|')) rows.push(cells(lines[i++]!));
       content.push(
         <div className="md-table-wrap" key={start}>
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 {cells(line).map((s, n) => (
@@ -133,7 +134,7 @@ export function markdownPreview(
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>,
       );
       continue;
@@ -159,8 +160,9 @@ export function markdownPreview(
         items.push(
           <li key={row}>
             <label className={'md-task-item' + (checked ? ' checked' : '')}>
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 aria-label={task[3] || '验收项 ' + total}
                 checked={checked}
                 disabled={!onToggle}

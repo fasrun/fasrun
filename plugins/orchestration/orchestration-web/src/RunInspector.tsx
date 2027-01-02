@@ -1,14 +1,5 @@
-import { WorkTraceLink } from './WorkTraceLink.js';
-import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
-import { activityLabel, runModel, sourceLabel, stageLabel } from './run-model.js';
-import { terminalEntries, terminalIdentity } from './terminal-stream.js';
-import { RunTerminal } from './RunTerminal.js';
-import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
-import { CopyValue } from './WorkQuickPreview.js';
-import { diffTotals } from './WorkReview.js';
-import { QueueReason, useRunLogs } from './RunDetails.js';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  Button,
   Input,
   ExecutionSpinner,
   Clock,
@@ -20,6 +11,19 @@ import {
   formatDurationChinese,
   formatCostDisplay,
 } from '@fasrun/ui';
+import terminal from './Terminal.module.css';
+import inspector from './Inspector.module.css';
+import detail from './InspectorDetail.module.css';
+import { WorkTraceLink } from './WorkTraceLink.js';
+import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
+import { activityLabel, runModel, sourceLabel, stageLabel } from './run-model.js';
+import { terminalEntries, terminalIdentity } from './terminal-stream.js';
+import { RunTerminal } from './RunTerminal.js';
+import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
+import { CopyValue } from './WorkQuickPreview.js';
+import { diffTotals } from './WorkReview.js';
+import { QueueReason, useRunLogs } from './RunDetails.js';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
 import { DownloadIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
@@ -153,7 +157,9 @@ export function RunHeading(
         )?.stageRole
       : undefined);
   const code = run?.executionCode ? (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className="wr-link wr-copy"
       aria-label={'复制执行编号 ' + title}
@@ -161,16 +167,16 @@ export function RunHeading(
       onClick={() => void copyCode()}
     >
       {title}
-    </button>
+    </Button>
   ) : (
     <b title={run?.id ?? '尚无执行编号'}>{title}</b>
   );
   return (
-    <div className="wi wi-heading wr-heading" data-full="true">
+    <div className={['wi wi-heading wr-heading', inspector['inspector'], detail['detail']].join(' ')} data-full="true">
       <div className="wi-line wi-title wi-top">
-        <button type="button" className="wr-link wr-crumb" onClick={props.list}>
+        <Button variant="rimless" embedded type="button" className="wr-link wr-crumb" onClick={props.list}>
           执行列表
-        </button>
+        </Button>
         /<h2>{run ? code : '执行详情'}</h2>
         {copyMessage && <small role="status">{copyMessage}</small>}
         <RunStatusBadge state={state} className="wi-status" fallback={status} />
@@ -250,10 +256,10 @@ export function RunInstructions({ run, steer }: { run: Execution; steer: Inspect
             disabled={busy}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button type="submit" className="wi-brand" disabled={busy || !draft.trim()}>
+          <Button variant="primary" embedded type="submit" className="wi-brand" disabled={busy || !draft.trim()}>
             <Send size={14} />
             {busy ? '发送中' : '补充指令'}
-          </button>
+          </Button>
         </form>
       )}
       {error && <small role="alert">发送未确认，请刷新核对回执及当前执行权限。</small>}
@@ -355,7 +361,7 @@ export function RunBody(
   const route = run?.modelSource === 'process.stepExecutors' ? '工作流模板' : sourceLabel(run?.modelSource);
   return (
     <div
-      className="wi wi-content wr-body"
+      className={['wi wi-content wr-body', terminal['terminal'], inspector['inspector'], detail['detail']].join(' ')}
       data-full="true"
       data-testid="work-run-detail"
       role="tabpanel"
@@ -450,7 +456,9 @@ export function RunBody(
         <section className="wi-card wr-panel">
           <div className="wi-line wr-toolbar">
             <div className="wi-line wr-modes">
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 aria-pressed={!chat && !raw}
                 onClick={() => {
                   setChat(false);
@@ -458,8 +466,10 @@ export function RunBody(
                 }}
               >
                 结构化步骤 ({canReadLogs ? stepCount : events.length})
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 aria-pressed={!chat && raw}
                 disabled={!canReadLogs}
                 onClick={() => {
@@ -468,13 +478,19 @@ export function RunBody(
                 }}
               >
                 实时终端日志
-              </button>
+              </Button>
             </div>
             {(decision || history.length > 0 || props.fallback) && (
-              <button className="wr-dialog" aria-pressed={chat} onClick={() => setChat(true)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="wr-dialog"
+                aria-pressed={chat}
+                onClick={() => setChat(true)}
+              >
                 <MessageSquare size={13} />
                 对话
-              </button>
+              </Button>
             )}
             {state === 'running' && (
               <span className="wr-live" data-state={state}>
@@ -497,12 +513,22 @@ export function RunBody(
                 </div>
               )}
               {!chat && canReadLogs && (
-                <button className="wr-refresh" type="button" aria-label="刷新日志" title="刷新日志" onClick={refresh}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="wr-refresh"
+                  type="button"
+                  aria-label="刷新日志"
+                  title="刷新日志"
+                  onClick={refresh}
+                >
                   <RefreshCw size={13} />
                   刷新日志
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 disabled={chat || !canReadLogs || !logs?.length}
                 onClick={exportLogs}
@@ -510,7 +536,7 @@ export function RunBody(
               >
                 <DownloadIcon />
                 导出
-              </button>
+              </Button>
             </div>
           </div>
           <div className={'wr-output' + (chat ? ' wr-chat' : '')}>
@@ -644,14 +670,16 @@ export function RunBody(
                 <div className="wr-question">
                   <div className="wi-line">
                     {decision.options.map((option, index) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         key={option.id}
                         disabled={decision.busy}
                         aria-pressed={option.requireNote ? selected === option : undefined}
                         onClick={() => (option.requireNote ? open(option.id) : submit(option))}
                       >
                         <span>[{index + 1}]</span> {option.label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -695,10 +723,16 @@ export function RunBody(
                 }
               />
 
-              <button className="wi-brand" type="submit" disabled={!canReply || !showQuestion || !answer.trim()}>
+              <Button
+                variant="primary"
+                embedded
+                className="wi-brand"
+                type="submit"
+                disabled={!canReply || !showQuestion || !answer.trim()}
+              >
                 <Send size={13} />
                 发送
-              </button>
+              </Button>
             </form>
           )}
           {chat && confirmation}

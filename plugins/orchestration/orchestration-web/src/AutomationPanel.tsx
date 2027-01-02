@@ -233,9 +233,9 @@ export function AutomationPanel({
           <Info size={16} aria-hidden="true" />
           <span>
             团队接收模式受组织上限约束。启用自动接收需组织管理员确认并记录审计，待决定数量达上限时转为观察。自动建单仍受预算和安全策略约束。{' '}
-            <button type="button" onClick={() => show({ kind: 'guide' })}>
+            <Button variant="rimless" embedded type="button" onClick={() => show({ kind: 'guide' })}>
               研判说明
-            </button>
+            </Button>
           </span>
         </div>
         {feedback}
@@ -261,7 +261,9 @@ export function AutomationPanel({
         <section className="pw-rule-list" data-kind={tab}>
           <nav className="pw-tabs" data-fasrun-page-tabs="" aria-label="主动工作分区">
             {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 key={key}
                 data-tab={key}
@@ -275,7 +277,7 @@ export function AutomationPanel({
               >
                 {tabs[key]}
                 <span>{counts[key]}</span>
-              </button>
+              </Button>
             ))}
           </nav>
           <div className="pw-line pw-rule-toolbar" data-fasrun-page-actions="">

@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
 import {
+  Button,
   Input,
   Dialog,
   UserAvatar,
@@ -21,7 +21,8 @@ import {
   UserCheck,
   XCircle,
 } from '@fasrun/ui';
-import { executionDetailStyles } from './execution-detail-styles.js';
+import executionStyles from './ExecutionDetail.module.css';
+import { useState, useEffect, useRef } from 'react';
 import type {
   ExecutionDetailModel,
   ExecutionEventSubscriber,
@@ -181,20 +182,30 @@ function Execution({
   const outCount = Number(usage?.[2]?.replaceAll(',', '') ?? 0);
   const cancel = confirm === 'cancel';
   return (
-    <div className="b5-execution" data-testid="page-execution-detail">
-      <style>{executionDetailStyles}</style>
+    <div className={['b5-execution', executionStyles['page']].join(' ')} data-testid="page-execution-detail">
       <header>
         <div className="ctx-row">
           <div className="ctx-left">
-            <button className="btn btn-ghost btn-sm" onClick={() => actions.onOpenWorkDetail(e.workId, 'executions')}>
+            <Button
+              variant="rimless"
+              embedded
+              className="btn btn-ghost btn-sm"
+              onClick={() => actions.onOpenWorkDetail(e.workId, 'executions')}
+            >
               <ArrowLeft size={14} />
               返回工作 {e.workKey}
-            </button>
+            </Button>
             <span className="ctx-sep" />
-            <button className="copy-id-pill" title="复制执行编号" onClick={() => void copy(e.code)}>
+            <Button
+              variant="rimless"
+              embedded
+              className="copy-id-pill"
+              title="复制执行编号"
+              onClick={() => void copy(e.code)}
+            >
               {e.code}
               <Copy size={13} />
-            </button>
+            </Button>
             <span
               className={'status-pill st-' + (mode || effectiveStatus)}
               data-fasrun-status-layer="execution"
@@ -213,14 +224,16 @@ function Execution({
             </span>
           </div>
           {canViewLogs && e.traceId && (
-            <button
+            <Button
+              variant="default"
+              embedded
               className="btn btn-outline btn-sm"
               data-testid="exec-open-trace-btn"
               onClick={() => actions.onOpenTraceForWork(e.workId, e.traceId, e.teamId)}
             >
               <Activity size={14} />
               查看调用链路
-            </button>
+            </Button>
           )}
         </div>
         <div className="title-row">
@@ -300,7 +313,9 @@ function Execution({
                   <span className="rec-tag">Agent 推荐方案</span>
                   {question.recommendedOptionLabel}
                 </div>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="quick-chip"
                   onClick={() => {
                     setAnswerText(question.recommendedOptionLabel ?? '');
@@ -308,7 +323,7 @@ function Execution({
                   }}
                 >
                   点击填入推荐
-                </button>
+                </Button>
               </div>
             )}
             {canIntervene && (
@@ -344,14 +359,16 @@ function Execution({
                       : '输入回答…'
                   }
                 />
-                <button
+                <Button
+                  variant="primary"
+                  embedded
                   className="btn btn-primary"
                   type="submit"
                   disabled={!answer || submitted === question.gateId}
                   data-testid="waiting-input-submit-btn"
                 >
                   提交回答并恢复执行
-                </button>
+                </Button>
               </form>
             )}
           </div>
@@ -379,7 +396,9 @@ function Execution({
               <span className="tel-label">所有介入动作均写入审计</span>
             </div>
             <div className="ctrl-btns">
-              <button
+              <Button
+                variant="default"
+                embedded
                 className="btn btn-outline btn-sm"
                 data-testid="btn-intervene-pause-resume"
                 disabled={taken}
@@ -390,8 +409,10 @@ function Execution({
               >
                 {paused ? <Play size={14} /> : <PauseCircle size={14} />}
                 {paused ? '恢复执行' : '暂停执行'}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="default"
+                embedded
                 className="btn btn-outline btn-sm"
                 disabled={taken}
                 data-testid="btn-intervene-takeover"
@@ -401,8 +422,10 @@ function Execution({
               >
                 <UserCheck size={14} />
                 人工接管
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="danger-outline"
+                embedded
                 className="btn btn-danger-outline btn-sm"
                 data-testid="btn-intervene-cancel"
                 onClick={() => {
@@ -411,7 +434,7 @@ function Execution({
               >
                 <XCircle size={14} />
                 取消执行
-              </button>
+              </Button>
             </div>
           </div>
           <form
@@ -434,14 +457,16 @@ function Execution({
                 placeholder="输入补充指示（将在下一个安全检查点注入 Agent 上下文）…"
               />
             </label>
-            <button
+            <Button
+              variant="default"
+              embedded
               className="btn btn-outline btn-sm"
               type="submit"
               disabled={!instructionText.trim()}
               data-testid="btn-send-instruction"
             >
               发送补充指示
-            </button>
+            </Button>
           </form>
           {confirm && (
             <Dialog
@@ -449,10 +474,12 @@ function Execution({
               onClose={() => setConfirm(null)}
               footer={
                 <>
-                  <button className="btn btn-outline" onClick={() => setConfirm(null)}>
+                  <Button variant="default" embedded className="btn btn-outline" onClick={() => setConfirm(null)}>
                     返回
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant={cancel ? 'danger' : 'primary'}
+                    embedded
                     className={cancel ? 'btn btn-danger' : 'btn btn-primary'}
                     data-testid="confirm-intervention"
                     onClick={() => {
@@ -462,7 +489,7 @@ function Execution({
                     }}
                   >
                     {cancel ? '确认取消执行' : '确认接管'}
-                  </button>
+                  </Button>
                 </>
               }
             >
@@ -531,9 +558,9 @@ function ExecutionPanels({
           </strong>
           {canViewLogs &&
             (filter ? (
-              <button className="btn btn-ghost btn-xs" onClick={() => select(null)}>
+              <Button variant="rimless" embedded className="btn btn-ghost btn-xs" onClick={() => select(null)}>
                 查看全部日志
-              </button>
+              </Button>
             ) : (
               <span className="tel-label">点击步骤筛选日志</span>
             ))}
@@ -551,7 +578,9 @@ function ExecutionPanels({
               cancelled: '',
             }[s.status];
             return (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={s.stepId}
                 disabled={!canViewLogs}
                 data-testid={'exec-step-' + s.stepId}
@@ -580,7 +609,7 @@ function ExecutionPanels({
                   {running && s.status === 'running' && <ExecutionSpinner />}
                   {EXECUTION_STATUS_META[s.status].label}
                 </span>
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -602,17 +631,27 @@ function ExecutionPanels({
                 value={query}
                 onChange={(event) => search(event.target.value)}
               />
-              <button
+              <Button
+                variant={auto ? 'primary' : 'default'}
+                embedded
                 className={'btn btn-xs ' + (auto ? 'btn-primary' : 'btn-outline')}
                 aria-pressed={auto}
                 onClick={() => setAuto(!auto)}
               >
                 自动滚动
-              </button>
-              <button className="btn btn-xs btn-outline" aria-pressed={dark} onClick={() => setDark(!dark)}>
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-xs btn-outline"
+                aria-pressed={dark}
+                onClick={() => setDark(!dark)}
+              >
                 {dark ? '浅色终端' : '深色终端'}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-xs btn-outline"
                 disabled={!visible.length}
                 onClick={() =>
@@ -621,7 +660,7 @@ function ExecutionPanels({
               >
                 <Copy size={12} />
                 复制
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -632,9 +671,9 @@ function ExecutionPanels({
             {filter && (
               <div className="log-filter-bar">
                 {filter.name}
-                <button className="btn btn-ghost btn-xs" onClick={() => select(null)}>
+                <Button variant="rimless" embedded className="btn btn-ghost btn-xs" onClick={() => select(null)}>
                   显示全部
-                </button>
+                </Button>
               </div>
             )}
             <div

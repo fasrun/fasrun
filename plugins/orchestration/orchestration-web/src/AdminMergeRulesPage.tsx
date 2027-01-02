@@ -1,6 +1,5 @@
-// C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
-import { useState } from 'react';
 import {
+  DataTable,
   PageHeader,
   Empty,
   Select,
@@ -13,7 +12,9 @@ import {
   ShieldCheck,
   TabularNumber,
 } from '@fasrun/ui';
-import { pageStyles } from './merge-rule-styles.js';
+import rulesStyles from './MergeRules.module.css';
+// C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
+import { useState } from 'react';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -230,8 +231,7 @@ export function AdminMergeRulesPage({
   };
 
   return (
-    <div data-testid="page-admin-merge-rules" className="merge-rule-page">
-      <style>{pageStyles}</style>
+    <div data-testid="page-admin-merge-rules" className={['merge-rule-page', rulesStyles['page']].join(' ')}>
       <PageHeader title="风险分级合并" />
       <Alert className="ep-note">
         管理 {orgName} 的风险分级自动合并规则（确定性下限不可被 AI 调低，AI 评审意见永不计为人工批准）与观察可靠性追踪。
@@ -366,7 +366,7 @@ export function AdminMergeRulesPage({
           <h2 id="merge-assessments-title">风险评估与放行追踪</h2>
           <p>追踪观察命中和自动放行的 PR，查看后续回退与关联缺陷。</p>
           <div className="ep-fields merge-assessments">
-            <table>
+            <DataTable>
               <thead>
                 <tr>
                   <th>PR</th>
@@ -444,7 +444,7 @@ export function AdminMergeRulesPage({
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         </section>
       </div>

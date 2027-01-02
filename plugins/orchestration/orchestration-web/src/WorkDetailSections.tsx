@@ -1,11 +1,7 @@
-import { WorkTraceLink } from './WorkTraceLink.js';
-import { PullRequestLink } from '@fasrun/ui';
-import { useId, useState, type ReactNode } from 'react';
-import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
-import { ExternalLinkIcon } from './WorkListPanels.js';
-import { relativeTime } from './work-stages.js';
-import { stageLabel, runModel } from './run-model.js';
 import {
+  Button,
+  Checkbox,
+  PullRequestLink,
   Input,
   UserAvatar,
   ExecutionSpinner,
@@ -16,6 +12,12 @@ import {
   Shield,
   GitPullRequest,
 } from '@fasrun/ui';
+import { WorkTraceLink } from './WorkTraceLink.js';
+import { useId, useState, type ReactNode } from 'react';
+import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
+import { ExternalLinkIcon } from './WorkListPanels.js';
+import { relativeTime } from './work-stages.js';
+import { stageLabel, runModel } from './run-model.js';
 import type { InspectorContext } from './WorkInspector.js';
 import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
@@ -39,7 +41,9 @@ export function DetailActions({ controls, trace }: { controls: ReactNode; trace:
         }
       }}
     >
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="fr-drawer-action"
         popoverTarget={id}
@@ -53,7 +57,7 @@ export function DetailActions({ controls, trace }: { controls: ReactNode; trace:
         }}
       >
         更多操作 <ChevronDown size={13} />
-      </button>
+      </Button>
       <div
         id={id}
         className="wd-actions"
@@ -131,14 +135,14 @@ export function SpecContent({
     return (
       <span className="wd-task-actions">
         {context.taskContinuation && context.continueTask && (
-          <button type="button" onClick={() => context.continueTask?.(id)}>
+          <Button variant="rimless" embedded type="button" onClick={() => context.continueTask?.(id)}>
             继续执行
-          </button>
+          </Button>
         )}
         {context.splitTask && (
-          <button type="button" onClick={() => context.splitTask?.(id, match[2] ?? '')}>
+          <Button variant="rimless" embedded type="button" onClick={() => context.splitTask?.(id, match[2] ?? '')}>
             拆为子工作
-          </button>
+          </Button>
         )}
       </span>
     );
@@ -206,7 +210,9 @@ export function SpecContent({
         {Object.entries(layerNames).map(([kind, name]) => {
           const layer = layers.find((l) => l.layer === kind);
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={kind}
               disabled={!layer}
               title={layer ? undefined : '暂无' + name + '规格'}
@@ -216,16 +222,18 @@ export function SpecContent({
               # {name}
               {layer && ' v' + layer.version}
               {layer && kind === 'tasks' && total > 0 && ' (' + (known ? done + '/' : '') + total + ')'}
-            </button>
+            </Button>
           );
         })}
-        <button
+        <Button
+          variant="rimless"
+          embedded
           disabled={!conversations.length}
           aria-current={current === 'qa' ? 'location' : undefined}
           onClick={() => jump('qa')}
         >
           # 澄清问答 ({conversations.length})
-        </button>
+        </Button>
       </nav>
       {layers.map((l) => (
         <WorkSection
@@ -285,7 +293,7 @@ export function SpecContent({
               {tasks.map((task, i) => (
                 <div key={i} className="wd-task" data-done={task.done}>
                   {task.done !== undefined && (
-                    <input aria-label={'任务 ' + (i + 1)} type="checkbox" checked={task.done} disabled />
+                    <Checkbox labelled aria-label={'任务 ' + (i + 1)} checked={task.done} disabled />
                   )}
                   {task.code && <code>{task.code}</code>} <span>{task.label}</span>
                   {task.code && task.done !== undefined && taskActions(task.code + ' ' + task.label, task.done)}
@@ -573,9 +581,9 @@ export function ActivityRecords({
           '人机问答',
           ...(events.some((e) => e.category === '审计') ? ['审计'] : []),
         ].map((c) => (
-          <button key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>
+          <Button variant="rimless" embedded key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>
             {c}
-          </button>
+          </Button>
         ))}
         <label className="wi-right">
           <Input
@@ -587,9 +595,9 @@ export function ActivityRecords({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <button aria-label="切换时间排序" onClick={() => setDescending(!descending)}>
+        <Button variant="rimless" embedded aria-label="切换时间排序" onClick={() => setDescending(!descending)}>
           {descending ? '倒序' : '正序'}
-        </button>
+        </Button>
         {trace && (
           <div className="wd-trace wi-line">
             全链路追踪： <CopyValue text={trace} label="追踪链路 ID" />
@@ -637,10 +645,10 @@ export function ActivityRecords({
               )}
               {e.run && (
                 <div className="wi-line wd-tags">
-                  <button className="wd-link" onClick={() => openRun(e.key)}>
+                  <Button variant="rimless" embedded className="wd-link" onClick={() => openRun(e.key)}>
                     <Terminal size={12} />
                     {e.run.executionCode ?? '执行 #' + e.run.attemptNumber}
-                  </button>
+                  </Button>
                   {context.canObserve && e.run.traceId && (
                     <CopyValue
                       text={e.run.traceId}

@@ -1,9 +1,6 @@
-import { WorkflowGraphViewer } from '@fasrun/plugin-workflow-react';
-import type { ExecutableGraph } from '@fasrun/plugin-workflow-common';
-import { PullRequestLink } from '@fasrun/ui';
-import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
-import { stageLabel, sourceLabel } from './run-model.js';
 import {
+  Button,
+  PullRequestLink,
   ExecutionSpinner,
   Check,
   Terminal,
@@ -12,6 +9,10 @@ import {
   ShieldCheck,
   formatDurationChinese,
 } from '@fasrun/ui';
+import { WorkflowGraphViewer } from '@fasrun/plugin-workflow-react';
+import type { ExecutableGraph } from '@fasrun/plugin-workflow-common';
+import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
+import { stageLabel, sourceLabel } from './run-model.js';
 import type { InspectorContext } from './WorkInspector.js';
 
 type Kind = 'system' | 'agent' | 'human_gate';
@@ -219,10 +220,16 @@ export function ControlFlow({
                       if (item.kind === 'execution') {
                         const run = item.code && context.runs.find((r) => r.executionCode === item.code);
                         return run && openRun ? (
-                          <button key={j} className="wd-link" onClick={() => openRun(run.id)}>
+                          <Button
+                            variant="rimless"
+                            embedded
+                            key={j}
+                            className="wd-link"
+                            onClick={() => openRun(run.id)}
+                          >
                             <Terminal size={12} />
                             {item.code}
-                          </button>
+                          </Button>
                         ) : (
                           <span key={j} className="wd-pill">
                             {item.code}

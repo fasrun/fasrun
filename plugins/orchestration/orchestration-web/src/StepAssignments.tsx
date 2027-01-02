@@ -1,4 +1,4 @@
-import { Select } from '@fasrun/ui';
+import { Button, Select } from '@fasrun/ui';
 import {
   StepExecutorsSchema,
   stepRoles,
@@ -161,9 +161,16 @@ export function StepAssignments({
               ['codex', '统一 Codex'],
             ] as const
           ).map(([key, name]) => (
-            <button type="button" key={key} className="btn btn-secondary btn-xs" onClick={() => apply(key)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              key={key}
+              className="btn btn-secondary btn-xs"
+              onClick={() => apply(key)}
+            >
               {name}
-            </button>
+            </Button>
           ))}
         </div>
         <small className="wf-sub">预设仅采用在线节点已上报的可用模型，缺少可用模型的阶段回退为自动选择。</small>

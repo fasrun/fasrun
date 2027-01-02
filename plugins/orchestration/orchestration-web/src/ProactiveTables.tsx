@@ -1,3 +1,4 @@
+import { DataTable, Button } from '@fasrun/ui';
 import { useState, type ReactNode } from 'react';
 import {
   TEAM_ALL_PROJECTS_ID,
@@ -25,7 +26,7 @@ function Table({
 }) {
   return (
     <div className={workbench ? 'wl-observation-table' : 'pw-scroll'}>
-      <table>
+      <DataTable>
         <thead>
           <tr>
             {titles.map((t) => (
@@ -36,7 +37,7 @@ function Table({
           </tr>
         </thead>
         <tbody>{rows}</tbody>
-      </table>
+      </DataTable>
       {!rows.length && (workbench ? empty : <div className="pw-empty">{empty}</div>)}
     </div>
   );
@@ -84,9 +85,9 @@ export function ObservationTable({
     >
       <td>{formatTime(o.createdAt, zone)}</td>
       <td>
-        <button type="button" className="pw-title-link" onClick={() => show(o.id)}>
+        <Button variant="rimless" embedded type="button" className="pw-title-link" onClick={() => show(o.id)}>
           {o.title}
-        </button>
+        </Button>
         <small>
           {o.observationCode ?? o.externalEventId} · {sourceName(o.sourceSystem)} · {o.repo}
         </small>
@@ -158,7 +159,9 @@ export function RuleTable({
   busy: boolean;
 }) {
   const enabled = (r: Rule) => (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className="pw-switch"
       role="switch"
@@ -169,7 +172,7 @@ export function RuleTable({
     >
       <span />
       {r.enabled ? '已启用' : '已停用'}
-    </button>
+    </Button>
   );
   const empty = searching ? (
     <strong>没有匹配的{cron ? '定时任务' : '事件规则'}</strong>

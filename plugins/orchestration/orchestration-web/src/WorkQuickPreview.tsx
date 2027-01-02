@@ -1,6 +1,6 @@
+import { Button, ExecutionSpinner, Copy, GitPullRequest } from '@fasrun/ui';
 import { useState } from 'react';
 import { LockedIcon } from './WorkComposerLayout.js';
-import { ExecutionSpinner, Copy, GitPullRequest } from '@fasrun/ui';
 import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { useInterventions } from './RunDetails.js';
@@ -38,7 +38,9 @@ export function CopyValue({
     }
   }
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       className="wi-copy"
       type="button"
       aria-label={'复制' + label + ' ' + display}
@@ -49,7 +51,7 @@ export function CopyValue({
       {!iconOnly && <code>{display}</code>}
       <Copy size={iconOnly ? 13 : 11} />
       {message && <span role="status">{message}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -175,9 +177,9 @@ export function LatestExecution({
       </div>
       <div className="wi-line">
         {edit}
-        <button type="button" onClick={open}>
+        <Button variant="rimless" embedded type="button" onClick={open}>
           打开终端 &gt;
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -230,18 +232,25 @@ export function DeliverySummary({
   return (
     <section className="wi-card wi-delivery">
       <h3>
-        <button type="button" onClick={open}>
+        <Button variant="rimless" embedded type="button" onClick={open}>
           <GitPullRequest size={14} />
           交付 PR 与关联摘要
           <span>
             评审页 <ExternalLinkIcon size={12} />
           </span>
-        </button>
+        </Button>
       </h3>
       <div>
         {prs.length ? (
           prs.map((p) => (
-            <button className="wi-pr-row" key={p.order + p.name} type="button" onClick={open}>
+            <Button
+              variant="rimless"
+              embedded
+              className="wi-pr-row"
+              key={p.order + p.name}
+              type="button"
+              onClick={open}
+            >
               <span className="wi-pill">#{p.order}</span>
               <strong title={p.name}>{p.name}</strong>
               <span data-state={p.status}>
@@ -252,7 +261,7 @@ export function DeliverySummary({
                   CI {p.ci.passed}/{p.ci.total} 通过
                 </small>
               )}
-            </button>
+            </Button>
           ))
         ) : (
           <small>{context.deliverySummary?.prSkippedReason || '暂未产出 PR'}</small>

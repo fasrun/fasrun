@@ -1,4 +1,4 @@
-import { Input, ExecutionSpinner } from '@fasrun/ui';
+import { Button, Input, ExecutionSpinner } from '@fasrun/ui';
 import { blockedRemoval, scriptLines, scriptTitle, shellTokens } from './terminal-shell.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { terminalEntries, type LogFrame, type TerminalEntry } from './terminal-stream.js';
@@ -146,7 +146,9 @@ function Entry({
   return (
     <div className="wt-entry" data-tone={tone} data-kind={exec ? 'exec' : item.kind}>
       <div className="wt-head">
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="wt-title"
           aria-expanded={!closed}
@@ -189,7 +191,7 @@ function Entry({
               {closed && <span>▸ {command ? '' : output.slice(0, 90)}</span>}
             </>
           )}
-        </button>
+        </Button>
         {summary && !blocked && (
           <span className="wt-time">
             {live && <ExecutionSpinner inline />}
@@ -203,22 +205,24 @@ function Entry({
             </span>
           )}
           {command && !blocked && (
-            <button type="button" aria-label="复制命令" onClick={() => void copyCommand()}>
+            <Button variant="rimless" embedded type="button" aria-label="复制命令" onClick={() => void copyCommand()}>
               {copy}
-            </button>
+            </Button>
           )}
-          <button type="button" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+          <Button variant="rimless" embedded type="button" aria-pressed={raw} onClick={() => setRaw(!raw)}>
             [raw]
-          </button>
+          </Button>
           {(exec || isError) && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               aria-label={closed ? '展开' : '折叠'}
               disabled={!!query}
               onClick={() => setCollapsed(!collapsed)}
             >
               {closed ? '[+]' : '[-]'}
-            </button>
+            </Button>
           )}
         </span>
       </div>
@@ -380,19 +384,21 @@ export function RunTerminal({
         <nav className="wt-controls" aria-label="终端显示">
           {!view && (
             <span className="wt-views">
-              <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
+              <Button variant="rimless" embedded type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
                 [1] 终端结构化
-              </button>
-              <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
+              </Button>
+              <Button variant="rimless" embedded type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
                 [2] 原始流
-              </button>
+              </Button>
             </span>
           )}
           <span className="wt-filters">
             {raw
               ? 'raw stdout/stderr (' + frames.length + ' lines)'
               : (Object.keys(filters) as Filter[]).map((k) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     key={k}
                     title={filters[k]}
@@ -401,7 +407,7 @@ export function RunTerminal({
                     onClick={() => setFilter(k)}
                   >
                     {filter === k ? '[' + k + ']' : k}
-                  </button>
+                  </Button>
                 ))}
           </span>
           <span className="wt-options">
@@ -428,16 +434,31 @@ export function RunTerminal({
             </span>
             {!raw && (
               <>
-                <button className="wt-quiet" type="button" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="wt-quiet"
+                  type="button"
+                  aria-pressed={quiet}
+                  onClick={() => setQuiet(!quiet)}
+                >
                   去噪({noise}):{quiet ? '开' : '关'}
-                </button>
-                <button type="button" disabled={!!keyword} onClick={() => setFolded(!folded)}>
+                </Button>
+                <Button
+                  variant="rimless"
+                  embedded
+                  type="button"
+                  disabled={!!keyword}
+                  onClick={() => setFolded(!folded)}
+                >
                   {folded ? '展开全部' : '折叠全部'}
-                </button>
+                </Button>
               </>
             )}
             {!live && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="wt-replay"
                 type="button"
                 onClick={() => {
@@ -446,10 +467,12 @@ export function RunTerminal({
                 }}
               >
                 {replay ? '停止重放' : '重放'}
-              </button>
+              </Button>
             )}
             {active && !follow && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 onClick={() => {
                   setFollow(true);
@@ -457,7 +480,7 @@ export function RunTerminal({
                 }}
               >
                 跟随输出 ↓
-              </button>
+              </Button>
             )}
           </span>
         </nav>

@@ -1,7 +1,7 @@
 import type { ReactNode, CSSProperties } from 'react';
 import { FASRUN_TONE_META, type FasrunTone } from './variants.js';
 export interface AlertProps {
-  type?: 'info' | 'warning' | 'error';
+  type?: 'info' | 'success' | 'warning' | 'error';
   style?: CSSProperties;
   tone?: FasrunTone;
   children: ReactNode;
@@ -15,11 +15,11 @@ export function Alert({
   children,
   className,
 }: AlertProps) {
-  const { icon: Icon, base } = FASRUN_TONE_META[tone];
+  const { icon: Icon, base, bg, border } = FASRUN_TONE_META[tone === 'info' ? 'primary' : tone];
   return (
     <div
       className={['fr-alert', className].filter(Boolean).join(' ')}
-      style={{ '--stripe': base, ...style } as CSSProperties}
+      style={{ '--alert-icon': base, '--alert-bg': bg, '--alert-border': border, ...style } as CSSProperties}
       data-tone={tone}
       role={tone === 'danger' ? 'alert' : 'note'}
     >

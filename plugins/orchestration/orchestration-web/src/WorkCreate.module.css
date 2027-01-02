@@ -1,0 +1,508 @@
+@layer fasrun.page {
+  :global(.fr-drawer) :global(.wc-heading) :global(.wc-edit-label) {
+    display: inline-flex;
+    padding: 2px 8px;
+    margin-bottom: 6px;
+    border: 1px solid var(--fasrun-color-warning-border);
+    border-radius: 6px;
+    background: var(--fasrun-palette-orange-bg);
+    color: var(--fasrun-palette-orange);
+    font: 500 var(--fasrun-font-size-2xs)/1.4 var(--fasrun-font-sans);
+  }
+  :global(.fr-drawer) :global(.wc-heading) h2 {
+    overflow-wrap: anywhere;
+    margin: 0;
+    font: 600 var(--fasrun-font-size-2xl)/1.25 var(--fasrun-font-sans);
+    letter-spacing: -0.02em;
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.fr-drawer) :global(.wc-heading) p {
+    font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+    margin: 5px 0 0;
+    color: var(--fasrun-color-text-muted);
+  }
+  :is(:global(.fr-drawer), :global(.composer-surface)) .form[data-fasrun-form] {
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+    & :global(.fr-form-body) {
+      --fasrun-control-height: 38px;
+      --fasrun-control-radius: 9px;
+      --fasrun-control-font: var(--fasrun-font-size-sm);
+      display: flex;
+      flex-direction: column;
+    }
+    & :global(.step-card) {
+      width: 100%;
+      box-sizing: border-box;
+      flex: none;
+      min-width: 0;
+    }
+    & h3 {
+      margin: 0;
+    }
+    & button:not(:disabled) {
+      cursor: pointer;
+    }
+    & :global(.seg-tab):disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    & :global(.seg-tab):disabled:has([data-logo]) {
+      opacity: 1;
+      color: var(--fasrun-color-text-muted);
+    }
+    & :global(.seg-tab) [data-logo] {
+      flex: none;
+    }
+    & :global(.field-block) {
+      min-width: 0;
+    }
+    & :is(textarea:global(.field-input), button:global(.fr-select)[role='combobox']) {
+      min-width: 0;
+      width: 100%;
+      height: 38px;
+      border-radius: 9px;
+      font-size: var(--fasrun-font-size-sm);
+      padding-inline: 12px;
+    }
+    & textarea:global(.field-input) {
+      min-height: 96px;
+      height: auto;
+    }
+    & :global(.wc-reset) {
+      min-width: 51px;
+      background: none;
+      border: none;
+      color: var(--fasrun-color-text-secondary);
+      box-shadow: none;
+      padding: 6px 12px;
+    }
+    & :global(.fr-form-footer) {
+      box-sizing: border-box;
+      justify-content: space-between;
+      padding: 13px 24px;
+      gap: 14px;
+    }
+    & :global(.footer-summary) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    & :global(.wc-pill) {
+      border: 1px solid var(--fasrun-brand-100);
+      font: 500 var(--fasrun-font-size-xs)/1.5 var(--fasrun-font-mono);
+      color: var(--fasrun-brand-700);
+      background: var(--fasrun-brand-50);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+    & :is(:global(.step-summary), :global(.wc-pill)) {
+      overflow: hidden;
+      max-width: 100%;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    & :global(.footer-actions) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+    & :global(.footer-actions) button {
+      height: 32px;
+      font: 500 var(--fasrun-font-size-xs)/1 var(--fasrun-font-sans);
+      border-radius: 8px;
+    }
+    & :global(.footer-actions) button[type='submit'] {
+      background: var(--fasrun-color-primary);
+      color: var(--fasrun-color-text-inverse);
+      padding-inline: 12px;
+    }
+    & [role='alert'] {
+      color: var(--fasrun-color-text-primary);
+      padding: 8px 24px;
+    }
+    & :global(.mini-chip) {
+      line-height: 14px;
+    }
+    &
+      :global(.step-card):nth-child(-n + 2)
+      :is(:global(.step-summary), :global(.choice-card-head), :global(.fr-select)) {
+      font-family: var(--fasrun-font-mono);
+    }
+    & :global(.choice-card) {
+      font: 400 var(--fasrun-font-size-sm)/normal var(--fasrun-font-sans);
+    }
+    & :global(.choice-card-head) {
+      line-height: 16px;
+    }
+    & :global(.knowledge-ref-btn):hover {
+      text-decoration: underline;
+    }
+    :global(.step-card) {
+      background: var(--fasrun-bg-surface);
+      border: 1px solid var(--fasrun-border-default);
+      border-radius: 14px;
+      padding: 18px 20px 20px;
+      box-shadow: var(--fasrun-shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    :global(.step-head) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--fasrun-border-subtle);
+      flex-wrap: wrap;
+    }
+    :global(.step-head-left) {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    :global(.step-num) {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--fasrun-brand-50);
+      color: var(--fasrun-brand-500);
+      font-size: var(--fasrun-font-size-xs);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    :global(.step-title) {
+      font-size: var(--fasrun-font-size-md);
+      font-weight: 600;
+      color: var(--fasrun-color-text-primary);
+    }
+    :global(.step-hint) {
+      font-size: var(--fasrun-font-size-sm);
+      color: var(--fasrun-color-text-muted);
+    }
+    :global(.step-summary) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-secondary);
+      font-weight: 500;
+      text-align: right;
+    }
+
+    :global(.seg-bar) {
+      display: inline-flex;
+      align-items: center;
+      background: var(--fasrun-bg-subtle);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+      width: fit-content;
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+    :global(.seg-tab) {
+      border: none;
+      background: transparent;
+      color: var(--fasrun-color-text-secondary);
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 8px;
+      font-size: var(--fasrun-font-size-sm);
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition:
+        background-color 0.14s,
+        color 0.14s,
+        box-shadow 0.14s;
+    }
+    :global(.seg-tab):hover {
+      color: var(--fasrun-color-text-primary);
+    }
+    :global(.seg-tab):global(.active) {
+      background: var(--fasrun-bg-surface);
+      color: var(--fasrun-brand-500);
+      font-weight: 600;
+      box-shadow: var(--fasrun-shadow-xs);
+    }
+    :global(.seg-tab):global(.active):global(.dark-text) {
+      color: var(--fasrun-color-text-primary);
+    }
+
+    :global(.field-block) {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    :global(.field-label) {
+      font-size: var(--fasrun-font-size-xs);
+      font-weight: 600;
+      color: var(--fasrun-color-text-secondary);
+    }
+    :global(.field-note) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-muted);
+      margin: 0;
+    }
+
+    :global(.two-col-fields) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    :global(.search-field-wrap) {
+      position: relative;
+      max-width: 440px;
+    }
+    :global(.search-field-wrap) svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--fasrun-color-text-muted);
+      pointer-events: none;
+    }
+    :global(.search-field-wrap) #wc-source:global(.field-input) {
+      padding-inline-start: 36px;
+      line-height: normal;
+      font-family: var(--fasrun-font-mono);
+    }
+
+    & :global(.wc-origin):not(:global(.chat)) :global(.field-input) {
+      font-family: var(--fasrun-font-mono);
+    }
+    & :global(.search-field-wrap) svg {
+      color: var(--fasrun-color-text-subtle, var(--fasrun-color-text-muted));
+    }
+    & :global(.ticket-match-bar) :global(.mini-chip) {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: var(--fasrun-bg-canvas);
+      font-family: var(--fasrun-font-mono);
+    }
+    & :global(.ticket-match-bar) :global(.mini-chip):hover {
+      border-color: var(--fasrun-brand-500);
+      background: var(--fasrun-brand-50);
+    }
+    & :global(.ticket-quick-chips) {
+      max-width: 100%;
+      margin-left: auto;
+      justify-content: flex-end;
+    }
+    :global(.ticket-match-bar) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-muted);
+    }
+    :global(.ticket-quick-chips) {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    :global(.mini-chip) {
+      border: 1px solid var(--fasrun-border-default);
+      background: var(--fasrun-bg-subtle);
+      color: var(--fasrun-color-text-secondary);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: var(--fasrun-font-size-2xs);
+      transition:
+        border-color 0.12s,
+        background-color 0.12s,
+        color 0.12s;
+    }
+    :global(.mini-chip):hover {
+      border-color: var(--fasrun-brand-100);
+      background: var(--fasrun-brand-50);
+      color: var(--fasrun-brand-700);
+    }
+
+    :global(.option-grid-3) {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    :global(.option-grid-2) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    :global(.choice-card) {
+      position: relative;
+      border: 1.5px solid var(--fasrun-border-default);
+      border-radius: 11px;
+      padding: 13px 14px;
+      background: var(--fasrun-bg-surface);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition:
+        border-color 0.15s,
+        background-color 0.15s,
+        box-shadow 0.15s;
+    }
+    :global(.choice-card):hover:not(:disabled) {
+      border-color: var(--fasrun-border-strong);
+      background: var(--fasrun-bg-subtle);
+    }
+    :global(.choice-card):global(.selected) {
+      border-color: var(--fasrun-brand-500);
+      background: color-mix(in srgb, var(--fasrun-brand-50) 65%, var(--fasrun-bg-surface));
+      box-shadow: 0 0 0 1px var(--fasrun-color-ring);
+    }
+    :global(.choice-card):disabled {
+      background: var(--fasrun-bg-subtle);
+      border-color: var(--fasrun-border-subtle);
+      color: var(--fasrun-color-text-muted);
+      cursor: not-allowed;
+    }
+
+    :global(.choice-card-head) {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: var(--fasrun-font-size-sm);
+      font-weight: 600;
+      color: var(--fasrun-color-text-primary);
+    }
+    :global(.choice-card):global(.selected) :global(.choice-card-head) svg {
+      color: var(--fasrun-brand-500);
+    }
+    :global(.choice-card):disabled :global(.choice-card-head) {
+      color: var(--fasrun-color-text-muted);
+    }
+    :global(.choice-card-head) svg {
+      color: var(--fasrun-color-text-secondary);
+      flex-shrink: 0;
+    }
+
+    :global(.choice-card-desc) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-muted);
+      line-height: 1.55;
+    }
+    :global(.choice-card):disabled :global(.choice-card-desc) {
+      color: var(--fasrun-color-text-muted);
+    }
+
+    :global(.policy-note) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--fasrun-color-text-muted);
+      margin: 0;
+      padding: 2px 0 0;
+    }
+
+    :global(.knowledge-ref-btn) {
+      border: none;
+      background: transparent;
+      padding: 0;
+      color: var(--fasrun-brand-500);
+      font-size: var(--fasrun-font-size-xs);
+      font-weight: 500;
+    }
+    & :global(.wc-machine-label) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    & :global(.wc-machine-label) button {
+      border: 1px solid var(--fasrun-border-default);
+      border-radius: 6px;
+      width: 26px;
+      height: 26px;
+      display: inline-grid;
+      place-items: center;
+      padding: 0;
+      margin-left: 6px;
+      background: var(--fasrun-bg-surface);
+      color: var(--fasrun-color-text-secondary);
+    }
+    & :global(.wc-machine-label) button:disabled {
+      opacity: 0.4;
+    }
+    & :global(.wc-machines) {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      scroll-padding-inline: 4px;
+      overscroll-behavior-inline: contain;
+      padding: 4px;
+      margin: -4px;
+      scrollbar-width: thin;
+    }
+    & :global(.wc-machines) :global(.choice-card) {
+      flex: 0 0 calc((100% - 24px) / 3);
+      min-width: 0;
+      box-sizing: border-box;
+      scroll-snap-align: start;
+    }
+    & :global(.wc-machines) :global(.choice-card-head) {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-machines) :global(.choice-card):only-child {
+      flex-basis: 100%;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      & :global(.wc-machines) {
+        scroll-behavior: smooth;
+      }
+    }
+    @container (max-width:620px) {
+      & :global(.wc-machines) :global(.choice-card) {
+        flex-basis: 82%;
+      }
+    }
+    @media (max-width: 720px) {
+      & :global(.step-card) {
+        padding: 14px;
+      }
+      & :global(.step-head-left) {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      & :is(:global(.two-col-fields), :global(.option-grid-3), :global(.option-grid-2)) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & :global(.fr-form-footer) {
+        padding: 13px 14px;
+        flex-wrap: wrap;
+        gap: 14px;
+        min-height: 120.25px;
+      }
+      & :global(.footer-actions) {
+        max-width: 100%;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      & button {
+        transition: none;
+      }
+    }
+  }
+  .required {
+    color: var(--fasrun-color-danger-text);
+  }
+}

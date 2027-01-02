@@ -1,0 +1,1327 @@
+@layer fasrun.page {
+  /* Keep the dialog's field defaults off the two borderless composer surfaces. */
+
+  :global(.wc-dialog) :global(.wc-quick-body) :global(.wc-copy) textarea {
+    padding: 2px;
+  }
+  :global(.wc-dialog) :global(.md-editor) textarea:global(.md-textarea) {
+    padding: 12px 13px;
+    font: 400 var(--fasrun-font-size-xs)/1.65 var(--fasrun-font-mono);
+  }
+  :global(.wc-dialog) :global(.md-preview) :global(.md-task-item) {
+    font: inherit;
+  }
+
+  .surface.surface {
+    --orch-surface: var(--fasrun-bg-surface);
+    --orch-line: var(--fasrun-border-default);
+    --orch-muted: var(--fasrun-color-text-secondary);
+    --orch-tint: var(--fasrun-bg-subtle);
+    --orch-accent: var(--fasrun-brand-700);
+    color: var(--fasrun-color-text-primary);
+    font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+    min-width: 0;
+    max-width: 100%;
+    & *,
+    & *::before,
+    & *::after {
+      box-sizing: border-box;
+    }
+    & button:not(:disabled),
+    & summary {
+      cursor: pointer;
+    }
+    & :global(.wc-form) {
+      margin: 0;
+      min-width: 0;
+      display: block;
+    }
+    & :global(.wc-top),
+    & :global(.wc-actions),
+    & :global(.wc-page-title),
+    & :global(.wc-stats) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    & :global(.wc-top) {
+      border-bottom: 1px solid var(--orch-line);
+      background: var(--orch-surface);
+      padding: 8px 16px;
+      min-height: 48px;
+    }
+    & :global(.wc-top) > *:not(button) {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    & :global(.wc-top) button:last-child {
+      flex: none;
+    }
+    & :global(.wc-top) code {
+      font-size: var(--fasrun-font-size-2xs);
+      background: var(--orch-tint);
+      border: 1px solid var(--orch-line);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+    & :global(.wc-crumb) {
+      background: var(--orch-tint);
+      border: 1px solid var(--orch-line);
+      border-radius: 16px;
+      padding: 3px 9px;
+      color: var(--orch-muted);
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-actions) {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      padding: 11px 16px;
+      background: var(--orch-surface);
+      border-top: 1px solid var(--orch-line);
+      min-height: 52px;
+    }
+    & :global(.wc-actions) > :is(label, span) {
+      margin-right: auto;
+      color: var(--orch-muted);
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-actions) button {
+      flex: none;
+    }
+    & [role='alert'] {
+      padding: 8px;
+      color: var(--fasrun-color-text-primary);
+      background: var(--orch-tint);
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-route) {
+      padding: 8px 10px;
+      border: 1px solid var(--orch-line);
+      border-radius: 8px;
+      background: var(--orch-tint);
+      color: var(--orch-muted);
+      font-size: var(--fasrun-font-size-xs);
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-link) {
+      color: var(--orch-accent);
+      background: none;
+      border: none;
+      font-weight: 600;
+      font-size: var(--fasrun-font-size-xs);
+      flex: none;
+      margin-left: auto;
+    }
+    & :global(.wc-quick-body) {
+      padding: 16px 18px 12px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    & :global(.wc-quick-body) > :global(.field-frame) {
+      display: contents;
+    }
+    & :global(.wc-quick-body) :global(.field-frame) :is(input, textarea) {
+      display: block;
+      font: inherit;
+      font-size: var(--fasrun-font-size-sm);
+      width: 100%;
+      padding: 0;
+      border: none;
+      background: none;
+      color: var(--orch-muted);
+      resize: none;
+      line-height: 1.55;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    & :global(.wc-quick-body) :global(.field-frame) input {
+      height: 26px;
+      color: inherit;
+      font-size: var(--fasrun-font-size-lg);
+      font-weight: 600;
+      line-height: normal;
+      padding: 0 0 8px;
+    }
+    & :global(.wc-quick-body) :global(.wc-copy) textarea {
+      field-sizing: content;
+      height: auto;
+      min-height: 66px;
+      max-height: 132px;
+    }
+
+    & :global(.wc-pills) {
+      display: grid;
+      grid-template-columns: minmax(0, 202.5px) 111px 123px minmax(0, 104.8px);
+      gap: 6px;
+    }
+    & :global(.wc-quick-inner) {
+      --orch-tint: var(--fasrun-bg-canvas);
+      --orch-accent: var(--fasrun-brand-600);
+      --orch-muted: var(--fasrun-color-text-muted);
+      --orch-hint: var(--fasrun-color-text-muted);
+      --quick-shadow: var(--fasrun-shadow-lg);
+      font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+    [data-theme='dark'] & :global(.wc-quick-inner) {
+      --quick-shadow: var(--fasrun-shadow-lg);
+      --orch-muted: var(--fasrun-color-text-secondary);
+      --orch-hint: var(--fasrun-color-text-muted);
+    }
+    & :global(.wc-quick-inner) :global(.wc-top) {
+      padding: 7px 12px 7px 16px;
+      gap: 6px;
+    }
+    & :global(.wc-quick-inner) :global(.wc-top) button {
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border-radius: 6px;
+    }
+    & :global(.wc-quick-inner) :global(.wc-top) button:last-child {
+      --quick-close: var(--orch-hint);
+      --quick-bg: transparent;
+    }
+    & :global(.wc-quick-inner) :global(.wc-top) button:last-child:hover {
+      --quick-close: var(--fasrun-color-text-primary);
+      --quick-bg: var(--fasrun-bg-hover);
+    }
+    & :global(.wc-quick-inner) :global(.wc-link):hover {
+      background: var(--fasrun-brand-50);
+    }
+    & :global(.wc-quick-body) :global(.wc-route) {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-inline: -4px;
+      padding-inline: 9px;
+      font-size: var(--fasrun-font-size-2xs);
+      position: relative;
+    }
+    & :global(.wc-quick-body) :global(.wc-route) svg {
+      flex: none;
+      color: var(--orch-accent);
+    }
+    & :global(.wc-quick-body) :global(.wc-route) > span {
+      min-width: 0;
+      letter-spacing: -0.33px;
+    }
+    & :global(.wc-quick-inner) :global(.wc-crumb) {
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    & :global(.wc-quick-inner) :global(.wc-crumb):before {
+      content: '';
+      display: inline-block;
+      background: var(--orch-accent);
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: none;
+    }
+    & :global(.wc-quick-inner) :global(.wc-link) {
+      font-weight: 500;
+      padding: 5px 8px;
+    }
+    & :global(.wc-icon-pill) {
+      position: relative;
+    }
+    & :global(.wc-icon-pill) > svg {
+      position: absolute;
+      top: 7px;
+      left: 10px;
+      pointer-events: none;
+      z-index: 1;
+    }
+    & :global(.wc-quick-body) :global(.wc-pills) > :first-child button span {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    & :global(.wc-quick-body) :is(:global(.wc-mentions), :global(.wc-route-tooltip)) {
+      position: absolute;
+      left: 0;
+      z-index: 3;
+      background: var(--orch-surface);
+      border-radius: 8px;
+      border: 1px solid var(--orch-line);
+      box-shadow: var(--quick-shadow);
+      color: var(--orch-hint);
+      font-family: var(--fasrun-font-sans);
+    }
+    & :global(.wc-quick-body) :global(.wc-mentions) {
+      top: calc(100% + 4px);
+      width: min(290px, 100%);
+      max-height: 140px;
+      overflow: auto;
+      padding: 4px;
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) {
+      font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) strong {
+      display: block;
+      font-family: inherit;
+      font-size: var(--fasrun-font-size-2xs);
+      font-weight: 600;
+      line-height: 1.5;
+      padding: 4px 8px;
+      color: var(--orch-hint);
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) button {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 10px;
+      color: var(--fasrun-color-text-primary);
+      background: none;
+      padding: 7px 10px;
+      border: none;
+      text-align: left;
+      font: 400 var(--fasrun-font-size-xs)/normal var(--fasrun-font-sans);
+      border-radius: 6px;
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) button:is(:hover, :focus-visible) {
+      background: var(--fasrun-bg-hover);
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) button span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) small {
+      flex: none;
+      background: none;
+      color: var(--orch-hint);
+      font: 400 var(--fasrun-font-size-2xs)/normal var(--fasrun-font-sans);
+      padding: 0;
+      border-radius: 0;
+    }
+    & :global(.wc-mentions) [role='status'] {
+      display: block;
+      padding: 7px 10px;
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-quick-body) :global(.wc-route-tooltip) {
+      bottom: calc(100% + 8px);
+      width: min(360px, 100%);
+      padding: 10px 12px;
+      font-size: var(--fasrun-font-size-2xs);
+      line-height: 1.5;
+      cursor: default;
+    }
+    & :global(.wc-route-tooltip)::after {
+      content: '';
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 10px;
+    }
+    & :global(.wc-route-gates) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    & :global(.wc-route-gates) span {
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 500;
+      white-space: nowrap;
+      background: var(--orch-tint);
+      color: var(--orch-muted);
+      border: 1px solid var(--orch-line);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--orch-muted);
+      font-weight: 400;
+      font-size: var(--fasrun-font-size-xs);
+      min-height: 20px;
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) label,
+    & :global(.wc-quick-inner) :global(.wc-actions) label :is(input, span) {
+      cursor: pointer;
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) input {
+      width: 14px;
+      height: 14px;
+      margin: 0 0 0 4px;
+      accent-color: var(--orch-accent);
+    }
+    @media (max-width: 510px) {
+      & :global(.wc-quick-inner) :global(.wc-link) span span {
+        display: none;
+      }
+    }
+    & :global(.wc-quick-body) :global(.wc-restored) {
+      color: var(--orch-hint);
+      font-size: var(--fasrun-font-size-xs);
+      margin-bottom: 8px;
+    }
+    & :global(.wc-restored) button {
+      color: var(--orch-accent);
+      background: none;
+      border: none;
+      font: inherit;
+      padding: 0;
+      cursor: pointer;
+    }
+    & :global(.wc-quick-body) :global(.wc-warning) {
+      color: var(--orch-muted);
+      font-size: var(--fasrun-font-size-xs);
+      margin-top: 5px;
+    }
+    & :global(.wc-quick-body) :global(.wc-counter) {
+      font-size: var(--fasrun-font-size-2xs);
+      text-align: right;
+      color: var(--orch-hint);
+      font-variant-numeric: tabular-nums;
+    }
+    & :global(.wc-quick-body) :global(.wc-route) :global(.wc-dispatch),
+    & :global(.wc-more) {
+      flex: none;
+    }
+    & :global(.wc-more) {
+      color: var(--orch-accent);
+    }
+    & :global(.wc-online)::before {
+      content: '';
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 4px;
+      background: var(--fasrun-color-success);
+    }
+    & :global(.wc-online)[data-offline='true']::before {
+      background: var(--fasrun-color-warning);
+    }
+    & :global(.wc-mentions) :global(.md-mention-popover) button[aria-selected='true'] {
+      background: var(--fasrun-brand-50);
+      color: var(--orch-accent);
+    }
+    & :global(.wc-online) {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (forced-colors: none) {
+      & :global(.wc-quick-body) :global(.wc-copy) textarea:focus-visible {
+        box-shadow: none;
+        caret-color: var(--fasrun-color-text-primary);
+      }
+    }
+    & :global(.wc-quick-body) :global(.field-frame) input::placeholder {
+      font-weight: 500;
+    }
+    & :global(.wc-quick-body) :global(.field-frame) :is(input, textarea)::placeholder {
+      color: var(--orch-hint);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) label span {
+      font-weight: 400;
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--orch-muted);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) {
+      background: var(--orch-tint);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) button {
+      --quick-primary: var(--orch-accent);
+      --quick-border: var(--orch-line);
+      --quick-bg: var(--orch-surface);
+      box-shadow: none;
+    }
+    [data-theme='dark'] & :global(.wc-quick-inner) :global(.wc-actions) button {
+      --quick-primary: var(--fasrun-color-accent);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) button[type='submit']:enabled:hover {
+      --quick-primary: var(--fasrun-brand-700);
+    }
+    & :global(.wc-quick-inner) :global(.wc-actions) button[type='button']:enabled:hover {
+      --quick-bg: var(--fasrun-bg-hover);
+      --quick-border: var(--fasrun-border-strong);
+    }
+    & :global(.wc-shortcut) {
+      font:
+        600 var(--fasrun-font-size-2xs) ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Monaco,
+        Consolas,
+        monospace;
+      opacity: 0.8;
+    }
+    & :global(.wc-copy) {
+      position: relative;
+      padding-bottom: 7.25px;
+    }
+    @media (max-width: 640px) {
+      & :global(.wc-pills) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      & :global(.wc-quick-body) :global(.wc-route) {
+        display: block;
+      }
+      & :global(.wc-quick-body) :global(.wc-route) svg {
+        vertical-align: middle;
+        margin-right: 6px;
+      }
+      & :global(.wc-quick-body) :global(.wc-route) > span {
+        white-space: normal;
+        letter-spacing: normal;
+      }
+      & :global(.wc-online) {
+        white-space: nowrap;
+        margin-left: 3px;
+      }
+    }
+    & :global(.wc-pills) > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-pills) button:global(.fr-select)[role='combobox'] {
+      font-size: var(--fasrun-font-size-xs);
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 20px;
+      background: var(--orch-tint);
+      max-width: 100%;
+      font-weight: 500;
+      gap: 5px;
+      font-family: inherit;
+      color: inherit;
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-pills) button:global(.fr-select)[role='combobox']:hover {
+      background: var(--fasrun-bg-hover);
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-pills) button:global(.fr-select)[aria-expanded='true'] {
+      background: var(--fasrun-brand-50);
+      color: var(--orch-accent);
+    }
+    & :global(.wc-pills) button:global(.fr-select)[role='combobox'] > svg {
+      color: inherit;
+      width: 14px;
+      height: 14px;
+    }
+    &
+      :global(.wc-form)[data-fasrun-form]
+      :global(.wc-pills)
+      :global(.wc-icon-pill)
+      button:global(.fr-select)[role='combobox'] {
+      padding-left: 28px;
+      gap: 4px;
+    }
+    & :global(.wc-pills) button span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    & :global(.wc-step-body) :global(.seg-bar) {
+      max-width: 100%;
+    }
+    & :global(.wc-step-body) :global(.seg-tab) {
+      height: 27px;
+      padding: 0 10px;
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-summary) :global(.wc-stats) {
+      font-size: var(--fasrun-font-size-2xs);
+      font-weight: 600;
+    }
+    & :global(.wc-summary) small {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-summary) section,
+    :global(.wc-stats) {
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-step-body) :global(.ticket-match-bar) {
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--fasrun-bg-canvas);
+      border: 1px solid var(--orch-line);
+    }
+    & :global(.wc-page-title) {
+      margin-bottom: 14px;
+      gap: 10px;
+      font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+    }
+    & :global(.wc-page-title) button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 29px;
+      padding: 0 10px;
+      font: 500 var(--fasrun-font-size-xs)/normal var(--fasrun-font-sans);
+      color: inherit;
+      border: 1px solid var(--orch-line);
+      background: var(--orch-surface);
+      border-radius: 8px;
+    }
+    & :global(.wc-page-title) button:hover {
+      background: var(--fasrun-bg-hover);
+      border-color: var(--fasrun-border-strong);
+    }
+    & :global(.wc-page-title) h1 {
+      margin: 0;
+      font-size: var(--fasrun-font-size-xl);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    & :global(.wc-columns) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 18px;
+      align-items: start;
+    }
+    & :global(.wc-steps) {
+      display: grid;
+      gap: 12px;
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-steps) {
+      & details:global(.step-card) {
+        display: block;
+        padding: 0;
+        border-radius: 10px;
+      }
+      & :global(.step-head) {
+        display: flex;
+        align-items: center;
+        list-style: none;
+        cursor: pointer;
+        padding: 11px 16px;
+        min-height: 46px;
+        gap: 7px;
+        justify-content: flex-start;
+        flex-wrap: nowrap;
+        border: 0;
+      }
+      & :global(.step-head)::-webkit-details-marker {
+        display: none;
+      }
+      & :global(.step-head) > svg {
+        flex: none;
+        color: var(--orch-muted);
+      }
+      & :global(.step-head):hover {
+        background: var(--fasrun-bg-canvas);
+        border-radius: 10px;
+      }
+      & :global(.step-head):focus-visible {
+        outline: 2px solid var(--fasrun-color-accent);
+        outline-offset: -2px;
+        border-radius: 10px;
+      }
+      & details:not([open]) > :global(.step-head) > svg {
+        transform: rotate(-90deg);
+      }
+      & :global(.wc-step-body) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        border-top: 1px solid var(--orch-line);
+        padding: 16px;
+      }
+      & :global(.wc-step-body) > * {
+        min-width: 0;
+      }
+      @media (max-width: 720px) {
+        & :global(.step-head) {
+          padding: 10px;
+        }
+        & :global(.wc-step-body) {
+          padding: 12px;
+        }
+      }
+
+      & :global(.step-card) {
+        border: 1px solid var(--orch-line);
+        background: var(--orch-surface);
+      }
+    }
+    & :global(.step-head) svg {
+      flex: none;
+      color: var(--orch-muted);
+    }
+    & :global(.step-head) :global(.wc-locked),
+    & :global(.step-num)[data-locked='true'] {
+      background: var(--orch-tint);
+      color: var(--orch-muted);
+    }
+    & :global(.step-head) :global(.wc-locked) {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-steps) :global(.step-title) {
+      font-size: var(--fasrun-font-size-sm);
+      line-height: normal;
+      font-weight: 600;
+      margin: 0;
+      flex: none;
+    }
+    & :global(.wc-steps) :global(.step-hint) {
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-steps) :global(.step-summary) {
+      margin-left: auto;
+      min-width: 0;
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-step-body) :global(.field-block) {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    & :global(.field-label) {
+      font-weight: 600;
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-step-body) :global(.field-input) {
+      background: var(--orch-surface);
+      color: inherit;
+      font: inherit;
+      padding: 6px 10px;
+    }
+    & :global(.wc-step-body) :global(.field-note) {
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--orch-muted);
+      margin: 0;
+    }
+    & :global(.wc-summary) {
+      position: sticky;
+      top: 8px;
+      min-width: 0;
+      border-radius: 10px;
+      border: 1px solid var(--orch-line);
+      overflow: auto;
+      max-height: calc(100dvh - 90px);
+      background: var(--orch-surface);
+      box-shadow: var(--fasrun-shadow-xs);
+      font-size: var(--fasrun-font-size-xs);
+    }
+    & :global(.wc-summary) section {
+      padding: 12px 14px;
+      color: var(--orch-muted);
+    }
+    & :global(.wc-summary) section + section {
+      border-top: 1px solid var(--orch-line);
+    }
+    & :global(.wc-summary) :is(p, :global(.wc-route)) {
+      margin: 8px 0 0;
+    }
+    & :global(.wc-stats),
+    & :global(.wc-summary) li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    & :global(.wc-summary) ol {
+      list-style: none;
+      padding: 0;
+      margin: 4px 0 0;
+    }
+    & :global(.wc-summary) li {
+      position: relative;
+      height: 28px;
+      padding-left: 22px;
+      color: var(--fasrun-color-text-primary);
+    }
+    & :global(.wc-summary) li::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid var(--orch-line);
+      background: var(--orch-surface);
+    }
+    & :global(.wc-summary) ol[data-preview='true'] li:first-child::before {
+      border-color: var(--orch-accent);
+      box-shadow: 0 0 0 3px var(--fasrun-brand-100);
+    }
+    & :global(.wc-summary) li:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      height: 16px;
+      top: 20px;
+      left: 5px;
+      border-left: 2px solid var(--orch-line);
+    }
+    & small {
+      background: var(--fasrun-brand-50);
+      color: var(--orch-accent);
+      padding: 2px 7px;
+      font-size: var(--fasrun-font-size-2xs);
+      border-radius: 5px;
+    }
+    & :global(.wc-summary) :global(.wc-actions) {
+      position: sticky;
+      bottom: 0;
+      background: var(--orch-tint);
+    }
+    & :global(.wc-summary) :global(.wc-actions) button:last-child {
+      flex: 1;
+    }
+    & :global(.wc-lock) {
+      padding: 9px 18px;
+      font-size: var(--fasrun-font-size-xs);
+      background: var(--fasrun-brand-50);
+      border-bottom: 1px solid var(--fasrun-brand-100);
+    }
+    &:global(.composer-edit) :global(.wc-edit-frame) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      height: min(88dvh, calc(100dvh - 32px));
+    }
+    & :global(.wc-form)[data-fasrun-form] :global(.wc-step-body) textarea:global(.field-input) {
+      height: 82px;
+      min-height: 82px;
+    }
+    & :global(.wc-edit-label) {
+      font-size: var(--fasrun-font-size-md);
+    }
+    &:global(.composer-edit) :global(.wc-top) {
+      min-height: 56px;
+      padding-inline: 19px;
+    }
+    &:global(.composer-edit) :global(.wc-actions) {
+      padding: 10px 19px;
+    }
+    &:global(.composer-edit) :global(.wc-actions) button {
+      height: 29px;
+    }
+    & :global(.wc-readonly) {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+    }
+    & :global(.wc-readonly) span {
+      background: var(--orch-tint);
+      border-radius: 7px;
+      min-height: 34px;
+      border: 1px solid var(--orch-line);
+      padding: 7px 10px;
+      font-size: var(--fasrun-font-size-xs);
+      color: var(--orch-muted);
+    }
+    &:global(.composer-edit) :global(.wc-top) :global(.wc-crumb) {
+      color: var(--orch-accent);
+      background: var(--fasrun-brand-50);
+    }
+
+    &:global(.composer-wizard) {
+      --wizard-mono: var(--fasrun-font-mono);
+      --wizard-secondary: var(--fasrun-color-text-muted);
+      --wizard-hint: var(--fasrun-color-text-muted);
+      -webkit-font-smoothing: antialiased;
+    }
+    [data-theme='dark'] &:global(.composer-wizard) {
+      --wizard-secondary: var(--fasrun-color-text-secondary);
+      --wizard-hint: var(--fasrun-color-text-muted);
+    }
+    &:global(.composer-wizard) :global(.wc-form)[data-fasrun-form] :global(.wc-steps) {
+      & :global(.step-card) {
+        box-shadow: none;
+      }
+      & :global(.step-head) {
+        font: 400 var(--fasrun-font-size-sm)/normal var(--fasrun-font-sans);
+        gap: 8px;
+      }
+      & :global(.step-head) svg,
+      & :global(.step-hint) {
+        color: var(--wizard-hint);
+      }
+      & :global(.step-num) {
+        width: 22px;
+        height: 22px;
+        margin-right: 1px;
+        font-size: var(--fasrun-font-size-xs);
+        color: var(--fasrun-brand-600);
+      }
+      & :global(.step-title) {
+        line-height: 16px;
+        margin-bottom: 1px;
+      }
+      & :global(.step-hint) {
+        margin-left: -3px;
+        line-height: 15px;
+      }
+      & :global(.step-summary) {
+        font: 400 var(--fasrun-font-size-xs)/normal var(--fasrun-font-sans);
+        max-width: 48%;
+        color: var(--wizard-secondary);
+      }
+      & :global(.step-card):nth-child(2) :global(.step-summary) {
+        font-family: var(--wizard-mono);
+      }
+      & :global(.step-card) :global(.wc-step-body) {
+        font: 400 var(--fasrun-font-size-sm)/1.5 var(--fasrun-font-sans);
+        gap: 13px;
+      }
+      & :global(.step-card):is(:first-child, :nth-child(3), :nth-child(4)) :global(.seg-bar) {
+        background: var(--fasrun-bg-canvas);
+        border: 1px solid var(--orch-line);
+        border-radius: 8px;
+      }
+      & :global(.step-card):is(:first-child, :nth-child(3), :nth-child(4)) :global(.seg-tab) {
+        height: auto;
+        padding: 4px 10px;
+        font: 500 var(--fasrun-font-size-xs)/normal var(--fasrun-font-sans);
+        border-radius: 6px;
+      }
+      &
+        :global(.step-card):is(:first-child, :nth-child(3), :nth-child(4))
+        :global(.seg-tab):not(:hover, :active, :global(.active)) {
+        color: var(--wizard-secondary);
+      }
+      & :global(.step-card):is(:first-child, :nth-child(3), :nth-child(4)) :global(.seg-tab):global(.active) {
+        color: var(--fasrun-brand-600);
+        font-weight: 600;
+      }
+      & :global(.ticket-match-bar) {
+        color: var(--wizard-secondary);
+        padding: 9px 11px;
+        font: 400 var(--fasrun-font-size-xs)/1.5 var(--fasrun-font-sans);
+      }
+      & :global(.step-card):first-child :global(.seg-tab):focus:not(:focus-visible) {
+        box-shadow: none;
+        outline: none;
+      }
+      & :global(.wc-ticket-picker) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        color: var(--wizard-secondary);
+        font-size: var(--fasrun-font-size-xs);
+      }
+      & :global(.wc-ticket-picker) [role='group'] {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        max-height: 120px;
+        overflow: auto;
+      }
+      & :global(.wc-ticket-picker) button {
+        background: transparent;
+        color: inherit;
+        padding: 4px 10px;
+        border: 1px solid var(--orch-line);
+        border-radius: 99px;
+        font: 400 var(--fasrun-font-size-2xs)/16px var(--fasrun-font-sans);
+        cursor: pointer;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      & :global(.wc-ticket-picker) [role='group']:not(:first-child) button {
+        font: 400 var(--fasrun-font-size-xs)/16px var(--wizard-mono);
+        padding: 3px 8px;
+        border-radius: 6px;
+        color: var(--fasrun-color-text-primary);
+      }
+      & :global(.wc-ticket-picker) [role='group'] button:is(:enabled:hover, [aria-pressed='true']) {
+        border-color: var(--fasrun-brand-600);
+        background: var(--fasrun-brand-50);
+        color: var(--fasrun-brand-600);
+        font-weight: 600;
+      }
+      & :global(.wc-ticket-picker) button:disabled {
+        cursor: not-allowed;
+        color: var(--wizard-hint);
+      }
+      & :global(.wc-ticket-picker) label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font: 400 var(--fasrun-font-size-xs)/20px var(--fasrun-font-sans);
+      }
+      & :global(.wc-ticket-picker) input[type='checkbox'] {
+        width: 14px;
+        height: 14px;
+        margin: 3px 3px 3px 4px;
+      }
+      & :global(.wc-ticket-picker) [aria-label='工单平台'] {
+        align-items: flex-start;
+        max-height: none;
+        overflow: visible;
+        flex-wrap: nowrap;
+        min-width: 0;
+        gap: 10px;
+      }
+      & :global(.wc-ticket-platforms) {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      & :global(.wc-ticket-platforms) button {
+        flex: none;
+      }
+      & :global(.wc-ticket-picker) :global(.wc-ticket-sync) {
+        margin-left: auto;
+        white-space: nowrap;
+        color: var(--fasrun-brand-600);
+      }
+      & :global(.wc-ticket-picker) label,
+      & :global(.wc-ticket-picker) input[type='checkbox'] {
+        cursor: pointer;
+      }
+      & :global(.wc-ticket-settings) {
+        line-height: 26px;
+        margin-left: auto;
+        text-decoration: none;
+        color: var(--fasrun-color-accent);
+        white-space: nowrap;
+      }
+      & :global(.wc-ticket-sync) + :global(.wc-ticket-settings) {
+        margin-left: 0;
+      }
+      @media (max-width: 540px) {
+        & :global(.wc-ticket-picker) [aria-label='工单平台'] {
+          flex-wrap: wrap;
+          row-gap: 6px;
+        }
+        & :global(.wc-ticket-picker) :global(.wc-ticket-sync) {
+          order: 1;
+          margin-left: 0;
+        }
+        & :global(.wc-ticket-platforms) {
+          flex: 1;
+          gap: 4px;
+        }
+        & :global(.wc-ticket-picker) :global(.wc-ticket-platforms) button {
+          padding-inline: 5px;
+          font-size: var(--fasrun-font-size-2xs);
+        }
+        & :global(.wc-ticket-picker) :global(.wc-ticket-settings) {
+          margin-left: auto;
+        }
+      }
+      & :global(.wc-ticket-search) {
+        position: relative;
+        display: flex;
+        align-items: center;
+        color: var(--wizard-hint);
+      }
+      & :global(.wc-ticket-search) > svg {
+        position: absolute;
+        left: 10px;
+        width: 14px;
+        height: 14px;
+        pointer-events: none;
+      }
+      & :global(.wc-source-actions) :is(button, a) {
+        box-sizing: border-box;
+        height: 28px;
+        min-height: 28px;
+      }
+      & :global(.wc-ticket-search) input:global(.field-input) {
+        padding: 0 10px 0 32px;
+        width: 100%;
+      }
+      & :global(.wc-ticket-picker) [aria-label='已关联工单'] {
+        max-height: none;
+      }
+      & :global(.wc-excerpt) {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        flex-basis: 100%;
+        line-height: 1.65;
+      }
+      & :global(.wc-source-empty) {
+        display: flex;
+        color: var(--fasrun-color-text-primary);
+        align-items: center;
+        gap: 18px;
+        padding: 12px 18px;
+        border: 1px solid var(--orch-line);
+        border-radius: 8px;
+        background: var(--fasrun-bg-canvas);
+        font: 400 var(--fasrun-font-size-xs)/1.5 var(--fasrun-font-sans);
+      }
+      & :global(.wc-source-art) {
+        flex: none;
+        color: var(--fasrun-color-primary-text);
+        display: grid;
+        place-items: center;
+      }
+      & :global(.wc-source-art) > * {
+        grid-area: 1/1;
+      }
+      & :global(.wc-source-empty) strong {
+        font-size: var(--fasrun-font-size-sm);
+        font-weight: 600;
+      }
+      & :global(.wc-source-empty) p {
+        margin: 2px 0 7px;
+        color: var(--wizard-hint);
+        font-size: var(--fasrun-font-size-2xs);
+      }
+      & :global(.wc-source-actions) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      & :global(.wc-source-actions) :is(button, a) {
+        text-decoration: none;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        background: var(--fasrun-color-surface);
+        font: 500 var(--fasrun-font-size-2xs)/1.4 var(--fasrun-font-sans);
+        color: var(--wizard-secondary);
+        border: 1px solid var(--orch-line);
+        box-shadow: 0 1px 2px var(--fasrun-surface-tint);
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      & :global(.wc-source-actions) svg {
+        width: 13px;
+        height: 13px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      & :global(.wc-source-actions) :global(.wc-source-primary) {
+        color: var(--fasrun-color-accent-contrast);
+        background: var(--fasrun-brand-600);
+        border-color: transparent;
+      }
+      & :global(.wc-source-actions) :is(button, a):hover {
+        border-color: var(--fasrun-color-accent);
+        filter: brightness(0.95);
+      }
+      & :global(.wc-source-actions) kbd {
+        border: 1px solid var(--fasrun-border-hairline);
+        background: var(--fasrun-surface-tint);
+        border-radius: 4px;
+        padding: 0 4px;
+        font: inherit;
+      }
+      @media (max-width: 540px) {
+        & :global(.wc-source-art) {
+          display: none;
+        }
+      }
+      & :global(.wc-chat-info) {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: var(--fasrun-font-size-xs);
+        color: var(--fasrun-color-warning-text);
+        background: color-mix(in srgb, var(--fasrun-color-warning-bg) 37%, transparent);
+      }
+      & :global(.wc-chat-info) svg {
+        flex: none;
+      }
+      & :global(.wc-rule-info) small {
+        margin-left: auto;
+        font-size: var(--fasrun-font-size-2xs);
+        color: var(--wizard-hint);
+      }
+      & :global(.wc-rule-info) span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      & :global(.wc-rule-field) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      & :global(.wc-rule-field) button:global(.fr-select)[role='combobox'] {
+        height: 33px;
+        padding: 7px 1px 7px 14px;
+        font: 400 var(--fasrun-font-size-sm)/normal var(--fasrun-font-sans);
+        border-radius: 8px;
+        color: inherit;
+      }
+      & :global(.wc-rule-field) button:global(.fr-select):disabled {
+        background: var(--fasrun-bg-canvas);
+        color: var(--wizard-secondary);
+        opacity: 1;
+      }
+      & :global(.wc-rule-info) {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        row-gap: 4px;
+        flex-wrap: wrap;
+        background: var(--fasrun-bg-canvas);
+        border: 1px solid var(--orch-line);
+        padding: 9px 11px;
+        border-radius: 8px;
+        color: var(--wizard-secondary);
+        font-size: var(--fasrun-font-size-xs);
+      }
+      & :global(.wc-rule-info) strong {
+        font-family: var(--wizard-mono);
+      }
+      & :global(.wc-repo-fields) {
+        gap: 10px;
+      }
+      & :global(.wc-gates) {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 5px;
+        color: var(--wizard-hint);
+        font-size: var(--fasrun-font-size-2xs);
+      }
+      & :global(.wc-gates) :global(.wc-route-gates) {
+        margin: 0;
+        gap: 5px;
+      }
+      & :global(.wc-gates) :global(.wc-route-gates) span {
+        font-size: var(--fasrun-font-size-2xs);
+        color: var(--fasrun-brand-600);
+        background: var(--fasrun-brand-50);
+        border-color: var(--fasrun-brand-100);
+      }
+      & :global(.wc-repo-fields) :global(.field-block) {
+        min-width: 0;
+        gap: 6px;
+      }
+      & :global(.wc-repo-fields) :global(.field-label) {
+        font-size: var(--fasrun-font-size-xs);
+        color: var(--fasrun-color-text-primary);
+      }
+      & :global(.wc-repo-fields) button:global(.fr-select)[role='combobox'] {
+        height: 33px;
+        min-height: 0;
+        padding: 7px 1px 7px 14px;
+        font: 400 var(--fasrun-font-size-sm)/normal var(--wizard-mono);
+        color: inherit;
+        border-radius: 8px;
+      }
+      & :global(.wc-repo-fields) button:global(.fr-select) svg {
+        color: inherit;
+      }
+      & :global(.wc-branch) {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border: 1px solid var(--orch-line);
+        background: var(--orch-tint);
+        color: var(--wizard-secondary);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font: 400 var(--fasrun-font-size-xs)/1.5 var(--wizard-mono);
+        cursor: not-allowed;
+      }
+      & :global(.wc-branch) output {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      & :global(.wc-branch) svg {
+        flex: none;
+        color: var(--wizard-hint);
+      }
+      @media (min-width: 721px) {
+        & :global(.step-card) :global(.wc-step-body) {
+          padding-top: 17px;
+        }
+      }
+    }
+
+    &:global(.composer-edit) :global(.wc-gates) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    &:global(.composer-edit) :global(.wc-top) button {
+      margin-left: auto;
+    }
+    &:global(.composer-edit) :global(.wc-scroll) {
+      min-width: 0;
+      overflow: auto;
+      background: var(--fasrun-bg-canvas);
+      padding: 16px 19px;
+      overscroll-behavior: contain;
+    }
+    &:global(.composer-edit) :global(.wc-columns) {
+      grid-template-columns: minmax(0, 1fr) 296px;
+      gap: 16px;
+    }
+    &:global(.composer-edit) :global(.wc-summary) {
+      max-height: calc(88dvh - 190px);
+      top: 0;
+    }
+    @media (max-width: 1024px) {
+      & :global(.wc-columns),
+      &:global(.composer-edit) :global(.wc-columns) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & :global(.wc-summary),
+      &:global(.composer-edit) :global(.wc-summary) {
+        max-height: none;
+        position: static;
+      }
+    }
+    @media (max-width: 720px) {
+      & :global(.step-hint),
+      & :global(.step-head) :global(.wc-locked) {
+        display: none;
+      }
+      & :global(.wc-step-body) > :global(.wc-stats) {
+        flex-wrap: wrap;
+        gap: 4px;
+        font-size: var(--fasrun-font-size-xs);
+      }
+      &:global(.composer-edit) :global(.wc-scroll) {
+        padding: 12px;
+      }
+      & :global(.wc-form)[data-fasrun-form] :global(.wc-steps) :global(.step-title) {
+        white-space: normal;
+      }
+      & :global(.wc-top) {
+        padding: 6px 10px;
+      }
+      & :global(.wc-top) :global(.wc-edit-label),
+      & :global(.wc-top) code:first-of-type,
+      & :global(.wc-top) :global(.wc-edit-label) ~ :global(.wc-crumb) {
+        flex: none;
+      }
+      & :global(.wc-top) code:last-of-type {
+        display: none;
+      }
+      & :global(.wc-form)[data-fasrun-form] :global(.wc-steps) :global(.step-title) {
+        flex: none;
+      }
+      & :global(.wc-steps) :global(.step-head) :global(.step-summary) {
+        flex: 1;
+      }
+
+      & :global(.wc-quick-inner) :global(.wc-actions) label {
+        width: 100%;
+      }
+    }
+  }
+}

@@ -1,8 +1,24 @@
+import {
+  Checkbox,
+  DataTable,
+  Button,
+  ConfirmDialog,
+  TicketBadge,
+  Copy,
+  Terminal,
+  PenLine,
+  Select,
+  SlideOverDrawer,
+  Plus,
+  AlertTriangle,
+  X,
+  RefreshCw,
+  Eye,
+} from '@fasrun/ui';
+import workList from './WorkList.module.css';
 import { ProactiveDiscovery, type ProactiveDiscoveryProps } from './ProactiveDiscovery.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
-import { Button, ConfirmDialog, TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
-import { Copy, Terminal, PenLine, Select, SlideOverDrawer, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { ResearchBadge, StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import {
@@ -16,9 +32,7 @@ import {
   type WorkDecision,
 } from './WorkListPanels.js';
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, X, RefreshCw, Eye } from '@fasrun/ui';
 import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
-import { workListStyles } from './work-list-styles.js';
 import type { CopyNotice } from './WorkQuickPreview.js';
 
 const actionLabels = { pause: '暂停', resume: '恢复', retry: '重试' };
@@ -129,21 +143,21 @@ function WorkEmpty({
       <div className="wl-empty-actions">
         {!empty &&
           (personalEmpty ? (
-            <button className="wl-btn" onClick={showAll}>
+            <Button variant="rimless" embedded className="wl-btn" onClick={showAll}>
               <Eye size={14} />
               查看团队全部工作 ({total})
-            </button>
+            </Button>
           ) : (
-            <button className="wl-btn" onClick={clear}>
+            <Button variant="rimless" embedded className="wl-btn" onClick={clear}>
               <X size={14} />
               清除所有筛选
-            </button>
+            </Button>
           ))}
         {create ? (
-          <button className="wl-btn wl-new" onClick={create}>
+          <Button variant="primary" embedded className="wl-btn wl-new" onClick={create}>
             <Plus size={14} />
             {empty ? '新建第一项工作' : '新建工作'}
-          </button>
+          </Button>
         ) : (
           fallback
         )}
@@ -605,7 +619,9 @@ export function WorkListPage({
   const scope = (
     <div className="wl-scope" role="group" aria-label="工作范围" title={scopeHelp}>
       {[true, false].map((v) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={String(v)}
           disabled={v && !memberName && !memberId}
           aria-pressed={mine === v}
@@ -616,7 +632,7 @@ export function WorkListPage({
           }}
         >
           {v ? '我的' : '全部'} <small>{v ? personal.length : state.works.length}</small>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -636,7 +652,9 @@ export function WorkListPage({
         aria-label={mine ? '我的工作状态' : '全部可见工作状态'}
       >
         {(Object.keys(tabs) as Tab[]).map((t) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={t}
             data-testid={'work-filter-' + t}
             aria-pressed={!discovering && tab === t}
@@ -648,32 +666,40 @@ export function WorkListPage({
           >
             {t === 'all' ? (mine ? '我的工作' : '全部工作') : tabs[t]}
             <span>{scoped.filter((w) => matches(w, t)).length}</span>
-          </button>
+          </Button>
         ))}
         {proactive && !renderWorkTabs && (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             data-testid="work-filter-proactive"
             aria-pressed={discovering}
             onClick={() => selectDiscovery(true)}
           >
             主动发现
-          </button>
+          </Button>
         )}
       </div>
       <div className="wl-flex wl-tools">
         {!discovering && scope}
         {onRefresh && (
-          <button disabled={refreshing || acting} onClick={onRefresh}>
+          <Button variant="rimless" embedded disabled={refreshing || acting} onClick={onRefresh}>
             <RefreshCw size={15} aria-hidden="true" />
             刷新
-          </button>
+          </Button>
         )}
         {!discovering && (
-          <button className="wl-export-trigger" disabled={!filtered.length} onClick={() => setShowExport(true)}>
+          <Button
+            variant="rimless"
+            embedded
+            className="wl-export-trigger"
+            disabled={!filtered.length}
+            onClick={() => setShowExport(true)}
+          >
             <DownloadIcon />
             导出
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -682,9 +708,8 @@ export function WorkListPage({
     const targetTeam = discovery.target && proactive.observations.find((o) => o.id === discovery.target)?.teamId;
     const targetLinks = targetTeam && governanceForTeam?.(targetTeam);
     return (
-      <div className="wl" data-testid="page-work-list" ref={root}>
+      <div className={['wl', workList['list']].join(' ')} data-testid="page-work-list" ref={root}>
         {workTabs}
-        <style>{workListStyles}</style>
         <div className="pw-discovery-page">
           <h1 className="wl-heading wl-sr">主动发现</h1>
           {!renderWorkTabs && <header className="wl-header">{views}</header>}
@@ -705,7 +730,7 @@ export function WorkListPage({
   }
   return (
     <div
-      className="wl"
+      className={['wl', workList['list']].join(' ')}
       data-testid="page-work-list"
       ref={root}
       onKeyDown={(e) => {
@@ -742,7 +767,6 @@ export function WorkListPage({
       }}
     >
       {workTabs}
-      <style>{workListStyles}</style>
       {pauseRequest && (
         <ConfirmDialog
           danger
@@ -769,10 +793,10 @@ export function WorkListPage({
           <div className="wl-flex wl-controls">
             <span className="wl-create" data-fasrun-page-actions="">
               {onCreateWork ? (
-                <button className="wl-btn wl-new" data-fasrun-button-variant="primary" onClick={() => onCreateWork('')}>
+                <Button variant="primary" embedded className="wl-btn wl-new" onClick={() => onCreateWork('')}>
                   <Plus size={14} />
                   新建工作
-                </button>
+                </Button>
               ) : (
                 headerAction
               )}
@@ -818,7 +842,9 @@ export function WorkListPage({
         {filters.length > 0 && (
           <div className="wl-flex wl-chips">
             {filters.map((f) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={f.label}
                 onClick={() => {
                   f.remove();
@@ -827,30 +853,33 @@ export function WorkListPage({
               >
                 {f.label}
                 <X size={12} />
-              </button>
+              </Button>
             ))}
-            <button onClick={clearFilters}>清除全部筛选</button>
+            <Button variant="rimless" embedded onClick={clearFilters}>
+              清除全部筛选
+            </Button>
           </div>
         )}
         {checked.length > 0 && (
           <div className="wl-flex wl-batch">
             <label className="wl-flex">
               {' '}
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 aria-label="全选当前列表"
                 disabled={!rows.length || acting}
                 checked={all}
-                ref={(el) => {
-                  if (el) el.indeterminate = checked.length > 0 && !all;
-                }}
+                indeterminate={checked.length > 0 && !all}
                 onChange={() => setSelected(all ? [] : rows.map((r) => r.work.id))}
               />
               全选当前列表
             </label>
             <b>已选 {checked.length} 项</b>
             {(['pause', 'resume', 'retry'] as const).map((action) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={action}
                 disabled={acting || refreshing || !checked.some((r) => listAction(r.work) === action)}
                 onClick={() =>
@@ -862,19 +891,19 @@ export function WorkListPage({
                 }
               >
                 批量{actionLabels[action]}
-              </button>
+              </Button>
             ))}
-            <button onClick={() => setSelected([])}>
+            <Button variant="rimless" embedded onClick={() => setSelected([])}>
               <X size={13} />
               取消选择
-            </button>
+            </Button>
             {acting && <small role="status">正在处理所选工作…</small>}
           </div>
         )}
         <div className="wl-box wl-records wl-grid" data-grouped={grouped}>
           <div className="wl-table" ref={table} role="region" aria-label="工作清单" tabIndex={0}>
             {filtered.length > 0 && (
-              <table>
+              <DataTable>
                 <colgroup>
                   {[
                     ...(intervene ? [40] : []),
@@ -921,9 +950,15 @@ export function WorkListPage({
                             }}
                           >
                             {onCreateWork && (
-                              <button className="wl-end" aria-label="新增工作" onClick={() => onCreateWork('')}>
+                              <Button
+                                variant="rimless"
+                                embedded
+                                className="wl-end"
+                                aria-label="新增工作"
+                                onClick={() => onCreateWork('')}
+                              >
                                 <Plus size={14} />
-                              </button>
+                              </Button>
                             )}
                           </WorkGroupHeader>
                         )}
@@ -945,9 +980,10 @@ export function WorkListPage({
                             >
                               {intervene && (
                                 <td className="wl-pick">
-                                  <input
+                                  <Checkbox
+                                    labelled
                                     disabled={acting}
-                                    type="checkbox"
+
                                     aria-label={'选择 ' + work.key}
                                     checked={picked}
                                     onChange={() =>
@@ -959,15 +995,23 @@ export function WorkListPage({
                               <td>
                                 <div className="wl-work">
                                   <StatusGlyph status={work.status} />
-                                  <button className="wl-key" title={work.id} onClick={() => openFull(id)}>
+                                  <Button
+                                    variant="rimless"
+                                    embedded
+                                    className="wl-key"
+                                    title={work.id}
+                                    onClick={() => openFull(id)}
+                                  >
                                     <code>
                                       <Highlight text={work.key} query={search} />
                                     </code>
-                                  </button>
+                                  </Button>
                                   <div className="wl-title-box">
                                     <TicketBadge ticket={work} />
                                     {work.sourceBadge && <span className="wl-source">{work.sourceBadge}</span>}
-                                    <button
+                                    <Button
+                                      variant="rimless"
+                                      embedded
                                       className="wl-title"
                                       title={work.title}
                                       data-return={id === lastOpened}
@@ -977,7 +1021,7 @@ export function WorkListPage({
                                       }}
                                     >
                                       <Highlight text={work.title} query={search} />
-                                    </button>
+                                    </Button>
                                     <ResearchBadge
                                       work={work}
                                       open={() => actions.onOpenWorkDetail(id, 'executions')}
@@ -985,7 +1029,12 @@ export function WorkListPage({
                                     <Failure work={work} />
                                   </div>
                                   <span className="wl-repository" title={work.repository}>
-                                    <i style={{ background: repoColor(work.repository) }} />
+                                    <i
+                                      className={workList['repositoryDot']}
+                                      style={
+                                        { '--repository-color': repoColor(work.repository) } as React.CSSProperties
+                                      }
+                                    />
                                     <Highlight text={repoLabel(work.repository)} query={search} />
                                   </span>
                                   <span className="wl-spec" title={specLabel(work)}>
@@ -1018,7 +1067,9 @@ export function WorkListPage({
                               <td title={work.updatedAt}>{relativeTime(work.updatedAt)}</td>
                               <td>
                                 <div className="wl-row-actions">
-                                  <button
+                                  <Button
+                                    variant="rimless"
+                                    embedded
                                     className="wl-dots"
                                     title="更多操作"
                                     aria-label={work.key + ' 更多操作'}
@@ -1038,7 +1089,7 @@ export function WorkListPage({
                                         <circle key={cx} cx={cx} cy="12" r="1" />
                                       ))}
                                     </svg>
-                                  </button>
+                                  </Button>
                                 </div>
                               </td>
                             </tr>
@@ -1048,7 +1099,7 @@ export function WorkListPage({
                     );
                   })}
                 </tbody>
-              </table>
+              </DataTable>
             )}
             {!filtered.length && scanning ? (
               <p role="status">当前批次暂无匹配的工作项</p>
@@ -1078,9 +1129,15 @@ export function WorkListPage({
               <span className="wl-flex">
                 已加载 {state.works.length} 项
                 {loadMore && (
-                  <button className="wl-btn" disabled={refreshing || acting} onClick={() => void loadMore()}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className="wl-btn"
+                    disabled={refreshing || acting}
+                    onClick={() => void loadMore()}
+                  >
                     {scanning ? '已扫描一批数据，继续加载更多匹配' : '加载更多'}
-                  </button>
+                  </Button>
                 )}
               </span>
             )}
@@ -1156,7 +1213,9 @@ export function WorkListPage({
         >
           {menuWork ? (
             <>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 onClick={() => {
                   setPopup(null);
                   setStartFull(false);
@@ -1166,8 +1225,10 @@ export function WorkListPage({
               >
                 <Eye size={13} />
                 快捷预览抽屉
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 onClick={() => {
                   setPopup(null);
                   openFull(menuWork.id);
@@ -1175,8 +1236,10 @@ export function WorkListPage({
               >
                 <ExpandIcon />
                 完整工作详情
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 disabled={
                   loadContext ? !menuWork.latestRun : !menuWork.latestExecutionId || !actions.onOpenExecutionDetail
                 }
@@ -1189,13 +1252,15 @@ export function WorkListPage({
               >
                 <Terminal size={13} />
                 打开 Agent 终端
-              </button>
-              <button onClick={() => void copyKey(menuWork.key)}>
+              </Button>
+              <Button variant="rimless" embedded onClick={() => void copyKey(menuWork.key)}>
                 <Copy size={13} />
                 复制工作编号
-              </button>
+              </Button>
               {intervene && menuAction && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   disabled={acting || refreshing}
                   onClick={() => {
                     setPopup(null);
@@ -1203,10 +1268,12 @@ export function WorkListPage({
                   }}
                 >
                   {actionLabels[menuAction]}
-                </button>
+                </Button>
               )}
               <hr />
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 disabled={!onEditWork || isArchivedWork(menuWork.status)}
                 title={isArchivedWork(menuWork.status) ? archivedWorkMessage : undefined}
                 aria-haspopup="dialog"
@@ -1217,9 +1284,11 @@ export function WorkListPage({
               >
                 <PenLine size={13} />
                 编辑工作
-              </button>
+              </Button>
               {isArchivedWork(menuWork.status) && onCopyWork && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   onClick={() => {
                     setPopup(null);
                     onCopyWork(menuWork.id);
@@ -1227,7 +1296,7 @@ export function WorkListPage({
                 >
                   <Copy size={13} />
                   复制并新建工作
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -1299,8 +1368,9 @@ export function WorkListPage({
                 </label>
               )}
               <label className="wl-only">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  labelled
+
                   checked={hideEnded}
                   onChange={(e) => {
                     setHideEnded(e.target.checked);
@@ -1324,8 +1394,9 @@ export function WorkListPage({
                 </Select>
               </label>
               <label className="wl-only">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  labelled
+
                   checked={onlyFailed}
                   onChange={(e) => {
                     setOnlyFailed(e.target.checked);
@@ -1334,7 +1405,9 @@ export function WorkListPage({
                 />
                 仅看最近一次执行失败
               </label>
-              <button onClick={clearFilters}>重置筛选 </button>
+              <Button variant="rimless" embedded onClick={clearFilters}>
+                重置筛选{' '}
+              </Button>
             </>
           )}
         </div>

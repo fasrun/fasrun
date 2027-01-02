@@ -1,13 +1,11 @@
 export const FEEDBACK_CSS = `
 .fr-alert{
- --stripe:var(--fasrun-color-info);display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;
- background:var(--fasrun-color-surface);color:var(--fasrun-color-text-primary);font-size:14px;line-height:22px;
- box-sizing:border-box;padding:10px;border:1px solid var(--fasrun-border-default);border-inline-start:4px solid var(--stripe);border-radius:var(--fasrun-radius);
+ display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;
+ background:var(--alert-bg);color:var(--fasrun-color-text-primary);font:var(--fasrun-type-body);
+ box-sizing:border-box;padding:10px 12px;border:1px solid var(--alert-border);border-radius:var(--fasrun-radius-card);
  overflow-wrap:anywhere
 }
-.fr-alert[data-tone=warning]{--stripe:var(--fasrun-color-warning)}
-.fr-alert[data-tone=danger]{--stripe:var(--fasrun-color-danger)}
-.fr-alert>svg{color:var(--stripe);margin-top:3px}
+.fr-alert>svg{color:var(--alert-icon);margin-top:3px;flex:none}
 .fr-meter{
  --rail:var(--fasrun-border-default);color:var(--fasrun-color-primary);display:inline-flex;box-sizing:border-box;align-items:center;vertical-align:middle;gap:10px;
  width:100%;font-size:14px;line-height:20px;font-variant-numeric:tabular-nums

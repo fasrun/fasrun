@@ -1,7 +1,7 @@
+import { Button, Checkbox, Switch, Input, NumberInput, Select, Tag, X } from '@fasrun/ui';
 import { ExecutionPolicyPage, PolicyGroup, PolicyRow, type PolicyFeedback } from './ExecutionPolicyPage.js';
 import { AutopilotPolicyFields } from './AutopilotPolicyFields.js';
 import { useRef, useState } from 'react';
-import { Switch, Input, NumberInput, Select, Tag, X } from '@fasrun/ui';
 import {
   DEFAULT_TEAM_EXECUTION_POLICY,
   UpdateTeamExecutionPolicySchema,
@@ -81,7 +81,9 @@ function NodeLabelInput({
         }}
       />
       {value && (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           aria-label="清空标签输入"
           onMouseDown={(event) => event.preventDefault()}
@@ -91,7 +93,7 @@ function NodeLabelInput({
           }}
         >
           <X size={11} aria-hidden="true" />
-        </button>
+        </Button>
       )}
       <span className="fr-input-count" id="ep-label-count" title="每个标签最多 64 个字符，最多 32 个标签">
         {Array.from(current).length}/64
@@ -186,8 +188,9 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, ...feedback
                   onValueChange={(value) => change('queue', { teamMaxConcurrency: value ?? 0 }, 500)}
                 />
                 <label>
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    labelled
+
                     checked={draft.teamMaxConcurrency === null}
                     onChange={(e) =>
                       change(
@@ -320,13 +323,15 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, ...feedback
                 {!baseline.allowP1BudgetExempt && (
                   <small className="ep-cap">已由组织执行策略全局禁用，请联系组织管理员</small>
                 )}
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="ep-budget-link"
                   onClick={() => navigate('/admin/team/budgets?team=' + encodeURIComponent(teamId))}
                 >
                   配置团队月度预算
-                </button>
+                </Button>
               </PolicyRow>
             </PolicyGroup>
             <PolicyGroup

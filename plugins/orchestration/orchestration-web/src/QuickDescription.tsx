@@ -1,3 +1,4 @@
+import { Textarea, Button } from '@fasrun/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 
 type Entry = { id: string; title: string };
@@ -95,7 +96,8 @@ export function QuickDescription({
         if (!e.currentTarget.contains(e.relatedTarget)) display();
       }}
     >
-      <textarea
+      <Textarea
+        embedded
         ref={source}
         aria-label="描述"
         rows={3}
@@ -135,7 +137,9 @@ export function QuickDescription({
             </strong>
             <div role="listbox" aria-label="引用知识与工作流 / 现行规格" id={listId}>
               {items.map((item, i) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={item.kind + item.label + i}
                   type="button"
                   tabIndex={-1}
@@ -146,7 +150,7 @@ export function QuickDescription({
                 >
                   <span title={item.title}>#{item.label}</span>
                   <small>{item.kind}</small>
-                </button>
+                </Button>
               ))}
             </div>
             {specs === undefined ? (

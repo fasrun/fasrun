@@ -1,7 +1,7 @@
+import { Button, ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
 import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun } from './RunStatus.js';
 import { useEffect, useState } from 'react';
-import { ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 export type Intervention = 'pause' | 'resume' | 'cancel' | 'retry';
 const titles = { pause: '暂停', resume: '恢复', cancel: '取消', retry: '重试' };
@@ -26,7 +26,9 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
   const buttons = context.availableActions?.map((action) => {
     const Icon = { pause: Pause, resume: Play, retry: RefreshCw, cancel: X }[action];
     return (
-      <button
+      <Button
+        variant="rimless"
+        embedded
         key={action}
         data-action={action}
         title={titles[action]}
@@ -36,7 +38,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
       >
         <Icon size={13} />
         {titles[action]}
-      </button>
+      </Button>
     );
   });
   const feedback = (

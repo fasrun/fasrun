@@ -94,11 +94,18 @@ export function ProactiveOverview({
         <strong>已接入信号</strong>
         <div className="pw-line pw-sources">
           {(Object.keys(sourceInfo) as Source[]).map((key) => (
-            <button type="button" key={key} onClick={() => onSource(key)} data-ready={sourceReady(sources, key)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              key={key}
+              onClick={() => onSource(key)}
+              data-ready={sourceReady(sources, key)}
+            >
               {sourceInfo[key][0]}
               {key === 'github' && '（Issues / 安全告警 / CI）'}{' '}
               <span>{sourceReady(sources, key) ? (key === 'feishu' ? '已连接 · 仅观察' : '已连接') : '未就绪'}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>

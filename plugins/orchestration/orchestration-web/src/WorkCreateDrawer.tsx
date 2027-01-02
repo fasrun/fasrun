@@ -1,30 +1,6 @@
-import { AutopilotConfigSection } from '@fasrun/plugin-workflow-react';
 import {
-  AutopilotConfigSchema,
-  AutopilotPolicyCeilingSchema,
-  clampAutopilotConfigByPolicy,
-  type AutopilotConfig,
-} from '@fasrun/plugin-workflow-common';
-import { wizardStyles } from './WorkComposerWizardStyles.js';
-import { missingExecutorWarning, ComposerNodes, PoolScope, nodeStyles } from './WorkComposerNodes.js';
-import { QuickDescription } from './QuickDescription.js';
-import { WorkComposerMarkdown } from './WorkComposerMarkdown.js';
-import { matchWorkflowTemplate, workflowStages, workflowSummary } from '@fasrun/plugin-knowledge-common';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import {
-  executorUnavailable,
-  eligibleModels,
-  type WorkModel,
-  type WorkEffort,
-  isDocumentationGoal,
-  modelMatchesExecutor,
-  workExecutorModels,
-  workExecutorNames,
-  type WorkExecutor,
-  type WorkCreateOptions,
-  type WorkLaunch,
-} from '@fasrun/plugin-orchestration-common';
-import {
+  Textarea,
+  Checkbox,
   Input,
   ExecutionSpinner,
   ArrowLeft,
@@ -53,6 +29,34 @@ import {
   ChevronLeft,
   ChevronRight,
 } from '@fasrun/ui';
+import creation from './WorkCreate.module.css';
+import layoutStyles from './ComposerLayout.module.css';
+import wizardLayout from './ComposerWizard.module.css';
+import { AutopilotConfigSection } from '@fasrun/plugin-workflow-react';
+import {
+  AutopilotConfigSchema,
+  AutopilotPolicyCeilingSchema,
+  clampAutopilotConfigByPolicy,
+  type AutopilotConfig,
+} from '@fasrun/plugin-workflow-common';
+import { missingExecutorWarning, ComposerNodes, PoolScope } from './WorkComposerNodes.js';
+import { QuickDescription } from './QuickDescription.js';
+import { WorkComposerMarkdown } from './WorkComposerMarkdown.js';
+import { matchWorkflowTemplate, workflowStages, workflowSummary } from '@fasrun/plugin-knowledge-common';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  executorUnavailable,
+  eligibleModels,
+  type WorkModel,
+  type WorkEffort,
+  isDocumentationGoal,
+  modelMatchesExecutor,
+  workExecutorModels,
+  workExecutorNames,
+  type WorkExecutor,
+  type WorkCreateOptions,
+  type WorkLaunch,
+} from '@fasrun/plugin-orchestration-common';
 import type { CreateWorkPageProps, CreateWorkTypeOption, CreateWorkRepoOption } from './CreateWorkPage.js';
 import type { ModelCallMode } from './types.js';
 import {
@@ -62,9 +66,7 @@ import {
   ComposerStep,
   ComposerSummary,
   QuickRoute,
-  composerStyles,
 } from './WorkComposerLayout.js';
-import { workCreateStyles } from './work-create-styles.js';
 
 type Props = CreateWorkPageProps & { workTypes: readonly { value: CreateWorkTypeOption; label: string }[] };
 type Reference = WorkCreateOptions['references'][number];
@@ -137,18 +139,18 @@ function SourceActions({
   return (
     <div className="wc-source-actions">
       {children}
-      <button type="button" onClick={reload}>
+      <Button variant="rimless" embedded type="button" onClick={reload}>
         <svg aria-hidden="true" viewBox="0 0 24 24">
           <path d="M21 10a9 9 0 1 0 -1 7M21 4v6h-6" />
         </svg>
         刷新{label}列表
-      </button>
-      <button type="button" onClick={back}>
+      </Button>
+      <Button variant="rimless" embedded type="button" onClick={back}>
         <svg aria-hidden="true" viewBox="0 0 24 24">
           <path d="M20 7H4l4-4M4 17h16l-4 4" />
         </svg>
         切回站内直提
-      </button>
+      </Button>
     </div>
   );
 }
@@ -269,7 +271,9 @@ function Choice({
   testId?: string;
 }) {
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className={'choice-card' + (selected ? ' selected' : '')}
       disabled={!onClick && !selected}
@@ -283,7 +287,7 @@ function Choice({
         {title}
       </span>
       <span className="choice-card-desc">{children}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -326,12 +330,26 @@ function MachineChoices({
         <span className="field-label">执行机器</span>
         {(prev || next) && (
           <span>
-            <button type="button" aria-label="上一台执行机器" disabled={!prev} onClick={() => move(-1)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              aria-label="上一台执行机器"
+              disabled={!prev}
+              onClick={() => move(-1)}
+            >
               <ChevronLeft size={14} />
-            </button>
-            <button type="button" aria-label="下一台执行机器" disabled={!next} onClick={() => move(1)}>
+            </Button>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              aria-label="下一台执行机器"
+              disabled={!next}
+              onClick={() => move(1)}
+            >
               <ChevronRight size={14} />
-            </button>
+            </Button>
           </span>
         )}
       </div>
@@ -483,7 +501,7 @@ function WorkFields({
         <span className="field-label">
           {expanded ? (
             <>
-              工作标题 <span style={{ color: 'var(--fasrun-color-danger)' }}>*</span>
+              工作标题 <span className={creation['required']}>*</span>
             </>
           ) : (
             '标题'
@@ -506,7 +524,8 @@ function WorkFields({
           {expanded ? '目标与验收标准（Markdown）' : '描述'}
         </label>
         {editor ?? (
-          <textarea
+          <Textarea
+            embedded
             className="field-input"
             id="wc-goal"
             name="goal"
@@ -539,10 +558,9 @@ function EditWorkForm({
   const canSave = dirty && !busy && !!title.trim() && goal.length <= 4000;
   return (
     <>
-      <style>{workCreateStyles}</style>
       <form
         data-testid="edit-work-form"
-        className="fr-drawer-form wc-form"
+        className={['fr-drawer-form wc-form', creation['form']].join(' ')}
         data-fasrun-form=""
         aria-busy={!!busy}
         onSubmit={(event) => {
@@ -1465,21 +1483,25 @@ function NewWorkForm({
     <>
       <div className="seg-bar" role="group" aria-label="来源">
         {composer && (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className={'seg-tab' + (direct ? ' active' : '')}
             aria-pressed={direct}
             onClick={backToDirect}
           >
             站内直提
-          </button>
+          </Button>
         )}
         {sources.map(([value, label, Icon]) => {
           if (wizard && value === 'webhook') return null;
           const groupedRules = wizard && value === 'schedule';
           const active = !direct && (groupedRules ? ruleSource : kind === value);
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               key={value}
               aria-pressed={active}
@@ -1498,7 +1520,7 @@ function NewWorkForm({
             >
               {!composer && <Icon size={14} aria-hidden />}
               {groupedRules ? '定时 / Webhook 规则' : composer && value === 'ticket' ? '第三方工单' : label}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -1509,7 +1531,9 @@ function NewWorkForm({
           <div role="group" aria-label="工单平台">
             <div className="wc-ticket-platforms">
               {[...new Set([...providers, ...connected])].map((name) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={name}
                   disabled={!connected.includes(name)}
@@ -1528,18 +1552,20 @@ function NewWorkForm({
                   ) : (
                     ' · 未接入'
                   )}
-                </button>
+                </Button>
               ))}
             </div>
             {syncTickets && syncable.length > 0 && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="wc-ticket-sync"
                 disabled={loading || syncing}
                 onClick={() => void syncPlatform()}
               >
                 {syncing ? '同步中…' : '↻ 同步最新工单'}
-              </button>
+              </Button>
             )}
             {data?.canManageIntegrations && (
               <a className="wc-ticket-settings" href="/admin/integrations" target="_blank" rel="noreferrer">
@@ -1551,9 +1577,9 @@ function NewWorkForm({
           {platformLinks.length > 0 && !syncable.length && (
             <div>
               {provider === 'Linear' ? '请在扩展插件中同步 Linear 工单。' : '通过已授权入站事件更新工单。'}
-              <button type="button" onClick={reload}>
+              <Button variant="rimless" embedded type="button" onClick={reload}>
                 ↻ 刷新工单列表
-              </button>
+              </Button>
             </div>
           )}
           {disconnected ? (
@@ -1593,14 +1619,16 @@ function NewWorkForm({
                 {loading ? (
                   '正在加载仓库选项…'
                 ) : failed ? (
-                  <button type="button" onClick={reload}>
+                  <Button variant="rimless" embedded type="button" onClick={reload}>
                     重新加载
-                  </button>
+                  </Button>
                 ) : !shownTickets.length ? (
                   <span role="status">{tickets.length ? '没有匹配的工单' : provider + ' 暂无可关联工单'}</span>
                 ) : (
                   shownTickets.map((r) => (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       key={ruleKey(r)}
                       aria-pressed={reference?.id === r.id}
@@ -1613,7 +1641,7 @@ function NewWorkForm({
                       }}
                     >
                       {ticketLabel(r, repo)}
-                    </button>
+                    </Button>
                   ))
                 )}
               </div>
@@ -1631,7 +1659,9 @@ function NewWorkForm({
                   查看源工单 ↗
                 </a>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 onClick={() => {
                   setReference(undefined);
@@ -1640,12 +1670,12 @@ function NewWorkForm({
                 }}
               >
                 取消关联
-              </button>
+              </Button>
             </div>
           )}
           {canWriteback && (
             <label>
-              <input type="checkbox" checked={writeback} onChange={(e) => setWriteback(e.target.checked)} />
+              <Checkbox labelled checked={writeback} onChange={(e) => setWriteback(e.target.checked)} />
               状态与 PR 链接回写源工单
             </label>
           )}
@@ -1684,12 +1714,18 @@ function NewWorkForm({
                       </a>
                     )
                   : openAssistant && (
-                      <button className="wc-source-primary" type="button" onClick={openAssistant}>
+                      <Button
+                        variant="primary"
+                        embedded
+                        className="wc-source-primary"
+                        type="button"
+                        onClick={openAssistant}
+                      >
                         <svg aria-hidden="true" viewBox="0 0 24 24">
                           <path d="M14 4Q15 12 22 13Q15 14 14 22Q13 14 6 13Q13 12 14 4ZM5 2V8M2 5H8" />
                         </svg>
                         打开 AI 助手发起新对话 <kbd>⌘J</kbd>
-                      </button>
+                      </Button>
                     )}
               </SourceActions>
             </div>
@@ -1737,9 +1773,9 @@ function NewWorkForm({
             ))}
           </Select>
           {failed ? (
-            <button className="mini-chip" type="button" onClick={reload}>
+            <Button variant="rimless" embedded className="mini-chip" type="button" onClick={reload}>
               重新加载
-            </button>
+            </Button>
           ) : ruleSource ? (
             <div className="wc-rule-info" role="status">
               {loading ? (
@@ -1765,7 +1801,9 @@ function NewWorkForm({
                   </strong>
                   <span className="wc-excerpt">{selectedSource.excerpt || '暂无可引用的消息摘要'}</span>
                   {selectedSource.excerpt && (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       onClick={() => {
                         const summary = '> 对话摘要（仅作参考）\n> ' + selectedSource.excerpt!.replaceAll('\n', '\n> ');
@@ -1777,11 +1815,11 @@ function NewWorkForm({
                       }}
                     >
                       将对话摘要带入目标说明
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" onClick={reload}>
+                  <Button variant="rimless" embedded type="button" onClick={reload}>
                     ↻ 刷新对话列表
-                  </button>
+                  </Button>
                 </div>
               )}
               <div className="wc-chat-info">
@@ -1824,7 +1862,9 @@ function NewWorkForm({
             ) : failed ? (
               <>
                 选项加载失败，请重试。
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="mini-chip"
                   onClick={() => {
@@ -1833,12 +1873,14 @@ function NewWorkForm({
                   }}
                 >
                   重新加载
-                </button>
+                </Button>
               </>
             ) : reference && kind === 'ticket' ? (
               <>
                 <span>{reference.title}</span>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="mini-chip"
                   onClick={() => {
@@ -1847,7 +1889,7 @@ function NewWorkForm({
                   }}
                 >
                   取消关联
-                </button>
+                </Button>
               </>
             ) : (
               <>
@@ -1865,7 +1907,9 @@ function NewWorkForm({
                 {!reference && (
                   <span className="ticket-quick-chips">
                     {suggestions.slice(0, kind === 'ticket' ? 3 : 6).map((r) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         key={r.id}
                         className="mini-chip"
@@ -1873,7 +1917,7 @@ function NewWorkForm({
                         onClick={() => chooseReference(r)}
                       >
                         {r.label}
-                      </button>
+                      </Button>
                     ))}
                   </span>
                 )}
@@ -1941,7 +1985,9 @@ function NewWorkForm({
           <span className="field-label">工作类型</span>
           <div className="seg-bar" role="group" aria-label="工作类型" data-testid="create-work-type">
             {workTypes.map((t) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={t.value}
                 type="button"
                 className={'seg-tab' + (workType === t.value ? ' active' : '')}
@@ -1951,7 +1997,7 @@ function NewWorkForm({
                 }}
               >
                 {shortTypes[t.value]}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -1959,7 +2005,9 @@ function NewWorkForm({
           <span className="field-label">规格层级</span>
           <div className="seg-bar" role="group" aria-label="规格层级">
             {specLevels.map((l) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={l.id}
                 type="button"
                 data-testid={'create-work-level-' + l.id}
@@ -1973,7 +2021,7 @@ function NewWorkForm({
                 }}
               >
                 {quickLevel(l.id)}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -1983,7 +2031,9 @@ function NewWorkForm({
         {picked.length > 0 && (
           <div role="group" aria-label="已选引用" className="wc-context-chips">
             {picked.map(({ token, label }) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 key={token}
                 aria-pressed="true"
@@ -1991,7 +2041,7 @@ function NewWorkForm({
                 onClick={() => toggleReference(token)}
               >
                 {label} ×
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -2004,16 +2054,25 @@ function NewWorkForm({
             onChange={(e) => setRefQuery(e.target.value)}
           />
           {!filter && (currentSpecs?.length ?? 0) > 6 && (
-            <button type="button" className="mini-chip" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              className="mini-chip"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
               {expanded ? '收起' : '展开全部 ' + references.length + ' 项'}
-            </button>
+            </Button>
           )}
         </div>
         <div className="wc-context-chips" role="group" aria-label="可选引用">
           {visibleReferences
             .filter((r) => !selectedToken(r.token))
             .map(({ token, label }) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 key={token}
                 title={token}
@@ -2021,7 +2080,7 @@ function NewWorkForm({
                 onClick={() => toggleReference(token)}
               >
                 {label}
-              </button>
+              </Button>
             ))}
           {filter && !visibleReferences.length && '没有匹配的引用'}
           {currentSpecs === null
@@ -2122,9 +2181,9 @@ function NewWorkForm({
               .join(' → ')}
           </strong>
         </span>
-        <button type="button" className="mini-chip" disabled={loading} onClick={reload}>
+        <Button variant="rimless" embedded type="button" className="mini-chip" disabled={loading} onClick={reload}>
           {loading ? '刷新中…' : '↻ 刷新选项'}
-        </button>
+        </Button>
         {data?.canManageKnowledge && (
           <a href="/knowledge" target="_blank" rel="noreferrer">
             去知识与工作流调整{' '}
@@ -2210,8 +2269,9 @@ function NewWorkForm({
           <span>
             <strong>仅本次改用单一执行器</strong>默认关闭，打开后可临时覆盖为单一执行器与节点实报模型
           </span>
-          <input
-            type="checkbox"
+          <Checkbox
+            labelled
+
             role="switch"
             aria-label="仅本次改用单一执行器"
             checked={override}
@@ -2229,7 +2289,7 @@ function NewWorkForm({
             {data?.canManageKnowledge && <a href="/knowledge">前往知识与工作流调整</a>}
           </div>
           <label>
-            <input type="checkbox" checked={override} onChange={(event) => setOverride(event.currentTarget.checked)} />{' '}
+            <Checkbox labelled checked={override} onChange={(event) => setOverride(event.currentTarget.checked)} />{' '}
             仅本次改用单一执行器
           </label>
         </div>
@@ -2243,7 +2303,9 @@ function NewWorkForm({
             ).map((key) => {
               const reason = key === 'auto' ? undefined : executorUnavailable(poolNodes, nodeId, key, personal);
               return (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={key}
                   className={'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')}
@@ -2270,7 +2332,7 @@ function NewWorkForm({
                     : key === 'auto'
                       ? '按团队策略自动选择'
                       : workExecutorNames[key]}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -2374,9 +2436,16 @@ function NewWorkForm({
           <p className="field-note">
             {data?.knowledge.length ? '引用知识与工作流：' : '暂无可引用的知识条目'}
             {data?.knowledge.map((g) => (
-              <button key={g.id} type="button" className="knowledge-ref-btn" onClick={() => insertKnowledge(g.title)}>
+              <Button
+                variant="rimless"
+                embedded
+                key={g.id}
+                type="button"
+                className="knowledge-ref-btn"
+                onClick={() => insertKnowledge(g.title)}
+              >
                 「{g.title}」
-              </button>
+              </Button>
             ))}
           </p>
         )}
@@ -2413,10 +2482,17 @@ function NewWorkForm({
           工作流」中配置规格层级。
         </p>
       </div>
-      <button type="button" className="fr-form-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+      <Button
+        variant="rimless"
+        embedded
+        type="button"
+        className="fr-form-toggle"
+        aria-expanded={advanced}
+        onClick={() => setAdvanced(!advanced)}
+      >
         执行设置
         <ChevronDown size={14} />
-      </button>
+      </Button>
       {advanced && (
         <div className="two-col-fields">
           <label className="field-block">
@@ -2460,7 +2536,9 @@ function NewWorkForm({
         ).map(([value, title, detail]) => {
           const disabled = !data || !allowed.some((l) => (l === 'clarify') === (value === 'clarify_only'));
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={value}
               type="button"
               disabled={disabled}
@@ -2470,7 +2548,7 @@ function NewWorkForm({
             >
               <strong>{title}</strong>
               {detail}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -2617,13 +2695,11 @@ function NewWorkForm({
         )}
       </>
     );
-    const quickButton = { height: 29, fontSize: 12.5, padding: '0 10px', gap: 6 };
     const submitButton = (
       <Button
         type="submit"
-        size="sm"
+        size={isQuick ? 'md' : 'sm'}
         variant="primary"
-        style={isQuick ? quickButton : undefined}
         data-testid={edit ? 'edit-work-submit' : 'create-work-submit'}
         disabled={!!blocked}
       >
@@ -2641,11 +2717,10 @@ function NewWorkForm({
     const cancel = (
       <Button
         type="button"
-        size="sm"
+        size={isQuick ? 'md' : 'sm'}
         variant={isQuick ? 'default' : 'secondary'}
         disabled={busy}
         onClick={onCancel}
-        style={isQuick ? quickButton : undefined}
       >
         取消
       </Button>
@@ -2667,10 +2742,14 @@ function NewWorkForm({
     const machineLabel = locked && !saved ? '未记录节点策略' : (machine?.name ?? (nodeId ? '已指定节点' : '自动调度'));
     const lockedSummary = locked ? '配置已锁定' : undefined;
     return (
-      <div className={'composer-surface composer-' + composer} data-testid="page-create-work">
-        <style>{workCreateStyles + composerStyles + nodeStyles + (wizard ? wizardStyles : '')}</style>
+      <div
+        className={['composer-surface composer-' + composer, layoutStyles['surface'], wizardLayout['surface']].join(
+          ' ',
+        )}
+        data-testid="page-create-work"
+      >
         <form
-          className="wc-form"
+          className={['wc-form', creation['form']].join(' ')}
           data-fasrun-form=""
           data-testid={edit ? 'edit-work-form' : 'create-work-form'}
           aria-busy={!!busy}
@@ -2689,7 +2768,9 @@ function NewWorkForm({
                 <span className="wc-crumb">
                   {orgName} · {teamName}
                 </span>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="wc-link"
                   disabled={busy || loading}
@@ -2711,7 +2792,7 @@ function NewWorkForm({
                   >
                     <path d="M7 17 17 7M7 7h10v10" />
                   </svg>
-                </button>
+                </Button>
                 {close}
               </div>
               <div className="wc-quick-body" inert={!!busy} ref={body}>
@@ -2719,9 +2800,9 @@ function NewWorkForm({
                   {quick.clearRestored && (
                     <div className="wc-restored" role="status">
                       已恢复上次草稿 ·{' '}
-                      <button type="button" onClick={quick.clearRestored}>
+                      <Button variant="rimless" embedded type="button" onClick={quick.clearRestored}>
                         清空
-                      </button>
+                      </Button>
                     </div>
                   )}
                   <div className="wc-copy">
@@ -2857,7 +2938,7 @@ function NewWorkForm({
               </div>
               <div className="wc-actions">
                 <label>
-                  <input type="checkbox" checked={quick.keepOpen} onChange={quick.toggle} />{' '}
+                  <Checkbox labelled checked={quick.keepOpen} onChange={quick.toggle} />{' '}
                   <span>提交后继续发起下一条</span>
                 </label>
                 {cancel}
@@ -2888,18 +2969,18 @@ function NewWorkForm({
                 </div>
               ) : (
                 <div className="wc-page-title">
-                  <button type="button" onClick={onCancel}>
+                  <Button variant="rimless" embedded type="button" onClick={onCancel}>
                     <ArrowLeft size={14} aria-hidden /> 返回我的工作
-                  </button>
+                  </Button>
                   <h1>新建工作</h1>
                 </div>
               )}
               {wizard && carried && (
                 <div className="wc-carried" role="status">
                   已带入草稿 ·{' '}
-                  <button type="button" onClick={resetDraft}>
+                  <Button variant="rimless" embedded type="button" onClick={resetDraft}>
                     重置
-                  </button>
+                  </Button>
                 </div>
               )}
               <div className="wc-scroll" ref={body} inert={!!busy}>
@@ -3116,10 +3197,9 @@ function NewWorkForm({
   }
   return (
     <>
-      <style>{workCreateStyles}</style>
       <form
         data-testid="create-work-form"
-        className="fr-drawer-form wc-form"
+        className={['fr-drawer-form wc-form', creation['form']].join(' ')}
         data-fasrun-form=""
         onSubmit={submit}
         aria-busy={!!busy}
@@ -3185,7 +3265,9 @@ function NewWorkForm({
             </span>
           </div>
           <div className="footer-actions">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="wc-reset"
               disabled={busy}
@@ -3201,7 +3283,7 @@ function NewWorkForm({
               }
             >
               重置
-            </button>
+            </Button>
             <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
               取消
             </Button>

@@ -1,0 +1,497 @@
+@layer fasrun.page {
+  :global(.composer-surface) :global(.wc-form)[data-fasrun-form] :global(.wc-step-body) .scope {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    border: 1px solid var(--orch-line);
+    border-radius: 8px;
+    background: var(--fasrun-bg-canvas);
+    padding: 9px 11px;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-primary);
+    & > div {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    & button {
+      padding: 4px 10px;
+      color: var(--wizard-secondary, var(--orch-muted));
+      background: var(--orch-surface);
+      border: 1px solid var(--orch-line);
+      border-radius: 99px;
+      font: 400 var(--fasrun-font-size-2xs)/16px var(--fasrun-font-sans);
+    }
+    & button[aria-pressed='true'] {
+      background: var(--fasrun-brand-50);
+      border-color: var(--fasrun-brand-600);
+      color: var(--fasrun-brand-600);
+      font-weight: 600;
+    }
+  }
+
+  :global(.composer-wizard) :global(.wc-form)[data-fasrun-form] .placement {
+    --orch-ok: var(--fasrun-color-success);
+    --orch-bad: var(--fasrun-color-danger);
+    --orch-warn: var(--fasrun-color-warning);
+    --orch-ink: var(--fasrun-color-text-primary);
+    --orch-blue: var(--fasrun-brand-600);
+    --orch-soft: var(--fasrun-brand-50);
+    --orch-paper: var(--fasrun-bg-canvas);
+    --orch-info: var(--wizard-secondary);
+    --orch-hint: var(--wizard-hint);
+    font: 400 var(--fasrun-font-size-xs)/1.5 var(--fasrun-font-sans);
+    font-variant-numeric: tabular-nums;
+    & button {
+      background: none;
+      border: none;
+      font: inherit;
+      color: inherit;
+      padding: 0;
+    }
+    & button:hover:not(:disabled):not([aria-pressed='true']) {
+      background: var(--fasrun-bg-hover);
+    }
+    & button:disabled {
+      opacity: 0.58;
+      cursor: not-allowed;
+    }
+    & button[aria-pressed='true'] {
+      color: var(--orch-blue);
+      background: var(--orch-soft);
+      border-color: var(--orch-blue);
+    }
+    & > :global(.wc-stats) {
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    & > :global(.wc-stats) span {
+      font-size: var(--fasrun-font-size-2xs);
+      color: var(--orch-hint);
+    }
+    & :global(.wc-placement-options) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    & :global(.wc-placement-mode) {
+      min-width: 0;
+      text-align: left;
+      min-height: 64px;
+      padding: 10px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--orch-line);
+      color: var(--orch-info);
+      font-size: var(--fasrun-font-size-2xs);
+    }
+    & :global(.wc-placement-mode)[aria-pressed='true'] {
+      box-shadow: 0 0 0 1px var(--orch-blue);
+      color: var(--orch-info);
+    }
+    & :global(.wc-placement-mode) > span {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+      font-weight: 600;
+      font-size: var(--fasrun-font-size-xs);
+      margin-bottom: 4px;
+      color: var(--orch-ink);
+    }
+    & :global(.wc-placement-mode) strong {
+      font-family: var(--wizard-mono);
+      color: var(--orch-ink);
+    }
+    & small {
+      font-size: var(--fasrun-font-size-2xs);
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--orch-soft);
+      color: var(--orch-blue);
+      border: 1px solid var(--fasrun-brand-100);
+      white-space: nowrap;
+    }
+    & small[data-tone='ready'] {
+      color: var(--fasrun-color-success-text);
+      background: var(--fasrun-color-success-bg);
+      border-color: transparent;
+    }
+    & small[data-tone='missing'] {
+      color: var(--fasrun-color-danger-text);
+      background: var(--fasrun-color-danger-bg);
+      border-color: transparent;
+    }
+    & small[data-tone='full'] {
+      color: var(--fasrun-color-warning-text);
+      background: var(--fasrun-color-warning-bg);
+      border-color: transparent;
+    }
+    & :global(.wc-route),
+    & :global(.wc-pool) {
+      margin-top: 10px;
+    }
+    & :global(.wc-pool) {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--orch-line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--orch-surface);
+      color: var(--orch-info);
+    }
+    & :global(.wc-pool-tools),
+    & :global(.wc-pool-group),
+    & :global(.wc-pool-foot) {
+      background: var(--orch-paper);
+      border-bottom: 1px solid var(--orch-line);
+    }
+    & :global(.wc-pool-tools) {
+      padding: 9px 11px;
+      display: grid;
+      gap: 7px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & :global(.wc-pool-tools) > div,
+    & :global(.wc-pool-group),
+    & :global(.wc-pool-foot) {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    & :global(.wc-pool-search) {
+      position: relative;
+      flex: 1;
+      min-width: min(100%, 190px);
+    }
+    & :global(.wc-pool-search) svg {
+      position: absolute;
+      left: 9px;
+      top: 8px;
+      color: var(--orch-hint);
+    }
+    & :global(.wc-pool-search) input {
+      width: 100%;
+      padding: 0 8px 0 29px;
+    }
+    & :global(.wc-pool-tools) button:global(.fr-select)[role='combobox'] {
+      height: 29px;
+      min-height: 0;
+      font: 400 var(--fasrun-font-size-xs) var(--fasrun-font-sans);
+      background: var(--orch-surface);
+      color: var(--orch-ink);
+      border-radius: 7px;
+    }
+    & :global(.wc-pool-tools) button:global(.fr-select)[role='combobox'] {
+      width: auto;
+      padding-inline: 8px;
+      max-width: 100%;
+      gap: 6px;
+    }
+    & :global(.wc-pool-actions),
+    & :global(.wc-pool-tabs) {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    & :global(.wc-pool-tabs) {
+      border: 1px solid var(--orch-line);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+    & :global(.wc-pool-tabs) button {
+      padding: 4px 10px;
+      font: 500 var(--fasrun-font-size-xs)/normal var(--fasrun-font-sans);
+      border-radius: 6px;
+      display: flex;
+    }
+    & :global(.wc-pool-tabs) button[aria-pressed='true'] {
+      background: var(--orch-surface);
+      box-shadow: var(--fasrun-shadow-xs);
+      font-weight: 600;
+    }
+    & :global(.wc-pool-actions) :global(.wc-pool-tabs) {
+      padding: 2px;
+    }
+    & :global(.wc-pool-actions) :global(.wc-pool-tabs) button {
+      padding: 3px 6px;
+    }
+    & :global(.wc-pool-expand),
+    & :global(.wc-pool-idle) {
+      border: 1px solid var(--orch-line);
+      border-radius: 6px;
+      padding: 1px 8px;
+      font-size: var(--fasrun-font-size-2xs);
+      background: var(--orch-surface);
+      color: var(--orch-ink);
+      font-weight: 600;
+      min-height: 23px;
+    }
+    & :global(.wc-pool-idle) {
+      font-weight: 400;
+      border-radius: 20px;
+      padding: 3px 10px;
+      color: var(--orch-info);
+    }
+    & :global(.wc-pool-scroll) {
+      max-height: 280px;
+      overflow: auto;
+      overscroll-behavior: contain;
+      background: var(--orch-surface);
+      scroll-padding-top: 26px;
+    }
+    & :global(.wc-pool-scroll) > p {
+      text-align: center;
+      padding: 20px;
+    }
+    & :global(.wc-pool-group) {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 4px 11px;
+      font-size: var(--fasrun-font-size-2xs);
+      color: var(--orch-hint);
+      font-weight: 600;
+    }
+    & :global(.wc-pool-group) span,
+    & :global(.wc-pool-identity),
+    & :global(.wc-pool-load) {
+      font: 400 var(--fasrun-font-size-2xs)/normal var(--wizard-mono);
+    }
+    & :global(.wc-pool-node) {
+      width: 100%;
+      padding: 8px 11px;
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr) auto 86px;
+      align-items: center;
+      gap: 9px;
+      text-align: left;
+      line-height: normal;
+    }
+    & :global(.wc-pool-node):not(:last-child) {
+      border-bottom: 1px solid var(--orch-line);
+    }
+    & :global(.wc-pool-node):focus-visible {
+      outline-offset: -3px;
+    }
+    & :global(.wc-pool-node)[aria-pressed='true'] {
+      color: var(--orch-info);
+      background: var(--orch-soft);
+    }
+    & :global(.wc-pool-node):disabled {
+      opacity: 0.52;
+      background: var(--orch-paper);
+    }
+    & :global(.wc-pool-scroll) > section + section {
+      border-top: 1px solid var(--orch-line);
+    }
+    & :global(.wc-ring) {
+      height: 14px;
+      width: 14px;
+      display: grid;
+      place-items: center;
+      border: 1.5px solid var(--fasrun-border-strong);
+      border-radius: 50%;
+    }
+    & [aria-pressed='true'] > :global(.wc-ring) {
+      border-color: var(--orch-blue);
+    }
+    & [aria-pressed='true'] > :global(.wc-ring):before {
+      content: '';
+      height: 6px;
+      width: 6px;
+      border-radius: 50%;
+      background: var(--orch-blue);
+    }
+    & :global(.wc-pool-identity) {
+      color: var(--orch-hint);
+      min-width: 0;
+    }
+    & :global(.wc-pool-identity) small[data-tone='full'] {
+      font-family: var(--fasrun-font-sans);
+      line-height: 1.5;
+    }
+    & :global(.wc-pool-identity) > span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    & :global(.wc-pool-identity) > span:first-child:before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--orch-ok);
+    }
+    & :global(.wc-pool-name) {
+      color: var(--orch-ink);
+      font-size: var(--fasrun-font-size-xs);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & :global(.wc-pool-badges) {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    & :global(.wc-pool-badges) small {
+      font-size: var(--fasrun-font-size-2xs);
+      line-height: normal;
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+    & small[data-tone='normal'] {
+      background: var(--orch-paper);
+      border-color: var(--orch-line);
+      color: var(--orch-info);
+    }
+    & :global(.wc-pool-load) {
+      display: grid;
+      justify-items: end;
+      gap: 3px;
+    }
+    & :global(.wc-pool-load) span {
+      width: 58px;
+      height: 4px;
+      border-radius: 8px;
+      background: var(--orch-tint);
+    }
+    & :global(.wc-pool-load) i {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--orch-blue);
+    }
+    & [data-full='true'] :global(.wc-pool-load) i {
+      background: var(--orch-warn);
+    }
+    & [data-full='true'] :global(.wc-pool-identity) > span:first-child:before {
+      background: var(--orch-warn);
+    }
+    & :disabled :global(.wc-pool-identity) > span:first-child:before {
+      background: var(--fasrun-border-strong);
+    }
+    & :global(.wc-pool-foot) {
+      padding: 7px 11px;
+      border-top: 1px solid var(--orch-line);
+      border-bottom: none;
+      color: var(--orch-hint);
+      font-size: var(--fasrun-font-size-2xs);
+    }
+    & :global(.wc-pool-cards) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 9px 11px;
+    }
+    & :global(.wc-pool-cards) :global(.wc-pool-node) {
+      grid-template-columns: 16px minmax(0, 1fr);
+      border-radius: 8px;
+      border: 1px solid var(--orch-line);
+    }
+    & :global(.wc-pool-cards) :global(.wc-pool-node)[aria-pressed='true'] {
+      border-color: var(--orch-blue);
+    }
+    & :global(.wc-pool-cards) :global(.wc-pool-badges) {
+      grid-column: 1/-1;
+    }
+    & :global(.wc-pool-cards) :global(.wc-pool-load) {
+      display: flex;
+      grid-column: 1/-1;
+      align-items: center;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-pool-tools) {
+      padding: 12px 15px;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-pool-filters) {
+      justify-content: flex-start;
+      gap: 6px;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-pool-filters) button:global(.fr-select)[role='combobox'] {
+      height: 25px;
+      font-size: var(--fasrun-font-size-2xs);
+    }
+    & :global(.wc-pool-drawer) :global(.wc-pool-filters) > [role='status'] {
+      margin-left: auto;
+      color: var(--orch-hint);
+    }
+    & :global(.wc-pool-group) span {
+      font-weight: 600;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-stats) {
+      background: var(--orch-paper);
+      border-top: 1px solid var(--orch-line);
+      color: var(--orch-hint);
+      flex: none;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-stats) strong {
+      font: 600 var(--fasrun-font-size-xs) var(--wizard-mono);
+      color: var(--orch-ink);
+    }
+    & :global(.wc-placement-mode) {
+      overflow-wrap: anywhere;
+    }
+    & :global(.wc-placement-mode) small {
+      line-height: 15px;
+    }
+    & .scope {
+      margin-top: 9px;
+    }
+
+    & :global(.wc-pool-drawer) :global(.wc-pool) {
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      flex: 1;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-pool-scroll) {
+      max-height: none;
+      flex: 1;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-stats) {
+      padding: 10px 15px;
+    }
+    & :global(.wc-pool-drawer) :global(.wc-stats) button {
+      background: var(--orch-blue);
+      border-radius: 7px;
+      color: var(--fasrun-color-accent-contrast);
+      padding: 5px 10px;
+      flex: none;
+      font-weight: 600;
+    }
+    @container (max-width:940px) {
+      & :global(.wc-pool-node) {
+        grid-template-columns: 16px minmax(0, 1fr) 64px;
+      }
+      & :global(.wc-pool-badges) {
+        grid-row: 2;
+        grid-column: 2/-1;
+      }
+    }
+    @media (max-width: 720px) {
+      & :global(.wc-placement-options),
+      & :global(.wc-pool-cards) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & :global(.wc-pool-node) {
+        grid-template-columns: 16px minmax(0, 1fr) 64px;
+      }
+      & :global(.wc-pool-badges) {
+        grid-row: 2;
+        grid-column: 2/-1;
+      }
+      & :global(.wc-pool-tools) > :global(.wc-pool-tabs) button {
+        padding-inline: 6px;
+      }
+    }
+  }
+}

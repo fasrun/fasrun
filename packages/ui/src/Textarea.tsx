@@ -12,6 +12,8 @@ import { X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 
 export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
+  /** Let a surrounding editor own the input frame when no counter or clear button is needed. */
+  embedded?: boolean;
   clearable?: boolean;
   allowClear?: boolean;
   status?: 'error';
@@ -24,6 +26,7 @@ export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
 
 export function Textarea({
   ref,
+  embedded,
   allowClear,
   clearable = allowClear ?? false,
   autoSize,
@@ -58,41 +61,46 @@ export function Textarea({
     control.dispatchEvent(new Event('input', { bubbles: true }));
     control.focus();
   }
+  const control = (
+    <textarea
+      {...props}
+      data-fr-embedded={embedded || undefined}
+      disabled={context?.disabled || props.disabled}
+      name={props.name ?? context?.name}
+      aria-required={props['aria-required'] ?? context?.required}
+      id={props.id ?? context?.id}
+      ref={node}
+      rows={rows}
+      aria-invalid={(status ?? context?.status) === 'error' || props['aria-invalid']}
+      data-borderless={!bordered || undefined}
+      style={{
+        ...(autoSize
+          ? {
+              fieldSizing: 'content',
+              resize: 'none',
+              minHeight: 'calc(' + (typeof autoSize === 'object' ? (autoSize.minRows ?? rows) : rows) + 'lh + 16px)',
+              maxHeight:
+                typeof autoSize === 'object' && autoSize.maxRows
+                  ? 'calc(' + autoSize.maxRows + 'lh + 16px)'
+                  : undefined,
+            }
+          : {}),
+        ...style,
+      }}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (e.key === 'Enter' && !e.defaultPrevented && !e.nativeEvent.isComposing) onPressEnter?.(e);
+      }}
+      onChange={(e) => {
+        if (props.value === undefined) setDraft(e.currentTarget.value);
+        onChange?.(e);
+      }}
+    />
+  );
+  if (embedded && !showCount && !clearable) return control;
   return (
     <span className="fr-textarea" data-count={!!showCount || undefined} data-clearable={clearable || undefined}>
-      <textarea
-        {...props}
-        disabled={context?.disabled || props.disabled}
-        name={props.name ?? context?.name}
-        aria-required={props['aria-required'] ?? context?.required}
-        id={props.id ?? context?.id}
-        ref={node}
-        rows={rows}
-        aria-invalid={(status ?? context?.status) === 'error' || props['aria-invalid']}
-        data-borderless={!bordered || undefined}
-        style={{
-          ...(autoSize
-            ? {
-                fieldSizing: 'content',
-                resize: 'none',
-                minHeight: 'calc(' + (typeof autoSize === 'object' ? (autoSize.minRows ?? rows) : rows) + 'lh + 16px)',
-                maxHeight:
-                  typeof autoSize === 'object' && autoSize.maxRows
-                    ? 'calc(' + autoSize.maxRows + 'lh + 16px)'
-                    : undefined,
-              }
-            : {}),
-          ...style,
-        }}
-        onKeyDown={(e) => {
-          onKeyDown?.(e);
-          if (e.key === 'Enter' && !e.defaultPrevented && !e.nativeEvent.isComposing) onPressEnter?.(e);
-        }}
-        onChange={(e) => {
-          if (props.value === undefined) setDraft(e.currentTarget.value);
-          onChange?.(e);
-        }}
-      />
+      {control}
       {clearable && text && !props.disabled && !props.readOnly && (
         <button
           type="button"

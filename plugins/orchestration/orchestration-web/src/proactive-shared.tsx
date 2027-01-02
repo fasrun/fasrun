@@ -211,7 +211,9 @@ export function ModeSelector({
                 ? '仅组织管理员可确认自动接收'
                 : '';
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={mode}
               type="button"
               title={hint}
@@ -226,7 +228,7 @@ export function ModeSelector({
               }}
             >
               {modes[mode]}
-            </button>
+            </Button>
           );
         })}
       </div>

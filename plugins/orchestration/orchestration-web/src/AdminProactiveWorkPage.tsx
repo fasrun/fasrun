@@ -1,6 +1,6 @@
-import { Button, Input, Switch } from '@fasrun/ui';
+import { DataTable, Button, Input, Switch } from '@fasrun/ui';
+import proactive from './Proactive.module.css';
 import { AutomationPanel } from './AutomationPanel.js';
-import { proactiveStyles } from './proactive-styles.js';
 import {
   ModeSelector,
   modes,
@@ -87,7 +87,7 @@ function Governance({
       </div>
       <h2>团队策略</h2>
       <div className="config-data-list pw-team-summary">
-        <table aria-label="团队策略">
+        <DataTable aria-label="团队策略">
           <thead>
             <tr>
               {['团队', '团队设置', '实际生效', '启用规则', '待决定上限'].map((label) => (
@@ -108,7 +108,7 @@ function Governance({
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {!data.teams.length && <p>暂无团队</p>}
       </div>
     </>
@@ -123,8 +123,7 @@ export function AdminProactiveWorkPage({
   organizationTimezone = 'Asia/Shanghai',
 }: AdminProactiveWorkPageProps) {
   return (
-    <section className="pw-page" data-testid="page-admin-proactive">
-      <style>{proactiveStyles}</style>
+    <section className={['pw-page', proactive['page']].join(' ')} data-testid="page-admin-proactive">
       {(governance || !automation?.teamId) && <h1>{governance ? '主动工作治理' : '主动工作'}</h1>}
       {governance && (
         <a

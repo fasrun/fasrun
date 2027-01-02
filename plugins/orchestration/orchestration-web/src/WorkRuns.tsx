@@ -1,8 +1,8 @@
+import inspector from './Inspector.module.css';
+import { DataTable, Alert, Button, ExecutionSpinner, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { AutopilotRatchetView } from '@fasrun/plugin-workflow-react';
-import { Alert, Button } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
-import { ExecutionSpinner, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
@@ -119,7 +119,7 @@ export function WorkRuns({
         </div>
       </div>
       <div className="wi-run-table">
-        <table aria-label="执行记录">
+        <DataTable aria-label="执行记录">
           <thead>
             <tr>
               {[
@@ -146,9 +146,15 @@ export function WorkRuns({
               return (
                 <tr key={r.id}>
                   <td>
-                    <button className="wi-run-link" title={r.id} onClick={() => openRun(r.id)}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      className="wi-run-link"
+                      title={r.id}
+                      onClick={() => openRun(r.id)}
+                    >
                       {title}
-                    </button>
+                    </Button>
                   </td>
                   <td>
                     <span className="wi-kind" title={sourceLabel(r.modelSource)}>
@@ -164,10 +170,7 @@ export function WorkRuns({
                       <code title={machineTitle || machine}>{machine}</code>
                       <span className="wi-run-mode">· {mode}</span>
                     </div>
-                    <small
-                      style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
-                      title={runModel(r).description}
-                    >
+                    <small className={inspector['truncated']} title={runModel(r).description}>
                       {[runModel(r).description, r.modelSource && sourceLabel(r.modelSource)]
                         .filter(Boolean)
                         .join(' · ')}
@@ -186,7 +189,9 @@ export function WorkRuns({
                       : '—'}
                   </td>
                   <td>
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className="wi-open-terminal"
                       title={title + (waiting ? ' 去回答' : ' 执行器')}
                       aria-label={waiting ? '去回答' : '执行器'}
@@ -200,13 +205,13 @@ export function WorkRuns({
                           打开终端
                         </>
                       )}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
+        </DataTable>
       </div>
     </>
   );

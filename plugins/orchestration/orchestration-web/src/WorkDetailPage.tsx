@@ -1,13 +1,12 @@
-import { DecisionCard, ReviewCard, type WorkDecision } from './WorkListPanels.js';
-import { Badge } from './work-list-row.js';
-import { workListStyles } from './work-list-styles.js';
-import { workDetailStyles } from './work-detail-styles.js';
-import { useId, useState } from 'react';
 import {
+  StatusBadge,
+  DataTable,
+  Inline,
+  Stack,
   Input,
   ExecutionSpinner,
   Button,
-  Card,
+  SectionCard,
   CheckCircle2,
   CostDisplay,
   ExecutionStatusBadge,
@@ -18,6 +17,12 @@ import {
   ShieldCheck,
   TabularNumber,
 } from '@fasrun/ui';
+import sheet from './WorkDetailPage.module.css';
+import workList from './WorkList.module.css';
+import workDetail from './WorkDetail.module.css';
+import { DecisionCard, ReviewCard, type WorkDecision } from './WorkListPanels.js';
+import { Badge } from './work-list-row.js';
+import { useId, useState } from 'react';
 import type {
   DetailedWorkModel,
   ExecutionDetailModel,
@@ -83,11 +88,9 @@ export function WorkDetailPage({
 
   if (!work) {
     return (
-      <Card title="工作详情" testId="page-work-detail-empty">
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-          当前范围内没有可查看的工作项。
-        </p>
-      </Card>
+      <SectionCard title="工作详情" testId="page-work-detail-empty">
+        <p className={sheet['description']}>当前范围内没有可查看的工作项。</p>
+      </SectionCard>
     );
   }
 
@@ -134,16 +137,12 @@ export function WorkDetailPage({
     ['activity', '活动时间线', activity.length],
   ] as const;
   return (
-    <div className="wd" data-testid="page-work-detail">
-      <style>
-        {workListStyles}
-        {workDetailStyles}
-      </style>
+    <div className={['wd', workDetail['page']].join(' ')} data-testid="page-work-detail">
       <header>
-        <button className="wd-back" onClick={onBackToList}>
+        <Button variant="rimless" embedded className="wd-back" onClick={onBackToList}>
           ← 返回列表
-        </button>
-        <div className="wd-title wl">
+        </Button>
+        <div className={['wd-title wl', workList['list']].join(' ')}>
           <code>{work.key}</code>
           <h1 ref={overflowTooltip}>{work.title}</h1>
           <span className="wl-level">{work.autonomyLevel}</span>
@@ -152,7 +151,9 @@ export function WorkDetailPage({
       </header>
       <div role="tablist" aria-label="工作详情" className="wd-tabs" data-fasrun-page-tabs="">
         {tabs.map(([key, label, count], i) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={key}
             role="tab"
             id={prefix + key}
@@ -180,7 +181,7 @@ export function WorkDetailPage({
           >
             {renderContext ? ['规格', '计划', '执行', '评审', '活动'][i] : label}
             {!renderContext && count !== null && <span>{count}</span>}
-          </button>
+          </Button>
         ))}
       </div>
       <div role="tabpanel" id={prefix + 'panel'} aria-labelledby={prefix + activeTab} tabIndex={0}>
@@ -190,7 +191,7 @@ export function WorkDetailPage({
         )}
         {activeTab === 'spec' && (
           <section data-testid="work-tab-spec">
-            <div className="wl wd-focus">
+            <div className={['wl wd-focus', workList['list']].join(' ')}>
               {decision ? (
                 <DecisionCard
                   key={decision.id}
@@ -204,9 +205,9 @@ export function WorkDetailPage({
                 latest && (
                   <div className="wl-focus" data-tone={work.status}>
                     <strong>{latest.code} · 最新执行</strong> <ExecutionStatusBadge status={latest.status} />
-                    <button className="wl-btn" onClick={() => setActiveTab('executions')}>
+                    <Button variant="rimless" embedded className="wl-btn" onClick={() => setActiveTab('executions')}>
                       查看执行记录
-                    </button>
+                    </Button>
                   </div>
                 )
               )}
@@ -284,7 +285,9 @@ export function WorkDetailPage({
                     })
                     .join('、') || '无'}
                   {step.dataRefs.map((ref) => (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       key={ref.refId}
                       className="wd-ref"
                       title={
@@ -297,7 +300,7 @@ export function WorkDetailPage({
                       onClick={() => handleInspectRef(ref.refId, ref.previewSummary)}
                     >
                       <Eye size={13} /> {ref.label} · {ref.refId}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 {canReadDataRef &&
@@ -330,28 +333,32 @@ export function WorkDetailPage({
             {latest && (
               <div className="wd-row wd-tools">
                 {canViewLogs && work.latestTraceId && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="wd-back"
                     data-testid="work-detail-open-trace-btn"
                     onClick={() => actions.onOpenTraceForWork?.(work.id, work.latestTraceId, work.teamId)}
                   >
                     查看调用链
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="wd-back"
                   data-testid="work-detail-open-latest-exec-btn"
                   onClick={() => actions.onOpenExecutionDetail?.(latest.id)}
                 >
                   进入最新执行
-                </button>
+                </Button>
               </div>
             )}
             {!workExecutions.length ? (
               <p>暂无执行记录</p>
             ) : (
               <div className="wd-card wd-table">
-                <table aria-label="执行记录">
+                <DataTable aria-label="执行记录">
                   <thead>
                     <tr>
                       {['执行编号', '状态', '执行器 · 节点', '耗时', '成本'].map((label) => (
@@ -363,12 +370,14 @@ export function WorkDetailPage({
                     {workExecutions.map((exec) => (
                       <tr key={exec.id} data-testid={'work-exec-row-' + exec.code}>
                         <td>
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             data-testid={'open-exec-' + exec.code}
                             onClick={() => actions.onOpenExecutionDetail?.(exec.id)}
                           >
                             {exec.code}
-                          </button>
+                          </Button>
                         </td>
                         <td>
                           <ExecutionStatusBadge status={exec.status} />
@@ -389,7 +398,7 @@ export function WorkDetailPage({
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
             {latest && canViewLogs && (
@@ -448,17 +457,8 @@ export function WorkDetailPage({
                     风险分 {pr.riskScore} · {{ high: '高风险', medium: '中风险', low: '低风险' }[pr.riskLevel]}
                   </div>
                   {/* Separation of duties notice */}
-                  <div
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      fontSize: '12px',
-                      color: 'var(--fasrun-color-text-secondary)',
-                    }}
-                  >
-                    <ShieldCheck size={13} aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+                  <div className={sheet['scope']}>
+                    <ShieldCheck size={13} aria-hidden="true" className={sheet['shieldcheck']} />
                     触发人 <strong>{pr.triggerMemberName}</strong> 不可单独批准 · 独立评审人（至少 1 位）：
                     <strong>{pr.independentReviewers.join('、')}</strong> · 合并审批人：
                     <strong>{pr.mergeApprover}</strong>
@@ -466,19 +466,8 @@ export function WorkDetailPage({
 
                   {/* M5 Deterministic Floor + AI Review Delta Breakdown (R-orchestration-012) */}
                   {pr.deterministicFloor !== undefined ? (
-                    <div
-                      data-testid={`review-risk-breakdown-${pr.prNumber}`}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--fasrun-radius, 3px)',
-                        backgroundColor: 'var(--fasrun-color-surface)',
-                        border: '1px solid var(--fasrun-color-border)',
-                        display: 'grid',
-                        gap: '6px',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                    <div data-testid={`review-risk-breakdown-${pr.prNumber}`} className={sheet['mergeRule']}>
+                      <Inline gap="3" wrap align="center">
                         <span>
                           确定性信号下限：
                           <strong>
@@ -497,105 +486,62 @@ export function WorkDetailPage({
                             <TabularNumber value={pr.riskScore} />
                           </strong>
                           {pr.autoMergeRule?.maxRiskThreshold !== undefined ? (
-                            <span style={{ color: 'var(--fasrun-color-text-muted)' }}>
+                            <span className={sheet['label']}>
                               {' '}
                               / 自动合并阈值 &lt; <TabularNumber value={pr.autoMergeRule.maxRiskThreshold} />
                             </span>
                           ) : null}
                         </span>
-                        <span style={{ color: 'var(--fasrun-color-text-muted)' }}>
+                        <span className={sheet['label']}>
                           AI 评审意见不计为人工批准 · 严重阻断：
                           <TabularNumber value={pr.aiBlockingIssuesCount ?? 0} /> 项
                         </span>
-                      </div>
+                      </Inline>
                       {pr.fasfileReviewRulesApplied && pr.fasfileReviewRulesApplied.length > 0 ? (
-                        <div style={{ color: 'var(--fasrun-color-text-secondary)' }}>
+                        <div className={sheet['caption']}>
                           已执行 Fasfile 专门评审规则：{pr.fasfileReviewRulesApplied.join('、')}
                         </div>
                       ) : null}
                       {pr.autoMergeRule?.guardReason ? (
-                        <div style={{ color: 'var(--fasrun-color-warning)', fontWeight: 600 }}>
-                          强人工拦截守卫：{pr.autoMergeRule.guardReason}
-                        </div>
+                        <div className={sheet['guardReason']}>强人工拦截守卫：{pr.autoMergeRule.guardReason}</div>
                       ) : null}
                     </div>
                   ) : null}
 
                   {/* Risk signals & Auto-merge rule */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                  <Inline gap="2" wrap align="center">
                     {pr.riskSignals.map((sig) => (
-                      <span
+                      <StatusBadge
                         key={sig.name}
-                        style={{
-                          fontSize: '12px',
-                          padding: '3px 8px',
-                          borderRadius: 'var(--fasrun-radius, 3px)',
-                          backgroundColor:
-                            sig.level === 'ok'
-                              ? 'var(--fasrun-color-success-bg)'
-                              : sig.level === 'warn'
-                                ? 'var(--fasrun-color-warning-bg)'
-                                : 'var(--fasrun-color-danger-bg)',
-                          color:
-                            sig.level === 'ok'
-                              ? 'var(--fasrun-color-success)'
-                              : sig.level === 'warn'
-                                ? 'var(--fasrun-color-warning)'
-                                : 'var(--fasrun-color-danger)',
-                        }}
+                        tone={sig.level === 'ok' ? 'success' : sig.level === 'warn' ? 'warning' : 'danger'}
                       >
                         {sig.name}：{sig.value}
-                      </span>
+                      </StatusBadge>
                     ))}
                     {pr.autoMergeRule ? (
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                      <span className={sheet['ruleName']}>
                         放行规则：{pr.autoMergeRule.ruleName}（{pr.autoMergeRule.ruleVersion}，风险分{' '}
                         <TabularNumber value={pr.riskScore} /> ·{' '}
                         {pr.autoMergeRule.decision === 'auto_eligible' ? '允许低风险自动合并' : '需人工审批合并'}）
                       </span>
                     ) : null}
-                  </div>
+                  </Inline>
 
                   {/* External checks & Execution scope verification */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
-                      paddingTop: '8px',
-                      borderTop: '1px solid var(--fasrun-color-border)',
-                      fontSize: '12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  <div className={sheet['checks']}>
+                    <div className={sheet['checkList']}>
                       {pr.externalChecks.map((chk) => (
-                        <span
+                        <StatusBadge
                           key={chk.name}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '2px 7px',
-                            borderRadius: 'var(--fasrun-radius, 3px)',
-                            backgroundColor:
-                              chk.status === 'passed'
-                                ? 'var(--fasrun-color-success-bg)'
-                                : chk.status === 'warn'
-                                  ? 'var(--fasrun-color-warning-bg)'
-                                  : chk.status === 'running'
-                                    ? 'var(--fasrun-color-info-bg)'
-                                    : 'var(--fasrun-color-danger-bg)',
-                            color:
-                              chk.status === 'passed'
-                                ? 'var(--fasrun-color-success)'
-                                : chk.status === 'warn'
-                                  ? 'var(--fasrun-color-warning)'
-                                  : chk.status === 'running'
-                                    ? 'var(--fasrun-color-info)'
-                                    : 'var(--fasrun-color-danger)',
-                          }}
+                          tone={
+                            chk.status === 'passed'
+                              ? 'success'
+                              : chk.status === 'warn'
+                                ? 'warning'
+                                : chk.status === 'running'
+                                  ? 'primary'
+                                  : 'danger'
+                          }
                         >
                           <span>
                             {chk.status === 'running' && <ExecutionSpinner inline />}
@@ -610,28 +556,17 @@ export function WorkDetailPage({
                             ){chk.summary ? ` · ${chk.summary}` : ''}
                           </span>
                           {chk.detailsUrl ? (
-                            <a
-                              href={chk.detailsUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: 'inherit', fontWeight: 600, textDecoration: 'underline' }}
-                            >
+                            <a href={chk.detailsUrl} target="_blank" rel="noreferrer" className={sheet['detailsLink']}>
                               详情 ↗
                             </a>
                           ) : null}
-                        </span>
+                        </StatusBadge>
                       ))}
                     </div>
                     <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        color: pr.executionScopeCheck.passed
-                          ? 'var(--fasrun-color-success)'
-                          : 'var(--fasrun-color-danger)',
-                        fontWeight: 600,
-                      }}
+                      className={[sheet['scopeCheck'], pr.executionScopeCheck.passed && sheet['passed']]
+                        .filter(Boolean)
+                        .join(' ')}
                     >
                       <CheckCircle2 size={13} aria-hidden="true" />
                       <span>执行范围核对：{pr.executionScopeCheck.summary}</span>
@@ -643,9 +578,13 @@ export function WorkDetailPage({
           </section>
         )}
       </div>
-      {/* Completed-Work Lightweight Feedback Card (R-insight-005.S2, TC-UI-008) */}
+      {/* Completed-Work Lightweight Feedback SectionCard (R-insight-005.S2, TC-UI-008) */}
       {work.status === 'completed' && (actions.onSubmitWorkFeedback || work.feedback) ? (
-        <Card title="工作反馈" subtitle="反馈用于团队复盘，备注不会用于产品使用分析。" testId="work-feedback-card">
+        <SectionCard
+          title="工作反馈"
+          subtitle="反馈用于团队复盘，备注不会用于产品使用分析。"
+          testId="work-feedback-card"
+        >
           {(() => {
             const effectiveFeedback =
               work.feedback ??
@@ -663,15 +602,7 @@ export function WorkDetailPage({
                 <div
                   role="status"
                   data-testid="work-feedback-submitted-banner"
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    backgroundColor: 'var(--fasrun-color-success-bg)',
-                    color: 'var(--fasrun-color-success)',
-                    fontSize: '13px',
-                    display: 'grid',
-                    gap: '4px',
-                  }}
+                  className={sheet['work-feedback-submitted-banner']}
                 >
                   <strong>
                     已收到工作反馈：{effectiveFeedback.rating === 'satisfied' ? '满意' : '不满意'}（仅枚举评分已写入
@@ -684,7 +615,7 @@ export function WorkDetailPage({
 
             return (
               <form
-                style={{ display: 'grid', gap: '10px' }}
+                className={sheet['form']}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const trimmed = feedbackComment.trim();
@@ -692,7 +623,7 @@ export function WorkDetailPage({
                   actions.onSubmitWorkFeedback?.(work.id, feedbackRating, trimmed);
                 }}
               >
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} role="group" aria-label="满意度选择">
+                <div className={sheet['satisfaction']} role="group" aria-label="满意度选择">
                   <Button
                     type="button"
                     variant={feedbackRating === 'satisfied' ? 'primary' : 'secondary'}
@@ -711,11 +642,8 @@ export function WorkDetailPage({
                   </Button>
                 </div>
 
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label
-                    htmlFor={`work-feedback-comment-${work.id}`}
-                    style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}
-                  >
+                <Stack gap="1">
+                  <label htmlFor={`work-feedback-comment-${work.id}`} className={sheet['field']}>
                     一句话补充说明（可选，最多 500 字，仅用于复盘与洞察）
                   </label>
                   <Input
@@ -727,7 +655,7 @@ export function WorkDetailPage({
                     onChange={(e) => setFeedbackComment(e.target.value)}
                     placeholder="例如：规格评审准确，低风险自动合并节省了等待时间"
                   />
-                </div>
+                </Stack>
 
                 <div>
                   <Button type="submit" variant="primary" data-testid="work-feedback-submit-btn">
@@ -737,7 +665,7 @@ export function WorkDetailPage({
               </form>
             );
           })()}
-        </Card>
+        </SectionCard>
       ) : null}
     </div>
   );

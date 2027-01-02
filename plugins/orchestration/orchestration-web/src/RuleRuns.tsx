@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, ConfigSkeleton, Empty, Select, SlideOverDrawer, Tag } from '@fasrun/ui';
+import { Alert, Button, ConfigSkeleton, Empty, FilterBar, Select, DetailDrawer, Tag } from '@fasrun/ui';
 import { ProactiveRuleRunStepSchema, type ProactiveRuleRun } from '@fasrun/plugin-orchestration-common';
 import { formatTime } from './proactive-shared.js';
 import type { AutomationApi } from './AutomationPanel.js';
@@ -87,14 +87,18 @@ export function RuleRuns({
     };
   }, [ruleId, filter, load, revision]);
   return (
-    <SlideOverDrawer title="触发记录" size="md" onClose={close}>
+    <DetailDrawer mask title="触发记录" size="medium" onClose={close}>
       <div className="pw-form">
-        <Select aria-label="决策结果" value={filter} onValueChange={set}>
-          <option value="all">全部</option>
-          <option value="converted">已转工作</option>
-          <option value="observed">仅观察</option>
-          <option value="blocked">被拦截或未命中</option>
-        </Select>
+        <FilterBar
+          filters={
+            <Select aria-label="决策结果" value={filter} onValueChange={set}>
+              <option value="all">全部</option>
+              <option value="converted">已转工作</option>
+              <option value="observed">仅观察</option>
+              <option value="blocked">被拦截或未命中</option>
+            </Select>
+          }
+        />
         {error ? (
           <Alert tone="danger">
             无法加载触发记录，请检查团队权限。<Button onClick={() => refresh((n) => n + 1)}>重试</Button>
@@ -122,7 +126,7 @@ export function RuleRuns({
           ))
         )}
       </div>
-    </SlideOverDrawer>
+    </DetailDrawer>
   );
 }
 

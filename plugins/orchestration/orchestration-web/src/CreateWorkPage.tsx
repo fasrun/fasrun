@@ -1,11 +1,24 @@
+import sheet from './CreateWorkPage.module.css';
+import {
+  Grid,
+  Radio,
+  Textarea,
+  Inline,
+  Input,
+  Select,
+  Button,
+  SectionCard,
+  CostDisplay,
+  Plus,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
 import type { PreviewVerification } from '@fasrun/plugin-workflow-react';
 import type { AutopilotConfig } from '@fasrun/plugin-workflow-common';
 import type { WorkCreateOptions, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import { WorkCreateDrawer } from './WorkCreateDrawer.js';
-import { Input, Select } from '@fasrun/ui';
 // B6 Create Work Form Page aligned with 1.6 Figma prototype & R-orchestration-010 (SF-8 T010, D-9, TC-UI-005).
 import { useState, type FormEvent } from 'react';
-import { Button, Card, CostDisplay, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import type { ModelCallMode } from './types.js';
 
 export type CreateWorkTypeOption = 'feature' | 'bug' | 'maintenance' | 'exploration';
@@ -228,10 +241,10 @@ function StandaloneWorkPage({
   };
 
   const typeField = (
-    <label className="field-group field-label" style={labelStyle}>
+    <label className={'field-group field-label ' + sheet['label']}>
       <span>工作类型</span>
       <Select
-        className="field-select"
+        className={'field-select ' + sheet['input']}
         aria-label="工作类型"
         data-testid="create-work-type"
         value={workType}
@@ -239,7 +252,6 @@ function StandaloneWorkPage({
           setWorkType(selectedValue as CreateWorkTypeOption);
           onDraftChange?.();
         }}
-        style={inputStyle}
       >
         {WORK_TYPE_OPTIONS.map((opt) => (
           <option key={opt.value} value={opt.value}>
@@ -251,11 +263,11 @@ function StandaloneWorkPage({
   );
   const settings = (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-        <label className="field-group field-label" style={labelStyle}>
+      <Grid gap="3" minItemWidth={220}>
+        <label className={'field-group field-label ' + sheet['label']}>
           <span>工作流</span>
           <Select
-            className="field-select"
+            className={'field-select ' + sheet['input']}
             aria-label="工作流"
             data-testid="create-work-process"
             value={processTemplateKey}
@@ -263,7 +275,6 @@ function StandaloneWorkPage({
               setProcessTemplateKey(selectedValue);
               onDraftChange?.();
             }}
-            style={inputStyle}
           >
             {(processOptions ?? PROCESS_TEMPLATES).map((tpl) => (
               <option key={tpl.key} value={tpl.key}>
@@ -273,16 +284,15 @@ function StandaloneWorkPage({
           </Select>
         </label>
 
-        <label className="field-group field-label" style={labelStyle}>
+        <label className={'field-group field-label ' + sheet['label']}>
           <span>自主等级（组织上限：{orgMaxAutonomyLevel}）</span>
           <Select
-            className="field-select"
+            className={'field-select ' + sheet['input']}
             aria-label="自主等级"
             data-testid="create-work-autonomy"
             disabled={!!processOptions}
             value={autonomyLevel}
             onValueChange={(selectedValue) => setAutonomyLevel(selectedValue as CreateWorkAutonomyLevel)}
-            style={inputStyle}
           >
             <option value="L1">L1 — 每步人工确认</option>
             <option value="L2">L2 — 规格与合并人工把关（推荐）</option>
@@ -290,7 +300,7 @@ function StandaloneWorkPage({
           </Select>
         </label>
 
-        <label className="field-group field-label" style={labelStyle}>
+        <label className={'field-group field-label ' + sheet['label']}>
           <span>最大重规划次数</span>
           <Input
             type="number"
@@ -299,32 +309,18 @@ function StandaloneWorkPage({
             data-testid="create-work-max-replans"
             value={maxReplans}
             onChange={(e) => setMaxReplans(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
-            style={{ fontFamily: 'var(--fasrun-font-mono)' }}
+            className={sheet['create-work-max-replans']}
           />
         </label>
-      </div>
+      </Grid>
 
-      <fieldset
-        style={{
-          border: '1px solid var(--fasrun-color-border)',
-          borderRadius: 'var(--fasrun-radius, 3px)',
-          padding: '12px',
-        }}
-      >
-        <legend
-          style={{
-            fontSize: '12px',
-            fontWeight: 600,
-            padding: '0 6px',
-            color: 'var(--fasrun-color-text-secondary)',
-          }}
-        >
-          模型调用方式与费用口径
-        </legend>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
-          <label style={radioCardStyle(callMode === 'team_api')}>
-            <input
-              type="radio"
+      <fieldset className={sheet['fieldset']}>
+        <legend className={sheet['legend']}>模型调用方式与费用口径</legend>
+        <div className={sheet['columns']}>
+          <label className={sheet['callMode']}>
+            <Radio
+              labelled
+
               name="callMode"
               value="team_api"
               data-testid="create-work-callmode-team"
@@ -332,16 +328,15 @@ function StandaloneWorkPage({
               onChange={() => setCallMode('team_api')}
             />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '13px' }}>团队 API（TokenHub 预算计费）</div>
-              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
-                按实际用量计费
-              </div>
+              <div className={sheet['callModeName']}>团队 API（TokenHub 预算计费）</div>
+              <div className={sheet['caption']}>按实际用量计费</div>
             </div>
           </label>
 
-          <label style={radioCardStyle(callMode === 'personal_subscription')}>
-            <input
-              type="radio"
+          <label className={sheet['callMode']}>
+            <Radio
+              labelled
+
               name="callMode"
               value="personal_subscription"
               data-testid="create-work-callmode-personal"
@@ -349,8 +344,8 @@ function StandaloneWorkPage({
               onChange={() => setCallMode('personal_subscription')}
             />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '13px' }}>本机个人订阅（不计金额）</div>
-              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
+              <div className={sheet['callModeName']}>本机个人订阅（不计金额）</div>
+              <div className={sheet['caption']}>
                 费用口径：
                 <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额" />
               </div>
@@ -363,54 +358,24 @@ function StandaloneWorkPage({
   const alerts = (
     <>
       {autonomyExceedsOrg ? (
-        <div
-          role="alert"
-          data-testid="create-work-autonomy-warning"
-          style={{
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            fontWeight: 500,
-          }}
-        >
+        <div role="alert" data-testid="create-work-autonomy-warning" className={sheet['create-work-autonomy-warning']}>
           当前所选自主等级 {autonomyLevel} 超出组织安全上限 {orgMaxAutonomyLevel}，无法提交。
         </div>
       ) : null}
 
       {errorMessage ? (
-        <div
-          role="alert"
-          data-testid="create-work-error"
-          style={{
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-          }}
-        >
+        <div role="alert" data-testid="create-work-error" className={sheet['create-work-error']}>
           {errorMessage}
         </div>
       ) : null}
     </>
   );
   return (
-    <div data-testid="page-create-work" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        data-fasrun-page-actions=""
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
+    <div data-testid="page-create-work" className={sheet['page-create-work']}>
+      <header data-fasrun-page-actions="" className={sheet['header']}>
         <div>
-          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>发起工作</h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
+          <h1 className={sheet['title']}>发起工作</h1>
+          <p className={sheet['description']}>
             {orgName} · 通过工作台直接创建新工作，提交即签发当前触发成员的不可变授权记录
           </p>
         </div>
@@ -423,15 +388,15 @@ function StandaloneWorkPage({
         onSubmit={handleSubmit}
         data-fasrun-form=""
         data-testid="create-work-form"
-        style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
+        className={sheet['page-create-work']}
       >
-        <Card title="1. 归属与工作目标" subtitle="选择负责团队、目标仓库与工作类型">
-          <div style={{ display: 'grid', gap: '14px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-              <label className="field-group field-label" style={labelStyle}>
+        <SectionCard title="1. 归属与工作目标" subtitle="选择负责团队、目标仓库与工作类型">
+          <div className={sheet['fields']}>
+            <Grid gap="3" minItemWidth={220}>
+              <label className={'field-group field-label ' + sheet['label']}>
                 <span>所属团队</span>
                 <Select
-                  className="field-select"
+                  className={'field-select ' + sheet['input']}
                   aria-label="所属团队"
                   data-testid="create-work-team"
                   value={teamId}
@@ -440,7 +405,6 @@ function StandaloneWorkPage({
                     const first = repos.find((r) => r.teamId === selectedValue);
                     if (first) handleRepoChange(first.repo, selectedValue);
                   }}
-                  style={inputStyle}
                 >
                   {teams.map((t) => (
                     <option key={t.teamId} value={t.teamId}>
@@ -450,15 +414,14 @@ function StandaloneWorkPage({
                 </Select>
               </label>
 
-              <label className="field-group field-label" style={labelStyle}>
+              <label className={'field-group field-label ' + sheet['label']}>
                 <span>目标仓库</span>
                 <Select
-                  className="field-select"
+                  className={'field-select ' + sheet['input']}
                   aria-label="目标仓库"
                   data-testid="create-work-repo"
                   value={repo}
                   onValueChange={(selectedValue) => handleRepoChange(selectedValue)}
-                  style={inputStyle}
                 >
                   {repos
                     .filter((r) => !r.teamId || r.teamId === teamId)
@@ -471,9 +434,9 @@ function StandaloneWorkPage({
               </label>
 
               {typeField}
-            </div>
+            </Grid>
 
-            <label className="field-group field-label" style={labelStyle}>
+            <label className={'field-group field-label ' + sheet['label']}>
               <span>工作标题</span>
               <Input
                 type="text"
@@ -487,52 +450,39 @@ function StandaloneWorkPage({
               />
             </label>
 
-            <label className="field-group field-label" style={labelStyle}>
+            <label className={'field-group field-label ' + sheet['label']}>
               <span>目标与验收说明</span>
-              <textarea
+              <Textarea
+                embedded
                 rows={4}
-                className="field-input"
+                className={'field-input ' + sheet['create-work-goal']}
                 name="goal"
                 maxLength={4000}
                 data-testid="create-work-goal"
                 placeholder="描述业务背景、约束条件与可验证的完成标准（先规格后代码）"
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
-                style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
               />
             </label>
           </div>
-        </Card>
+        </SectionCard>
 
-        <Card title="2. 工作流、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
-          <div style={{ display: 'grid', gap: '14px' }}>
+        <SectionCard
+          title="2. 工作流、自主等级与模型调用方式"
+          subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束"
+        >
+          <div className={sheet['fields']}>
             {settings}
 
             {alerts}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '12px',
-                  color: 'var(--fasrun-color-text-muted)',
-                }}
-              >
+            <Inline gap="3" wrap justify="space-between" align="center">
+              <span className={sheet['policyNotice']}>
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span>
                   重规划上限 <TabularNumber value={maxReplans} /> 次 · 严格按当前成员授权边界执行
                 </span>
               </span>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <Inline gap="2">
                 <Button variant="secondary" onClick={onCancel}>
                   取消
                 </Button>
@@ -540,34 +490,11 @@ function StandaloneWorkPage({
                   <Plus size={14} aria-hidden="true" />
                   <span>创建并启动工作</span>
                 </Button>
-              </div>
-            </div>
+              </Inline>
+            </Inline>
           </div>
-        </Card>
+        </SectionCard>
       </form>
     </div>
   );
-}
-
-const labelStyle: React.CSSProperties = {
-  marginBottom: 0,
-  color: 'var(--fasrun-color-text-primary)',
-};
-
-const inputStyle: React.CSSProperties = {
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-};
-
-function radioCardStyle(active: boolean): React.CSSProperties {
-  return {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '10px',
-    padding: '10px 12px',
-    borderRadius: 'var(--fasrun-radius, 3px)',
-    border: `1px solid ${active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-border)'}`,
-    backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'var(--fasrun-color-surface)',
-    cursor: 'pointer',
-  };
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { RuleRuns } from './RuleRuns.js';
 import { AutomationPanel, type AutomationApi, type Catalog } from './AutomationPanel.js';
 import type { ProactiveDryRun } from '@fasrun/plugin-orchestration-common';
@@ -3442,7 +3443,8 @@ it('includes pending tasks in action needed with warning styles even without an 
     const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.startsWith('待我处理'));
     act(() => button!.click());
     expect(container.querySelector('[data-testid=work-row-WRK-1007]')?.textContent).toContain('任务待续');
-    const css = container.querySelector('style')?.textContent;
+    expect(container.querySelector('style')).toBeNull();
+    const css = readFileSync(import.meta.dirname + '/WorkList.module.css', 'utf8').replace(/["']/g, '');
     expect(css).toContain('[data-state=task_pending]');
     expect(css).toContain('[data-fasrun-status=task_pending]');
   } finally {

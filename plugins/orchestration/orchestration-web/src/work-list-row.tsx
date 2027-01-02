@@ -38,7 +38,7 @@ export function StatusGlyph({ status }: { status: string }) {
       strokeLinejoin="round"
     >
       {status === 'cancelled' ? (
-        <g stroke="currentColor" strokeWidth="1.6" style={{ color: 'var(--fasrun-color-text-muted)' }}>
+        <g stroke="currentColor" strokeWidth="1.6" color="var(--fasrun-color-text-muted)">
           <circle cx="8" cy="8" r="6" />
           <path d="m4 12 8-8" />
         </g>

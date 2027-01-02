@@ -1,4 +1,22 @@
-import { Button, Tag, PullRequestLink } from '@fasrun/ui';
+import inspector from './Inspector.module.css';
+import {
+  Checkbox,
+  Textarea,
+  Button,
+  Tag,
+  PullRequestLink,
+  Input,
+  UserAvatar,
+  ExecutionSpinner,
+  Select,
+  Check,
+  RefreshCw,
+  Play,
+  Clock,
+  GitPullRequest,
+  ShieldCheck,
+  XCircle,
+} from '@fasrun/ui';
 import {
   mergeDecisionLabel,
   mergeGuardLabel,
@@ -7,10 +25,8 @@ import {
   StepExecutorSchema,
   type StepExecutor,
 } from '@fasrun/plugin-orchestration-common';
-import { Input, UserAvatar, ExecutionSpinner, Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState, useEffect } from 'react';
-import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
@@ -191,10 +207,10 @@ export function ReviewList({
             {context?.prChain?.length === 2 ? '双 PR 依赖链（按序解锁）' : '本工作产出的 PR'}
           </h3>{' '}
           {!!(prs.length || context?.prChain?.length) && context?.syncPr && (
-            <button disabled={sync === 'busy'} onClick={() => void refresh()}>
+            <Button variant="rimless" embedded disabled={sync === 'busy'} onClick={() => void refresh()}>
               <RefreshCw size={13} />
               {sync === 'busy' ? '同步中…' : '同步 PR 状态'}
-            </button>
+            </Button>
           )}
           {sync === 'error' && <small role="alert">同步失败，请检查仓库连接或提交是否已变更。</small>}
           {all?.startsWith('https://') ? (
@@ -202,9 +218,9 @@ export function ReviewList({
               {linkLabel}
             </a>
           ) : (
-            <button className="wi-right" disabled title="暂无托管平台地址">
+            <Button variant="rimless" embedded className="wi-right" disabled title="暂无托管平台地址">
               {linkLabel}
-            </button>
+            </Button>
           )}
         </div>
         {!context?.prChain?.length && !delivery && !specs.length && !prs.length && (
@@ -308,9 +324,9 @@ export function ReviewList({
                   </span>
                   {pr.generatedByExecutionCode &&
                     (run && openRun ? (
-                      <button className="wd-link wi-right" onClick={() => openRun(run.id)}>
+                      <Button variant="rimless" embedded className="wd-link wi-right" onClick={() => openRun(run.id)}>
                         {pr.generatedByExecutionCode}
-                      </button>
+                      </Button>
                     ) : (
                       <span className="wd-pill wi-right wd-mono">{pr.generatedByExecutionCode}</span>
                     ))}
@@ -474,8 +490,9 @@ export function ExecutionChecks({ context }: { context: InspectorContext }) {
       <div className="wi-line wd-card-head">
         <h3 title={checks?.executionCode}>执行检查与 E2E 验收证据</h3>
         <label className="wi-right">
-          <input
-            type="checkbox"
+          <Checkbox
+            labelled
+
             disabled={!checks?.items.length}
             checked={onlyFailed}
             onChange={(e) => setOnlyFailed(e.target.checked)}
@@ -580,9 +597,9 @@ function ReviewDetails({
           <h3>
             风险分级合并评分
             {onOpenMergeRules && (
-              <button type="button" className="wi-right" onClick={onOpenMergeRules}>
+              <Button variant="rimless" embedded type="button" className="wi-right" onClick={onOpenMergeRules}>
                 配置自动合并规则 ↗
-              </button>
+              </Button>
             )}
           </h3>
           <div className="wi-line">
@@ -599,7 +616,7 @@ function ReviewDetails({
             </span>
           </div>
           {!!r.reasons?.length && (
-            <ul aria-label="强制人工审批原因" style={{ color: 'var(--fasrun-color-warning)' }}>
+            <ul aria-label="强制人工审批原因" className={inspector['approvalReasons']}>
               {r.reasons.map((reason, i) => (
                 <li key={i}>{mergeGuardLabel(reason)}</li>
               ))}
@@ -672,15 +689,21 @@ function ReviewDetails({
         <section className="wi-card">
           <h3>打回重做</h3>
           <div className="wi-line">
-            <textarea
+            <Textarea
+              embedded
               aria-label="打回原因"
               placeholder="填写打回原因"
               value={reason}
               onChange={(ev) => setReason(ev.target.value)}
             />
-            <button disabled={state === 'sending' || !reason.trim()} onClick={() => void send()}>
+            <Button
+              variant="rimless"
+              embedded
+              disabled={state === 'sending' || !reason.trim()}
+              onClick={() => void send()}
+            >
               打回
-            </button>
+            </Button>
             {state === 'error' && <small role="alert">打回失败，请刷新检查权限与工作状态。</small>}
           </div>
         </section>
@@ -768,20 +791,28 @@ export function RepairAction({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               disabled={repair === 'busy' || (custom && !override.success)}
               onClick={() => void requestRepair()}
             >
               原分支续修
-            </button>
-            <button type="button" aria-expanded={custom} onClick={() => setCustom(!custom)}>
+            </Button>
+            <Button variant="rimless" embedded type="button" aria-expanded={custom} onClick={() => setCustom(!custom)}>
               续修执行器/模型覆盖
-            </button>
+            </Button>
             {context.reviewPr && pr.kind === 'code' && (
-              <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair(true)}>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                disabled={repair === 'busy'}
+                onClick={() => void requestRepair(true)}
+              >
                 触发独立评审
-              </button>
+              </Button>
             )}
             {custom && (
               <div className="wi-line">
@@ -799,7 +830,8 @@ export function RepairAction({
                   <option value="agy">AGY</option>
                 </Select>
                 {choices.length > 0 && (
-                  <select
+                  <Select
+                    native
                     aria-label="节点上报模型"
                     value={choices.includes(model) ? model : ''}
                     onChange={(e) => {
@@ -817,7 +849,7 @@ export function RepairAction({
                         {id}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
                 <Input
                   aria-label="续修模型 ID"

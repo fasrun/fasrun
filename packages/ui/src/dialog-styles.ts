@@ -112,13 +112,13 @@ export const FASRUN_DIALOG_CSS = `
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
       color: var(--fasrun-color-text-secondary) !important;
     }
-    :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), textarea, select, button[role=combobox], .field-frame):not(.field-frame *) {
+    :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), textarea:not([data-fr-embedded]), select, button[role=combobox], .field-frame):not(.field-frame *) {
       box-sizing: border-box;
       font: 400 14px/1.4 var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
       padding: 0 12px !important;
     }
-    textarea { padding: 10px 12px !important; }
+    textarea:not([data-fr-embedded]) { padding: 10px 12px !important; }
     button[role=combobox],
     :is(input,select,.field-frame):not(.field-frame *,[type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=image],[type=hidden],[type=submit],[type=button],[type=reset]) {
       height: var(--fasrun-control-height);

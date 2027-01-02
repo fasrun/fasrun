@@ -1,3 +1,21 @@
+import {
+  Button,
+  Input,
+  ExecutionSpinner,
+  PenLine,
+  Copy,
+  AlertTriangle,
+  MessageSquare,
+  Check,
+  SlideOverDrawer,
+  Terminal,
+  X,
+  overflowTooltip,
+  formatDurationChinese,
+} from '@fasrun/ui';
+import './WorkList.module.css';
+import inspector from './Inspector.module.css';
+import detail from './InspectorDetail.module.css';
 import type { AutopilotRatchetViewProps } from '@fasrun/plugin-workflow-react';
 import type { MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
 import type { WorkCreateOptions, StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
@@ -28,27 +46,11 @@ import { ActivityRecords, DetailActions, SpecContent } from './WorkDetailSection
 import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import {
-  Input,
-  ExecutionSpinner,
-  PenLine,
-  Copy,
-  AlertTriangle,
-  MessageSquare,
-  Check,
-  SlideOverDrawer,
-  Terminal,
-  X,
-  overflowTooltip,
-  formatDurationChinese,
-} from '@fasrun/ui';
 import type { DetailedWorkModel, GateProgress } from './types.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
 import { ExternalLinkIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
 import { Badge, rowData, type Row } from './work-list-row.js';
 import { gateWorkStatus, relativeTime, specLabel, stepStage } from './work-stages.js';
-import { workListStyles } from './work-list-styles.js';
-import { inspectorStyles } from './work-inspector-styles.js';
 
 export interface MachineInfo {
   nodeVersion?: string;
@@ -401,7 +403,9 @@ function MergeChecklist({ pr, oauth }: { pr: GatePr; oauth?: InspectorContext['g
           {oauth?.authorized ? (
             <span>将以你的 GitHub 身份批准当前提交并发起合并。</span>
           ) : oauth ? (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               disabled={starting}
               onClick={() => {
                 setStarting(true);
@@ -413,7 +417,7 @@ function MergeChecklist({ pr, oauth }: { pr: GatePr; oauth?: InspectorContext['g
               }}
             >
               授权 GitHub 以站内一键批准
-            </button>
+            </Button>
           ) : (
             <span>
               需 GitHub 独立评审批准
@@ -461,7 +465,9 @@ function QuickAnswer({
       {pr ? <MergeChecklist pr={pr} oauth={oauth} /> : <p>{d.prompt}</p>}
       <div className="wi-line">
         {d.options.map((o) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={o.id}
             disabled={
               d.busy ||
@@ -477,13 +483,20 @@ function QuickAnswer({
             (o.id === 'approve' || o.id === 'adopt_recommendation')
               ? '一键批准并合并'
               : o.label}
-          </button>
+          </Button>
         ))}
         {d.custom && (
-          <button className="wi-brand" disabled={d.busy} aria-expanded={editor === ''} onClick={() => open('')}>
+          <Button
+            variant="primary"
+            embedded
+            className="wi-brand"
+            disabled={d.busy}
+            aria-expanded={editor === ''}
+            onClick={() => open('')}
+          >
             <MessageSquare size={13} />
             去回答
-          </button>
+          </Button>
         )}
       </div>
       {(editor === '' || selected?.requireNote) && (
@@ -502,9 +515,9 @@ function QuickAnswer({
             disabled={d.busy}
             onChange={(e) => setAnswer(e.target.value)}
           />
-          <button className="wi-brand" disabled={d.busy || !answer.trim()}>
+          <Button variant="primary" embedded type="submit" className="wi-brand" disabled={d.busy || !answer.trim()}>
             提交
-          </button>
+          </Button>
         </form>
       )}
       {confirmation}
@@ -657,7 +670,7 @@ function Timeline({
               status === 'waiting' && row.work.status === 'waiting_input' ? '待回答' : status !== 'pending' && pills[i];
             return (
               <li key={name} data-state={status} data-queued={queued || undefined}>
-                <button type="button" onClick={() => navigate(stageTabs[i] ?? 'spec')}>
+                <Button variant="rimless" embedded type="button" onClick={() => navigate(stageTabs[i] ?? 'spec')}>
                   {marker}
                   <b>{name}</b>
                   {pill && (
@@ -666,7 +679,7 @@ function Timeline({
                     </span>
                   )}
                   <small>{status === 'running' && !queued ? '进行中' : text}</small>
-                </button>
+                </Button>
               </li>
             );
           }
@@ -1005,7 +1018,7 @@ export function WorkInspector({
   const sourcePreview = context?.sourceChat ? (
     <div>
       <strong>来源对话 · {context.sourceChat.title}</strong>
-      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{context.sourceChat.excerpt}</p>
+      <p className={inspector['excerpt']}>{context.sourceChat.excerpt}</p>
     </div>
   ) : context?.externalTicketSummary || context?.ticketWriteback ? (
     <div>
@@ -1089,12 +1102,19 @@ export function WorkInspector({
   const workAction = (
     <>
       {onOpenTraces && (
-        <button type="button" onClick={() => onOpenTraces(work.id, ...(trace ? [trace] : []))}>
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          onClick={() => onOpenTraces(work.id, ...(trace ? [trace] : []))}
+        >
           查看完整执行链路（Trace）↗
-        </button>
+        </Button>
       )}
       {archived && onCopyWork && (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className={full ? 'wi-brand' : undefined}
           type="button"
           data-testid="copy-work-btn"
@@ -1102,13 +1122,20 @@ export function WorkInspector({
         >
           {full && <Copy size={13} />}
           复制并新建工作
-        </button>
+        </Button>
       )}
       {!archived && onEditWork && (
-        <button type="button" data-testid="edit-work-btn" aria-haspopup="dialog" onClick={() => onEditWork(work.id)}>
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          data-testid="edit-work-btn"
+          aria-haspopup="dialog"
+          onClick={() => onEditWork(work.id)}
+        >
           {full && <PenLine size={13} />}
           编辑工作
-        </button>
+        </Button>
       )}
     </>
   );
@@ -1192,7 +1219,9 @@ export function WorkInspector({
       <MergeChecklist pr={gatePr} />
     </section>
   ) : todos ? (
-    <button onClick={todos}>前往待我处理</button>
+    <Button variant="rimless" embedded onClick={todos}>
+      前往待我处理
+    </Button>
   ) : null;
   return (
     <SlideOverDrawer
@@ -1202,12 +1231,16 @@ export function WorkInspector({
       customHeader
       onClose={close}
       heading={
-        <div className="wi wi-heading" data-full={full} data-page={page}>
+        <div
+          className={['wi wi-heading', inspector['inspector'], detail['detail']].join(' ')}
+          data-full={full}
+          data-page={page}
+        >
           {page && (
             <div className="wd-crumb">
-              <button type="button" onClick={close}>
+              <Button variant="rimless" embedded type="button" onClick={close}>
                 我的工作
-              </button>{' '}
+              </Button>{' '}
               / <code>{work.key}</code>
             </div>
           )}
@@ -1227,32 +1260,44 @@ export function WorkInspector({
               {full ? (
                 <>
                   {(awaitingIntake || waitingRun) && decision?.kind === 'waiting_input' && (
-                    <button className="wi-brand" onClick={answerQuestion}>
+                    <Button variant="primary" embedded className="wi-brand" onClick={answerQuestion}>
                       <MessageSquare size={13} />
                       回答提问
-                    </button>
+                    </Button>
                   )}
                   {workAction}
                   <DetailActions
                     controls={
                       <>
                         {!archived && !inRun && buttons}
-                        <button type="button" className="wi-shrink" onClick={() => setPage(!page)}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="wi-shrink"
+                          onClick={() => setPage(!page)}
+                        >
                           <ExpandIcon small={page} /> {page ? '收起为右侧抽屉' : '展开为独立详情页'}
-                        </button>
+                        </Button>
                       </>
                     }
                     trace={trace || undefined}
                   />
-                  <button type="button" className="wi-preview" onClick={toggle}>
+                  <Button variant="rimless" embedded type="button" className="wi-preview" onClick={toggle}>
                     快捷预览
                     <ExpandIcon small />
-                  </button>
+                  </Button>
                 </>
               ) : (
-                <button className="wi-expand" data-testid="open-full-work-detail-btn" onClick={toggle}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="wi-expand"
+                  data-testid="open-full-work-detail-btn"
+                  onClick={toggle}
+                >
                   完整详情 <ExpandIcon />
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1291,9 +1336,9 @@ export function WorkInspector({
                     <span>
                       <b>Agent 提问待回答</b> · {decision.prompt}
                     </span>
-                    <button className="wi-right" onClick={answerQuestion}>
+                    <Button variant="rimless" embedded className="wi-right" onClick={answerQuestion}>
                       立即回答提问
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -1313,11 +1358,17 @@ export function WorkInspector({
                         <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />
                       )}
                       {decision?.kind === 'needs_human' ? (
-                        <button onClick={reply}>处理干预</button>
+                        <Button variant="rimless" embedded onClick={reply}>
+                          处理干预
+                        </Button>
                       ) : decision?.kind === 'spec_review' || (pendingLayer && !reviewDecision && !failedCi) ? (
-                        <button onClick={reply}>查看规格</button>
+                        <Button variant="rimless" embedded onClick={reply}>
+                          查看规格
+                        </Button>
                       ) : (
-                        <button onClick={() => returnTo('review')}>前往评审</button>
+                        <Button variant="rimless" embedded onClick={() => returnTo('review')}>
+                          前往评审
+                        </Button>
                       )}
                     </div>
                   </>
@@ -1327,7 +1378,9 @@ export function WorkInspector({
           {full && (
             <div className="wd-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="工作详情">
               {keys.map((key, i) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={key}
                   role="tab"
                   id={prefix + key}
@@ -1353,17 +1406,13 @@ export function WorkInspector({
                 >
                   {tabs[key]}
                   {counts[key] !== undefined && context && <span>{counts[key]}</span>}
-                </button>
+                </Button>
               ))}
             </div>
           )}
         </div>
       }
     >
-      <style>
-        {workListStyles}
-        {inspectorStyles}
-      </style>
       {full && !archived && !inRun && feedback}
       {inRun && (
         <RunBody
@@ -1385,14 +1434,17 @@ export function WorkInspector({
           error={
             failed ? (
               <div role="alert">
-                执行记录加载失败 <button onClick={() => retry((n) => n + 1)}>重试</button>
+                执行记录加载失败{' '}
+                <Button variant="rimless" embedded onClick={() => retry((n) => n + 1)}>
+                  重试
+                </Button>
               </div>
             ) : null
           }
         />
       )}
       <div
-        className="wi wi-content"
+        className={['wi wi-content', inspector['inspector'], detail['detail']].join(' ')}
         data-in-run={inRun}
         data-page={page}
         data-runs={runList}
@@ -1411,7 +1463,10 @@ export function WorkInspector({
             >
               {failed ? (
                 <div role="alert">
-                  工作记录加载失败 <button onClick={() => retry((n) => n + 1)}>重试</button>
+                  工作记录加载失败{' '}
+                  <Button variant="rimless" embedded onClick={() => retry((n) => n + 1)}>
+                    重试
+                  </Button>
                 </div>
               ) : (
                 full && !context && <small role="status">正在读取工作记录…</small>
@@ -1441,10 +1496,10 @@ export function WorkInspector({
                           <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />
                         )}
                         {latest && (
-                          <button type="button" onClick={() => openRun(latest.id)}>
+                          <Button variant="rimless" embedded type="button" onClick={() => openRun(latest.id)}>
                             <Terminal size={13} />
                             查看终端 ↗
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </section>
@@ -1485,14 +1540,16 @@ export function WorkInspector({
                       查看规格变更 Diff
                     </a>
                   ) : (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       className="wi-right"
                       title={specPr ? '暂无直接对比链接，前往规格评审' : '暂无规格 PR，前往活动查看变更记录'}
                       onClick={() => returnTo(specPr ? 'review' : 'activity')}
                     >
                       查看规格变更 Diff
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -1623,7 +1680,9 @@ export function WorkInspector({
                         {deliveries.length ? (
                           <div className="wd-prs">
                             {deliveries.map((pr, index) => (
-                              <button
+                              <Button
+                                variant="rimless"
+                                embedded
                                 key={index}
                                 className="wi-prs"
                                 data-status={pr.status}
@@ -1632,7 +1691,7 @@ export function WorkInspector({
                               >
                                 {pr.name.split(' ').at(-1)}{' '}
                                 {detailPrStatus[pr.status] ?? labels[pr.status] ?? pr.status}
-                              </button>
+                              </Button>
                             ))}
                           </div>
                         ) : (
@@ -1714,26 +1773,30 @@ export function WorkInspector({
               <>
                 <div className="wi-line wi-shortcuts">
                   {(['spec', 'executions', 'review'] as const).map((key) => (
-                    <button type="button" key={key} onClick={() => expand(key)}>
+                    <Button variant="rimless" embedded type="button" key={key} onClick={() => expand(key)}>
                       {tabs[key]} {context ? counts[key] : '—'}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <div className="wi-line wi-right">
                   {workAction}
-                  <button type="button" className="wi-brand" onClick={toggle}>
+                  <Button variant="primary" embedded type="button" className="wi-brand" onClick={toggle}>
                     完整详情
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
             {full && (
-              <button className="wi-right" onClick={toggle}>
+              <Button variant="rimless" embedded className="wi-right" onClick={toggle}>
                 <ExpandIcon small />
                 快捷预览
-              </button>
+              </Button>
             )}
-            {full && <button onClick={close}>关闭</button>}
+            {full && (
+              <Button variant="rimless" embedded onClick={close}>
+                关闭
+              </Button>
+            )}
           </div>
         )}
       </div>

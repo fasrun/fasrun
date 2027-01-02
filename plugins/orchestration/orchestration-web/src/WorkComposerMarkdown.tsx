@@ -1,7 +1,8 @@
+import { Button, Textarea } from '@fasrun/ui';
+import markdown from './ComposerMarkdown.module.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
 import { markdownPreview } from './WorkComposerMarkdownPreview.js';
-import { markdownStyles } from './WorkComposerMarkdownStyles.js';
 import { markdownIcons } from './WorkComposerMarkdownIcons.js';
 
 const modes = { edit: '编辑', split: '分栏', preview: '预览' } as const;
@@ -62,16 +63,28 @@ function References({
     <div className="md-mention-popover" role="group" aria-label="引用知识与工作流 / 现行规格">
       <strong>引用知识与工作流 / 现行规格</strong>
       {knowledge.map((item) => (
-        <button key={'k' + item.id} type="button" onClick={() => choose('「' + item.title + '」')}>
+        <Button
+          variant="rimless"
+          embedded
+          key={'k' + item.id}
+          type="button"
+          onClick={() => choose('「' + item.title + '」')}
+        >
           {item.title}
           <small>知识</small>
-        </button>
+        </Button>
       ))}
       {specs?.map((item) => (
-        <button key={'s' + item.id} type="button" onClick={() => choose('#' + item.id + ' ')}>
+        <Button
+          variant="rimless"
+          embedded
+          key={'s' + item.id}
+          type="button"
+          onClick={() => choose('#' + item.id + ' ')}
+        >
           #{item.id} {item.title}
           <small>现行规格</small>
-        </button>
+        </Button>
       ))}
       {loadSpecs && specs === undefined ? (
         <span role="status">正在读取现行规格…</span>
@@ -178,7 +191,7 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
   }
   return (
     <div
-      className="md-editor"
+      className={['md-editor', markdown['editor']].join(' ')}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setMention(undefined);
       }}
@@ -191,11 +204,12 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
         }
       }}
     >
-      <style>{markdownStyles}</style>
       <div className="md-toolbar">
         <div className="md-modes" role="group" aria-label="Markdown 视图">
           {(Object.keys(modes) as (keyof typeof modes)[]).map((key) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={key}
               type="button"
               aria-pressed={mode === key}
@@ -205,7 +219,7 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
               }}
             >
               {modes[key]}
-            </button>
+            </Button>
           ))}
         </div>
         {mode === 'preview' ? (
@@ -213,7 +227,9 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
         ) : (
           <div className="md-tools" role="group" aria-label="Markdown 格式">
             {tools.map((tool) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="md-tool-btn"
                 key={tool[0]}
@@ -223,9 +239,11 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
                 onClick={() => format(tool)}
               >
                 {markdownIcons[tool[0]]}
-              </button>
+              </Button>
             ))}
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="md-tool-btn"
               data-fmt="ref"
@@ -238,13 +256,14 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
               }}
             >
               {markdownIcons.ref}引用
-            </button>
+            </Button>
           </div>
         )}
       </div>
       <div className={'md-body mode-' + mode}>
         <div className="md-source-wrap" hidden={mode === 'preview'}>
-          <textarea
+          <Textarea
+            embedded
             ref={input}
             id="wc-goal"
             className="md-textarea"
@@ -280,9 +299,9 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
             {empty ? (
               <div className="md-empty">
                 暂无目标与验收标准内容
-                <button type="button" onClick={addTemplate}>
+                <Button variant="rimless" embedded type="button" onClick={addTemplate}>
                   插入验收标准模板
-                </button>
+                </Button>
               </div>
             ) : (
               content
@@ -294,9 +313,9 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
         <span id={help} title="Tab 插入两个空格，按 Esc 后按 Tab 移出编辑区">
           支持 GFM Markdown 语法 · 输入 # 引用规格或知识<span className="md-sr">。Tab 缩进，Esc 后按 Tab 离开</span>
           {empty && (
-            <button type="button" onClick={addTemplate}>
+            <Button variant="rimless" embedded type="button" onClick={addTemplate}>
               插入验收模板
-            </button>
+            </Button>
           )}
         </span>
         <div className="md-footer-stats">
@@ -305,9 +324,7 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
               验收清单 {done}/{total}
             </span>
           )}
-          <span style={value.length > 3200 ? { color: 'var(--fasrun-color-warning)' } : undefined}>
-            {value.length} / 4000
-          </span>
+          <span className={value.length > 3200 ? markdown['overLimit'] : undefined}>{value.length} / 4000</span>
         </div>
       </div>
       {warning && <div role="alert">{warning}</div>}
