@@ -181,3 +181,5 @@ export { toast, notification, MessageHost, type ToastArgs, type NotificationArgs
 export { InlineEdit, type InlineEditProps } from './InlineEdit.js';
 export { Form, type FormProps, type FormItemProps, type FormInstance, type FormValues } from './Form.js';
 export { Upload, type UploadProps, type UploadFile } from './Upload.js';
+export * from './layout.js';
+export * from './patterns/index.js';

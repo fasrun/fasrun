@@ -1,3 +1,4 @@
+import { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS } from '@fasrun/ui';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { watermarkText, type Watermark } from '@fasrun/plugin-identity-common';
 
@@ -71,7 +72,12 @@ export function ScreenWatermark({
   useLayoutEffect(() => {
     const parent = document.body;
     const node = document.createElement('div');
-    const image = tile(text, dark ? '#ffffff' : '#0f172a');
+    const root = document.querySelector(
+      dark ? '[data-fasrun-theme-root][data-theme=dark]' : '[data-fasrun-theme-root][data-theme=light]',
+    );
+    const key = '--fasrun-color-text-primary';
+    const ink = root && getComputedStyle(root).getPropertyValue(key).trim();
+    const image = tile(text, ink || (dark ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS)[key]!);
     const expected =
       'position:fixed;inset:0;pointer-events:none;user-select:none;display:block;visibility:visible;z-index:9999;opacity:' +
       Math.min(50, Math.max(1, mark.opacity)) / 100 +

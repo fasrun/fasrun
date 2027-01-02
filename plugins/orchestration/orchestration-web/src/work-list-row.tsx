@@ -10,7 +10,13 @@ import {
 } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
-const colors = ['#2563eb', '#7c3aed', '#ea580c', '#059669', '#0891b2'];
+const colors = [
+  'var(--fasrun-chart-1)',
+  'var(--fasrun-chart-3)',
+  'var(--fasrun-chart-4)',
+  'var(--fasrun-chart-5)',
+  'var(--fasrun-chart-2)',
+];
 export function repoColor(name: string) {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -38,8 +44,8 @@ export function StatusGlyph({ status }: { status: string }) {
         </g>
       ) : status === 'completed' ? (
         <>
-          <circle cx="8" cy="8" r="6.2" fill="#10b981" />
-          <path d="m5.4 8.1 1.8 1.8 3.5-3.6" stroke="white" strokeWidth="1.6" />
+          <circle cx="8" cy="8" r="6.2" fill="var(--fasrun-color-success)" />
+          <path d="m5.4 8.1 1.8 1.8 3.5-3.6" stroke="var(--fasrun-color-accent-contrast)" strokeWidth="1.6" />
         </>
       ) : (
         <>
@@ -59,9 +65,11 @@ export function StatusGlyph({ status }: { status: string }) {
               <circle cx="8" cy="10.8" r="0.9" fill="currentColor" />
             </>
           )}
-          {wait && <circle cx="8" cy="8" r="2.2" fill="#f59e0b" />}
-          {review && <path d="M8 2a6 6 0 0 1 6 6H8Z" fill="#f59e0b" />}
-          {status === 'executing' && <path d="M8 2a6 6 0 1 1-6 6h6Z" fill="#8b5cf6" opacity=".85" />}
+          {wait && <circle cx="8" cy="8" r="2.2" fill="var(--fasrun-color-warning)" />}
+          {review && <path d="M8 2a6 6 0 0 1 6 6H8Z" fill="var(--fasrun-color-warning)" />}
+          {status === 'executing' && (
+            <path d="M8 2a6 6 0 1 1-6 6h6Z" fill="var(--fasrun-color-discovery)" opacity=".85" />
+          )}
           {status === 'checking' && <circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.5" />}
         </>
       )}

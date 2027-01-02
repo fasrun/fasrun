@@ -1,3 +1,5 @@
+import { Stack, Inline, Grid, Box } from './layout.js';
+import { DataTable, FilterBar, StatusBadge, PageShell, PageSkeleton } from './patterns/index.js';
 import { DisplaySamples } from './DisplaySamples.js';
 import { SpecimenCard } from './SpecimenCard.js';
 import { PageHeader, Empty, Descriptions } from './Primitives.js';
@@ -72,6 +74,7 @@ export interface UiSpecimenPageProps {
 export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiSpecimenPageProps) {
   const Container = embedded ? 'section' : 'main';
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
+  const [density, setDensity] = useState<'compact' | 'default' | 'comfortable'>('default');
   const [activeTab, setActiveTab] = useState('tokens');
 
   const [day, setDay] = useState('');
@@ -79,7 +82,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
   const activeTokens = theme === 'dark' ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS;
 
   return (
-    <FasrunConfigProvider theme={theme}>
+    <FasrunConfigProvider theme={theme} density={density}>
       <Container
         data-testid="ui-specimen-page"
         style={{
@@ -96,6 +99,18 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
           subtitle="覆盖浅色 / 深色语义令牌、17 种工作状态徽标、6 种执行状态徽标与核心控件变体"
           actions={
             <div className="ds-page-tools">
+              <Inline gap="1">
+                {(['compact', 'default', 'comfortable'] as const).map((value, i) => (
+                  <Button
+                    key={value}
+                    variant={density === value ? 'subtle' : 'rimless'}
+                    aria-pressed={density === value}
+                    onClick={() => setDensity(value)}
+                  >
+                    {['紧凑', '标准', '宽松'][i]}
+                  </Button>
+                ))}
+              </Inline>
               <SpecimenJump />
               <Button
                 variant="secondary"
@@ -129,6 +144,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
 
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
           <TokenSamples tokens={activeTokens} />
+          <PatternSamples />
           <PrimitiveSamples />
           <SpecimenCard names={['Tooltip']} title="文字提示" testId="specimen-tooltip">
             <Space wrap size="m">
@@ -674,6 +690,64 @@ function PrimitiveSamples() {
           }
         />
       )}
+    </SpecimenCard>
+  );
+}
+
+function PatternSamples() {
+  const [query, search] = useState('');
+  const rows = [
+    { name: '发布检查', count: 12, done: true },
+    { name: '回归验证', count: 4, done: false },
+  ];
+  return (
+    <SpecimenCard
+      title="语义布局原语 & 复合业务模式"
+      names={['Stack', 'Inline', 'Grid', 'Box', 'DataTable', 'FilterBar', 'PageShell', 'StatusBadge', 'PageSkeleton']}
+    >
+      <Box radius="card" border surface="canvas">
+        <PageShell
+          title="自动化任务"
+          subtitle="按名称查找任务，点击运行次数排序"
+          badge={<StatusBadge tone="info">示例</StatusBadge>}
+          toolbar={
+            <FilterBar
+              searchValue={query}
+              onSearchChange={search}
+              activeFilters={query ? [query] : []}
+              onClearFilters={() => search('')}
+            />
+          }
+        >
+          <Stack gap="4">
+            <DataTable
+              rows={rows.filter((row) => row.name.includes(query))}
+              selectable
+              rowKey="name"
+              columns={[
+                { key: 'name', title: '任务名称' },
+                { key: 'count', title: '运行次数', numeric: true, sortable: true },
+                {
+                  key: 'done',
+                  title: '状态',
+                  render: (r) => (
+                    <StatusBadge dot tone={r.done ? 'success' : 'warning'}>
+                      {r.done ? '已完成' : '待确认'}
+                    </StatusBadge>
+                  ),
+                },
+              ]}
+            />
+            <Grid minItemWidth={160} gap="3">
+              {(['table', 'cards', 'detail', 'form'] as const).map((v) => (
+                <Box key={v} padding="2" border radius="card">
+                  <PageSkeleton variant={v} rows={2} />
+                </Box>
+              ))}
+            </Grid>
+          </Stack>
+        </PageShell>
+      </Box>
     </SpecimenCard>
   );
 }

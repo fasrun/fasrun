@@ -293,7 +293,11 @@ export function PlanSide({ flow }: { flow: Flow }) {
         {checks.map((c) => (
           <div key={c.key} title={c.detail}>
             <div className="wi-line">
-              {c.passed ? <Check color="#059669" size={14} /> : <XCircle color="#dc2626" size={14} />}
+              {c.passed ? (
+                <Check color="var(--fasrun-color-success)" size={14} />
+              ) : (
+                <XCircle color="var(--fasrun-color-danger)" size={14} />
+              )}
               {checkNames[c.key] ?? c.label}
             </div>
             {!c.passed && <small>{c.detail}</small>}

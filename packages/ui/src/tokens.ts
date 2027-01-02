@@ -1,3 +1,5 @@
+import { PATTERN_CSS } from './patterns/pattern-styles.js';
+import { LAYOUT_CSS } from './layout-styles.js';
 import { PRIMITIVE_CSS } from './primitive-styles.js';
 import { FASRUN_VARIABLES_CSS } from './token-source.js';
 export { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS, FASRUN_FONT_SANS, FASRUN_FONT_MONO } from './token-source.js';
@@ -55,6 +57,14 @@ ${pageTab(':is([aria-selected=true], [aria-pressed=true], [aria-current=page])')
 
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
 export const FASRUN_TOKENS_CSS = [
+  '@layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page;',
+  '@layer fasrun.tokens {',
+  FASRUN_VARIABLES_CSS,
+  '}',
+  '@layer fasrun.ui {',
+  `:root{--fasrun-ui-styles-loaded:1}
+.fasrun-tabular-nums {font-family:var(--fasrun-font-mono);font-variant-numeric: tabular-nums;}`,
+  LAYOUT_CSS,
   `@layer fasrun-overlays {
     /* Retain scrolling, including keyboard and touch, without a gutter or visible thumb. */
     :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]),
@@ -83,7 +93,7 @@ export const FASRUN_TOKENS_CSS = [
   .fr-config-skeleton .fr-sk-row{display:grid;grid-template-columns:25% 1fr;gap:20px;padding:12px 0;border-bottom:1px solid var(--fasrun-border-subtle)}
   .fr-config-skeleton .fr-sk-heading,.fr-config-skeleton .fr-sk-row>span{
     display:block;background:color-mix(in srgb,var(--fasrun-color-text-muted) 15%,var(--fasrun-bg-surface));
-    height:12px;border-radius:var(--fasrun-radius);animation:fr-config-pulse 1.6s ease-in-out infinite
+    height:12px;border-radius:var(--fasrun-radius);animation:fr-skeleton-pulse 1.6s ease-in-out infinite
   }
   .fr-config-skeleton .fr-sk-heading{width:min(45%,128px);height:20px;margin-block:4px 10px}
   .fr-config-skeleton .fr-sk-row:nth-child(even)>span:last-child{width:75%}
@@ -93,7 +103,7 @@ export const FASRUN_TOKENS_CSS = [
   .fr-config-skeleton[data-variant=form] .fr-sk-row>span:last-child{width:100%;height:var(--fasrun-control-height)}
   .fr-config-skeleton[data-variant=line]{display:inline-grid;width:min(100%,200px);vertical-align:middle}
   .fr-config-skeleton[data-variant=line] .fr-sk-row{padding:0;border:0;gap:8px}
-  @keyframes fr-config-pulse{50%{opacity:var(--fasrun-opacity-disabled)}}
+  @keyframes fr-skeleton-pulse{50%{opacity:var(--fasrun-opacity-disabled)}}
   @media(prefers-reduced-motion:reduce){.fr-config-skeleton .fr-sk-heading,.fr-config-skeleton .fr-sk-row>span{animation:none}}
   `,
   FASRUN_DIALOG_CSS,
@@ -224,9 +234,14 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
 .fr-dialog :where(input:not([data-fr-input], .fr-input input)){background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-control)}
 `,
-  FASRUN_VARIABLES_CSS,
   PRIMITIVE_CSS,
-].join('\n\n');
+  '}',
+  '@layer fasrun.patterns {',
+  PATTERN_CSS,
+  '}',
+]
+  .join('\n\n')
+  .replace(/[ \t]+$/gm, '');
 
 export function resolveThemeMode(preference: ThemePreference, systemPrefersDark = false): ResolvedTheme {
   if (preference === 'system') return systemPrefersDark ? 'dark' : 'light';

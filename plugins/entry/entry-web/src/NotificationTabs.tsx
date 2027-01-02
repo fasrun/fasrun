@@ -150,7 +150,7 @@ export function useNotificationTabs(items: readonly NotificationItem[], compact 
 }
 
 const styles = `
-:is(.notice-history,.fr-notifications) article[data-unread] {background:transparent;border:0;border-bottom:1px solid var(--fasrun-border-default,#e0e4ea);border-radius:0;padding:12px 0 16px;cursor:pointer}
+:is(.notice-history,.fr-notifications) article[data-unread] {background:transparent;border:0;border-bottom:1px solid var(--fasrun-border-default,var(--fasrun-border-default));border-radius:0;padding:12px 0 16px;cursor:pointer}
 :is(.notice-history,.fr-notifications) .notice-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:10px;color:var(--fasrun-color-text-muted);font-size:12px;line-height:18px;font-weight:400;overflow-wrap:anywhere}
 :is(.notice-history,.fr-notifications) .notice-heading time {grid-area:1/2;justify-self:end;white-space:nowrap;font-variant-numeric:tabular-nums}
 :is(.notice-history,.fr-notifications) .notice-unread {display:inline-block;background:var(--fasrun-color-accent);width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:middle}
@@ -160,5 +160,5 @@ const styles = `
 .notice-types[role=tablist] {display:flex;flex:none;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;align-items:stretch;gap:6px}
 .notice-types[role=tablist] button[role=tab] {flex:none;display:inline-flex;gap:6px;align-items:center;justify-content:center;height:48px;padding:0 8px;outline-offset:-3px}
 .notice-types button span {background:var(--fasrun-bg-subtle);color:var(--fasrun-color-text-secondary);display:inline-block;font:12px/17px var(--fasrun-font-sans,sans-serif);font-variant-numeric:tabular-nums;min-width:17px;padding:0 4px;border-radius:20px;box-sizing:border-box;text-align:center}
-.notice-types button[aria-selected=true] span {background:var(--fasrun-color-accent);color:var(--fasrun-color-accent-contrast,white)}
+.notice-types button[aria-selected=true] span {background:var(--fasrun-color-accent);color:var(--fasrun-color-accent-contrast)}
 `;

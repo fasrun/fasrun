@@ -15,14 +15,21 @@
       "types": "./dist/forms.d.mts",
       "default": "./dist/forms.mjs"
     },
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./styles.css": "./src/styles.css",
+    "./patterns": {
+      "@fasrun/source": "./src/patterns/index.ts",
+      "types": "./dist/patterns/index.d.mts",
+      "default": "./dist/patterns/index.mjs"
+    }
   },
   "files": [
     "dist",
-    "src/tokens.css"
+    "src/tokens.css",
+    "src/styles.css"
   ],
   "scripts": {
-    "build": "tsdown src/index.ts src/forms.ts",
+    "build": "tsdown src/index.ts src/forms.ts src/patterns/index.ts",
     "test": "vitest run",
     "sync:tokens": "node scripts/sync-tokens.mjs"
   },

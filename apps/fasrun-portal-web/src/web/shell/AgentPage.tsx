@@ -97,8 +97,8 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
         <defs>
           <linearGradient id={gradient}>
-            <stop stopColor="#1677ff" />
-            <stop offset="1" stopColor="#00c997" />
+            <stop stopColor="var(--fasrun-color-primary)" />
+            <stop offset="1" stopColor="var(--fasrun-color-success)" />
           </linearGradient>
         </defs>
         <path

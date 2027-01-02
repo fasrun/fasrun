@@ -335,7 +335,7 @@ export function ScopeSwitcher({
             borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
-            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.16)',
+            boxShadow: 'var(--fasrun-shadow-lg)',
             padding: 'var(--fasrun-space-3)',
             display: 'grid',
             gap: 'var(--fasrun-space-3)',

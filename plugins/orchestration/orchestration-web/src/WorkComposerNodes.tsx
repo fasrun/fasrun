@@ -514,7 +514,6 @@ export const nodeStyles = `
  & [aria-pressed=true]>.wc-ring:before{content:"";height:6px;width:6px;border-radius:50%;background:var(--blue)}
  & .wc-pool-identity{color:var(--hint);min-width:0}
  & .wc-pool-identity small[data-tone=full]{font-family:var(--composer-font);line-height:1.5}
- [data-theme=light] & .wc-pool{--ok:#059669;--warn:#d97706;--fasrun-color-success-bg:#ecfdf5;--fasrun-color-warning-bg:#fffbeb;--fasrun-border-strong:#d1d5db}
  & .wc-pool-identity>span{display:flex;align-items:center;gap:6px}
  & .wc-pool-identity>span:first-child:before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--ok)}
  & .wc-pool-name{color:var(--ink);font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -547,7 +546,7 @@ export const nodeStyles = `
  & .wc-pool-drawer .wc-pool{margin:0;border:0;border-radius:0;flex:1}
  & .wc-pool-drawer .wc-pool-scroll{max-height:none;flex:1}
  & .wc-pool-drawer .wc-stats{padding:10px 15px}
- & .wc-pool-drawer .wc-stats button{background:var(--blue);border-radius:7px;color:white;padding:5px 10px;flex:none;font-weight:600}
+ & .wc-pool-drawer .wc-stats button{background:var(--blue);border-radius:7px;color:var(--fasrun-color-accent-contrast);padding:5px 10px;flex:none;font-weight:600}
  @container(max-width:940px){
   & .wc-pool-node{grid-template-columns:16px minmax(0,1fr) 64px}
   & .wc-pool-badges{grid-row:2;grid-column:2/-1}

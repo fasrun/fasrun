@@ -17,7 +17,7 @@ import {
   Terminal,
   type ResolvedTheme,
 } from '@fasrun/ui';
-import { pageStyles } from './personal-settings-styles.js';
+import styles from './PersonalSettingsPage.module.css';
 
 export interface PersonalPatView {
   readonly id: string;
@@ -155,8 +155,7 @@ export function PersonalSettingsPage({
   };
 
   return (
-    <div data-testid="page-personal-settings" className="personal-settings-page">
-      <style>{pageStyles}</style>
+    <div data-testid="page-personal-settings" className={styles.page}>
       <PageHeader
         title="个人设置"
         subtitle={
@@ -227,19 +226,19 @@ export function PersonalSettingsPage({
           subtitle="界面可见性与接口授权统一由服务端 RBAC 实时计算"
           testId="settings-tab-roles"
         >
-          <div className="personal-settings-sections">
+          <div className={styles.sections}>
             <div>
-              <div className="personal-settings-caption">当前角色</div>
-              <div className="personal-settings-role">{roleSummary}</div>
+              <div className={styles.caption}>当前角色</div>
+              <div className={styles.role}>{roleSummary}</div>
             </div>
             <div>
-              <div className="personal-settings-caption">
+              <div className={styles.caption}>
                 有效权限点（
                 <TabularNumber value={effectivePermissions.size} /> 项）
               </div>
-              <div className="personal-settings-permissions">
+              <div className={styles.permissions}>
                 {[...effectivePermissions].map((perm) => (
-                  <span key={perm} className="personal-settings-permission">
+                  <span key={perm} className={styles.permission}>
                     {perm}
                   </span>
                 ))}
@@ -255,11 +254,11 @@ export function PersonalSettingsPage({
           subtitle="主题即时生效；关键人工确认门禁通知为强制送达，不可关闭"
           testId="settings-tab-preferences"
         >
-          <div className="personal-settings-sections">
-            <div className="personal-settings-preference">
+          <div className={styles.sections}>
+            <div className={styles.preference}>
               <div>
-                <div className="personal-settings-heading">外观主题</div>
-                <div className="personal-settings-hint">当前：{theme === 'light' ? '浅色模式' : '深色模式'}</div>
+                <div className={styles.heading}>外观主题</div>
+                <div className={styles.hint}>当前：{theme === 'light' ? '浅色模式' : '深色模式'}</div>
               </div>
               <Button variant="secondary" data-testid="settings-theme-toggle" onClick={onToggleTheme}>
                 {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
@@ -267,9 +266,9 @@ export function PersonalSettingsPage({
               </Button>
             </div>
 
-            <div className="personal-settings-note">
+            <div className={styles.note}>
               <p>请在个人中心的「通知」中管理邮件、飞书与静默时段。</p>
-              <div className="personal-settings-details">
+              <div className={styles.details}>
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span>审批门禁与安全确认事件强制送达工作台收件箱，确保不遗漏。</span>
               </div>
@@ -279,15 +278,15 @@ export function PersonalSettingsPage({
       ) : null}
 
       {activeTab === 'connections' ? (
-        <div data-testid="settings-tab-connections" className="personal-settings-page">
+        <div data-testid="settings-tab-connections" className={styles.page}>
           <Card
             title="个人访问令牌（PAT · 最长 90 天）"
             subtitle="数据库仅保存令牌哈希，创建成功后明文仅展示一次；退出登录不会撤销有效 PAT"
           >
-            <div className="personal-settings-sections">
-              <form onSubmit={handleCreatePat} className="personal-settings-create" hidden={!!provider}>
-                <div className="personal-settings-fields">
-                  <label className="personal-settings-field">
+            <div className={styles.sections}>
+              <form onSubmit={handleCreatePat} className={styles.create} hidden={!!provider}>
+                <div className={styles.fields}>
+                  <label className={styles.field}>
                     <span>令牌名称</span>
                     <Input
                       type="text"
@@ -298,7 +297,7 @@ export function PersonalSettingsPage({
                       onChange={(e) => setPatName(e.target.value)}
                     />
                   </label>
-                  <label className="personal-settings-field">
+                  <label className={styles.field}>
                     <span>有效期（1–90 天）</span>
                     <Input
                       type="number"
@@ -306,7 +305,7 @@ export function PersonalSettingsPage({
                       data-testid="pat-days-input"
                       value={patDays}
                       onChange={(e) => setPatDays(Number(e.target.value))}
-                      className="personal-settings-mono"
+                      className={styles.mono}
                     />
                   </label>
                   <Button type="submit" variant="primary" data-testid="pat-create-btn">
@@ -316,19 +315,17 @@ export function PersonalSettingsPage({
                 </div>
 
                 {patError ? (
-                  <div role="alert" data-testid="pat-error" className="personal-settings-error">
+                  <div role="alert" data-testid="pat-error" className={styles.error}>
                     {patError}
                   </div>
                 ) : null}
               </form>
 
               {createdPlaintextPat ? (
-                <div role="status" data-testid="pat-plaintext-once-box" className="personal-settings-secret">
-                  <div className="personal-settings-warning">
-                    令牌明文仅显示一次，请立即复制保存（离开此页后无法再次查看）：
-                  </div>
-                  <div className="personal-settings-reveal">
-                    <code data-testid="pat-plaintext-value" className="personal-settings-value">
+                <div role="status" data-testid="pat-plaintext-once-box" className={styles.secret}>
+                  <div className={styles.warning}>令牌明文仅显示一次，请立即复制保存（离开此页后无法再次查看）：</div>
+                  <div className={styles.reveal}>
+                    <code data-testid="pat-plaintext-value" className={styles.value}>
                       {createdPlaintextPat}
                     </code>
                     <Button variant="secondary" data-testid="pat-copy-btn" onClick={() => setCopiedPat(true)}>
@@ -336,24 +333,24 @@ export function PersonalSettingsPage({
                       <span>{copiedPat ? '已复制' : '复制令牌'}</span>
                     </Button>
                   </div>
-                  <div className="personal-settings-copy">
+                  <div className={styles.copy}>
                     <Terminal size={13} aria-hidden="true" />
                     <span>命令行用法：fasrun auth login --token {createdPlaintextPat}</span>
                   </div>
                 </div>
               ) : null}
 
-              <div className="personal-settings-list">
+              <div className={styles.list}>
                 {pats.map((p) => (
-                  <div key={p.id} data-testid={`pat-row-${p.id}`} className="personal-settings-row">
-                    <div className="personal-settings-name">
-                      <strong>{p.name}</strong> <code className="personal-settings-hint">{p.tokenPrefix}…</code>
-                      <div className="personal-settings-meta">
+                  <div key={p.id} data-testid={`pat-row-${p.id}`} className={styles.row}>
+                    <div className={styles.name}>
+                      <strong>{p.name}</strong> <code className={styles.hint}>{p.tokenPrefix}…</code>
+                      <div className={styles.meta}>
                         范围：{p.scopes.join(', ')} · 到期：{p.expiresAt}
                       </div>
                     </div>
                     {p.revoked ? (
-                      <span className="personal-settings-hint">已吊销</span>
+                      <span className={styles.hint}>已吊销</span>
                     ) : (
                       <Button
                         variant="secondary"
@@ -373,18 +370,17 @@ export function PersonalSettingsPage({
             title="已授权客户端（CLI / MCP）与会话说明"
             subtitle="退出登录仅清除浏览器 OIDC 会话，不会撤销下方已授权客户端或已签发 PAT"
           >
-            <div className="personal-settings-list">
+            <div className={styles.list}>
               {clients.map((c) => (
-                <div key={c.id} data-testid={`client-row-${c.id}`} className="personal-settings-row">
-                  <div className="personal-settings-name">
-                    <strong>{c.clientName}</strong>{' '}
-                    <span className="personal-settings-meta">({c.clientType.toUpperCase()})</span>
-                    <div className="personal-settings-meta">
+                <div key={c.id} data-testid={`client-row-${c.id}`} className={styles.row}>
+                  <div className={styles.name}>
+                    <strong>{c.clientName}</strong> <span className={styles.meta}>({c.clientType.toUpperCase()})</span>
+                    <div className={styles.meta}>
                       权限：{c.scopes.join(', ')} · 最近使用：{c.lastUsedAt}
                     </div>
                   </div>
                   {c.revoked ? (
-                    <span className="personal-settings-hint">已撤销</span>
+                    <span className={styles.hint}>已撤销</span>
                   ) : (
                     <Button variant="secondary" onClick={() => handleRevokeClient(c.id)}>
                       撤销授权

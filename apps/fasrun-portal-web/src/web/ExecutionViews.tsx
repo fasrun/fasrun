@@ -49,7 +49,7 @@ export function ExecutionViews(props: Props) {
         height: '100%',
         minHeight: 0,
         flex: 1,
-        background: 'var(--fasrun-bg-surface,#fff)',
+        background: 'var(--fasrun-bg-surface)',
       }}
     >
       {props.tab === 'queue' ? (

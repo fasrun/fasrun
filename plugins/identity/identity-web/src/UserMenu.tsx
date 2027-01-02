@@ -244,7 +244,7 @@ export function UserMenu({
             borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
-            boxShadow: '0 10px 24px rgba(15, 23, 42, 0.16)',
+            boxShadow: 'var(--fasrun-shadow-lg)',
             padding: 'var(--fasrun-space-2)',
             display: 'grid',
             gap: '4px',

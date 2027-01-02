@@ -127,7 +127,7 @@ export const FASRUN_DRAWER_CSS = `
       margin: 0 !important;
     }
     :scope > .fr-overlay-content, :scope > .drawer-body, .fr-form-body {
-      box-sizing: border-box !important;
+      box-sizing: border-box;
       padding: var(--fr-drawer-body) !important;
       gap: 12px !important;
       min-height: 0 !important;
@@ -146,7 +146,7 @@ export const FASRUN_DRAWER_CSS = `
       flex: 1 !important;
     }
     :scope > :is(footer, .drawer-footer), .fr-form-footer {
-      box-sizing: border-box !important;
+      box-sizing: border-box;
       padding: var(--fr-drawer-footer) !important;
       gap: var(--fr-drawer-gap) !important;
       flex: none !important;
@@ -211,7 +211,7 @@ export const FASRUN_DRAWER_CSS = `
       margin-block: 0 !important;
     }
     :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), select, button[role=combobox], .field-frame):not(.field-frame *, .field-search, [type=search]) {
-      box-sizing: border-box !important;
+      box-sizing: border-box;
       height: var(--fasrun-control-height);
       padding: 0 11px !important;
       font: 400 13px/1.4 var(--fasrun-font-sans) !important;
@@ -241,7 +241,7 @@ export const FASRUN_DRAWER_CSS = `
       font:500 13px/1.2 var(--fasrun-font-sans) !important;
       padding:0 12px !important;
       gap:6px !important;
-      box-sizing:border-box !important;
+      box-sizing:border-box;
       height:var(--fr-drawer-action-size);
       border-radius:var(--fasrun-radius, 3px) !important;
     }
@@ -270,7 +270,7 @@ export const FASRUN_DRAWER_CSS = `
     :scope > :is(header,.drawer-header,.fr-drawer-header) > button:not([role=tab]),
     :scope > :is(header,.drawer-header,.fr-drawer-header) :is(.fr-drawer-actions > button,.fr-drawer-action,.drawer-back),
     .fr-drawer-close {
-      box-sizing:border-box !important;
+      box-sizing:border-box;
       height:var(--fr-drawer-action-size);
       border-radius:var(--fr-drawer-action-radius) !important;
     }

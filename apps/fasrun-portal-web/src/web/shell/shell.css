@@ -1,11 +1,12 @@
-@import './execution.css';
-@import './role-permissions.css';
-@import './profile.css';
-@import './agent.css';
-@import './page-skeleton.css';
-@import './getting-started.css';
+@import './execution.css' layer(fasrun.shell);
+@import './role-permissions.css' layer(fasrun.shell);
+@import './profile.css' layer(fasrun.shell);
+@import './agent.css' layer(fasrun.shell);
+@import './page-skeleton.css' layer(fasrun.shell);
+@import './getting-started.css' layer(fasrun.shell);
 
-@import './config-center.css';
+@import './config-center.css' layer(fasrun.shell);
+@layer fasrun.shell {
 .fr-shell,
 .config-center {
   font: var(--fasrun-type-body);
@@ -66,15 +67,7 @@
   --font-mono: var(--fasrun-font-mono);
   color: var(--text-primary);
 }
-/* Set both schemes so bundled light-dark() values resolve in either theme. */
-.fr-shell[data-theme='light'] {
-  color-scheme: light;
-}
-.fr-shell[data-theme='dark'],
-.config-center[data-theme='dark'] {
-  color-scheme: dark;
-}
-.fr-shell :where(.topbar, .sidebar, .statusbar, .shell-pop, .fr-list) :where(button) {
+.fr-shell :where(.topbar, .sidebar, .statusbar, .shell-pop, .fr-list) :where(button:not(.fr-btn, .fr-select)) {
   font-family: inherit;
   font-size: inherit;
   line-height: normal;
@@ -2398,4 +2391,6 @@
   .fr-view-condition {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
 }

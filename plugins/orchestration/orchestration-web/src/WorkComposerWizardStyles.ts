@@ -43,7 +43,7 @@ export const wizardStyles = `
   & .wc-single-toggle strong{display:block;font-size:12.5px;color:var(--ink)}
   & .wc-single-toggle input{appearance:none;flex:none;display:flex;padding:2px;width:34px;height:19px;border:0;border-radius:99px;background:var(--fasrun-border-strong);cursor:pointer;margin:0}
   & .wc-single-toggle input:checked{background:var(--blue);justify-content:flex-end}
-  & .wc-single-toggle input::before{content:'';width:15px;height:15px;background:white;border-radius:50%}
+  & .wc-single-toggle input::before{content:'';width:15px;height:15px;background:var(--fasrun-bg-surface);border-radius:50%}
   & .wc-single-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:-5px}
   & .wc-single-fields .policy-note{margin:0;font-size:11.5px}
   & .wc-delivery-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}

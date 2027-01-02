@@ -57,7 +57,12 @@ function Logo({ provider }: { provider: Provider }) {
         <ProviderLogo platform="feishu" size={24} />
       ) : (
         <svg width="24" height="24" viewBox="0 0 24 24">
-          {['#36c5f0', '#2eb67d', '#ecb22e', '#e01e5a'].map((fill, n) => (
+          {[
+            'var(--fasrun-palette-cyan)',
+            'var(--fasrun-palette-green)',
+            'var(--fasrun-palette-yellow)',
+            'var(--fasrun-palette-magenta)',
+          ].map((fill, n) => (
             <g key={fill} fill={fill} transform={'rotate(' + n * 90 + ' 12 12)'}>
               <rect x="1" y="7" width="10.5" height="4.5" rx="2.25" />
               <circle cx="9.25" cy="3.8" r="2.25" />

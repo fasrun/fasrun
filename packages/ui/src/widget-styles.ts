@@ -50,12 +50,12 @@ export const WIDGET_CSS = `
 a.fr-btn{text-decoration:none}
 :is(button,a).fr-btn[data-ghost][data-fasrun-button-variant]:is(:enabled,a[href]):not(:hover,:active,:focus-visible){background:transparent;color:var(--ink);border-color:currentColor}
 :is(button,a).fr-btn[data-danger]{--ink:var(--fasrun-color-danger-text);--tint:var(--fasrun-color-danger-bg);color:var(--ink)}
-.fr-card{min-width:0;box-sizing:border-box;border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface);padding:var(--fasrun-space-4);transition:box-shadow .16s}
+.fr-card{min-width:0;box-sizing:border-box;border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface);padding:var(--fasrun-card-padding);transition:box-shadow .16s}
 .fr-card[data-bordered=true]{border:1px solid var(--fasrun-border-default)}
 .fr-card>header,.fr-section-title{display:flex;align-items:center;justify-content:space-between;gap:var(--fasrun-space-3);margin-bottom:var(--fasrun-space-3)}
 .fr-card>header h3{margin:0;font:var(--fasrun-type-body);font-size:15px;font-weight:500}
 .fr-card>header p{margin:2px 0 0;font-size:12px;color:var(--fasrun-color-text-muted)}
-.fr-card-cover{margin:-16px -16px 16px;overflow:hidden;border-radius:var(--fasrun-radius) var(--fasrun-radius) 0 0}
+.fr-card-cover{margin:calc(-1 * var(--fasrun-card-padding)) calc(-1 * var(--fasrun-card-padding)) var(--fasrun-card-padding);overflow:hidden;border-radius:var(--fasrun-radius) var(--fasrun-radius) 0 0}
 .fr-card-cover>img{display:block;width:100%}
 .fr-card[data-hover="1"]:hover{box-shadow:var(--fasrun-shadow-xs)}
 .fr-card[data-hover="2"]:hover{box-shadow:var(--fasrun-shadow-sm)}

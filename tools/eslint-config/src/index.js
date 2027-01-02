@@ -37,8 +37,24 @@ export function createConfig(options = {}) {
         '@typescript-eslint/consistent-type-imports': 'error',
       },
     },
+    {
+      files: ['**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}'],
+      ignores: ['packages/ui/**', '**/*.{spec,test}.*'],
+      rules: { 'fasrun/no-deep-ui-import': 'error' },
+    },
+    {
+      files: ['apps/**/*.{jsx,tsx}', 'packages/frontend-app/**/*.{jsx,tsx}', 'plugins/*/*-{web,react}/**/*.{jsx,tsx}'],
+      ignores: ['**/*.{spec,test}.*'],
+      rules: {
+        'fasrun/no-inline-style-tag': 'error',
+        'fasrun/no-raw-html-control': 'error',
+        'fasrun/no-inline-visual-style': 'error',
+      },
+    },
     prettier,
   ]);
 }
 
+export { designRule } from '@fasrun/eslint-plugin';
+export const designParser = tseslint.parser;
 export default createConfig;

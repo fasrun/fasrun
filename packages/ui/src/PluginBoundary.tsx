@@ -42,7 +42,7 @@ class RenderGuard extends Component<{ name: string; children: ReactNode }> {
 }
 export function PluginBoundary({ pluginId, pluginName, children }: PluginBoundaryProps) {
   return (
-    <div className="fr-plugin-slot" data-plugin-id={pluginId}>
+    <div className="fr-plugin-slot" data-fasrun-plugin-boundary="true" data-plugin-id={pluginId}>
       <RenderGuard key={pluginId} name={pluginName}>
         {children}
       </RenderGuard>

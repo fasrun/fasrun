@@ -1,3 +1,4 @@
+import { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS } from '@fasrun/ui';
 import { workflowStreamHeaders, proxyScope, permissionTeams } from './config-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -302,13 +303,28 @@ function loginRecovery(returnTo: string, req: FastifyRequest) {
         ? ['本次登入未完成', '登入連結可能已過期或已使用。請重新登入，或返回已登入的分頁。', '重新登入']
         : ['本次登录未完成', '登录链接可能已过期或已使用。请重新登录，或返回已登录的标签页继续操作。', '重新登录'];
   const login = '/auth/login?returnTo=' + encodeURIComponent(safeReturn(returnTo));
+  const colors = (tokens: typeof FASRUN_LIGHT_TOKENS) =>
+    [
+      'bg-canvas',
+      'bg-surface',
+      'border-default',
+      'color-text-primary',
+      'color-text-secondary',
+      'color-primary',
+      'color-primary-text',
+      'color-accent-contrast',
+    ]
+      .map((key) => '--fasrun-' + key + ':' + tokens['--fasrun-' + key])
+      .join(';');
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${action} · Fasrun</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font:15px/1.6 system-ui,sans-serif}
-main{max-width:24rem;margin:20px;padding:32px;border:1px solid #e2e8f0;border-radius:14px;background:white}
-strong{color:#2563eb}h1{font-size:22px;margin:12px 0 8px}p{margin:0 0 24px;color:#475569}
-a{display:inline-block;border-radius:8px;background:#1d4ed8;color:white;text-decoration:none;padding:8px 16px}
+:root{color-scheme:light;${colors(FASRUN_LIGHT_TOKENS)}}
+@media(prefers-color-scheme: dark){:root{color-scheme:dark;${colors(FASRUN_DARK_TOKENS)}}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--fasrun-bg-canvas);color:var(--fasrun-color-text-primary);font:15px/1.6 system-ui,sans-serif}
+main{max-width:24rem;margin:20px;padding:32px;border:1px solid var(--fasrun-border-default);border-radius:14px;background:var(--fasrun-bg-surface)}
+strong{color:var(--fasrun-color-primary-text)}h1{font-size:22px;margin:12px 0 8px}p{margin:0 0 24px;color:var(--fasrun-color-text-secondary)}
+a{display:inline-block;border-radius:8px;background:var(--fasrun-color-primary);color:var(--fasrun-color-accent-contrast);text-decoration:none;padding:8px 16px}
 </style></head><body><main><strong>Fasrun</strong><h1>${heading}</h1>
 <p>${description}</p>
 <a href="${login}">${action}</a></main></body></html>`;

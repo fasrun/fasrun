@@ -1,5 +1,5 @@
 import { MessageHost } from './Messages.js';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useInsertionEffect, useState, type ReactNode } from 'react';
 import { FasrunLocaleContext, useFasrunLocale, type FasrunLocale } from './locale.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
 export interface FasrunThemeProviderProps {
@@ -57,9 +57,32 @@ export function wallClock(timeZone: string) {
   };
 }
 export const OverlayRoot = createContext<HTMLElement | null | undefined>(undefined);
+// Multiple React roots can share a document. Release the fallback only after the last root leaves.
+let fallback: HTMLStyleElement | undefined;
+let owners = 0;
+function useStyles(nested: boolean) {
+  useInsertionEffect(() => {
+    if (nested || typeof document === 'undefined') return;
+    if (!fallback?.isConnected) {
+      if (getComputedStyle(document.documentElement).getPropertyValue('--fasrun-ui-styles-loaded').trim()) return;
+      fallback = document.createElement('style');
+      fallback.dataset['fasrunUiStyles'] = 'fallback';
+      fallback.textContent = FASRUN_TOKENS_CSS;
+      document.head.append(fallback);
+    }
+    owners++;
+    return () => {
+      if (--owners === 0) {
+        fallback?.remove();
+        fallback = undefined;
+      }
+    };
+  }, [nested]);
+}
 export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
   const parent = useFasrunConfig();
   const nested = useContext(OverlayRoot) !== undefined;
+  useStyles(nested);
   const {
     theme = parent.theme,
     icons = parent.icons,
@@ -86,7 +109,6 @@ export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
             minHeight: '100%',
           }}
         >
-          <style>{FASRUN_TOKENS_CSS}</style>
           <OverlayRoot.Provider value={root}>
             {children}
             {!nested && <MessageHost />}

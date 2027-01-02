@@ -1,6 +1,12 @@
 import type { InsightRun } from '@fasrun/plugin-insight-common';
 
-export const colors = ['#2563eb', '#0891b2', '#7c3aed', '#ea580c', '#059669'];
+export const colors = [
+  'var(--fasrun-chart-1)',
+  'var(--fasrun-chart-2)',
+  'var(--fasrun-chart-3)',
+  'var(--fasrun-chart-4)',
+  'var(--fasrun-chart-5)',
+];
 export const executorName = (key: string) =>
   /^(claude[ _-]?code|claude)$/i.test(key) ? 'Claude Code' : /^codex$/i.test(key) ? 'Codex' : key;
 export const percentage = (part: number, whole: number) => (whole > 0 ? Math.round((part * 100) / whole) : 0);

@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "noEmit": true, "emitDeclarationOnly": false, "composite": false },
+  "include": ["*.tsx"]
+}

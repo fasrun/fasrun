@@ -56,7 +56,7 @@ export const FASRUN_DIALOG_CSS = `
       flex: 1;
     }
     .fr-dialog-close, :scope > footer button {
-      box-sizing: border-box !important;
+      box-sizing: border-box;
       height: var(--fr-dialog-control);
       padding: 0 15px !important;
       font: 400 14px/20px var(--fasrun-font-sans) !important;
@@ -113,7 +113,7 @@ export const FASRUN_DIALOG_CSS = `
       color: var(--fasrun-color-text-secondary) !important;
     }
     :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), textarea, select, button[role=combobox], .field-frame):not(.field-frame *) {
-      box-sizing: border-box !important;
+      box-sizing: border-box;
       font: 400 14px/1.4 var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
       padding: 0 12px !important;

@@ -132,7 +132,7 @@ export function StageTimes({ done, open }: { done: InsightWork[]; open: Open }) 
           onClick={() => open({ title: x.label, rows: x.rows })}
         >
           <span>{x.label}</span>
-          <Meter ratio={x.n / (longest.n || 1)} tone={i % 3 ? '#3b82f6' : '#2563eb'} />
+          <Meter ratio={x.n / (longest.n || 1)} tone={i % 3 ? 'var(--fasrun-chart-2)' : 'var(--fasrun-chart-1)'} />
           <b>{x.n ? x.n.toFixed(1) : '—'}</b>
           <small>{pct(x.n, total)}</small>
         </button>

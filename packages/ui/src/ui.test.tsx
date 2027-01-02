@@ -174,9 +174,8 @@ it('keeps optional numbers empty and prevents stepping read-only and disabled fi
   }
 });
 
-it('shares page tab states across tab bars and list headers without styling toolbar actions', () => {
-  const select = vi.fn();
-  const { container, unmount } = renderElement(
+function tabFixture(select: (key: string) => void) {
+  return (
     <FasrunThemeProvider theme="light">
       <TabBar
         label="视图"
@@ -197,17 +196,22 @@ it('shares page tab states across tab bars and list headers without styling tool
         total="0"
         actions={<button>导出</button>}
       />
-    </FasrunThemeProvider>,
+    </FasrunThemeProvider>
   );
+}
+it('shares page tab states across tab bars and list headers without styling toolbar actions', () => {
+  const select = vi.fn();
+  const { container, unmount } = renderElement(tabFixture(select));
   try {
     const active = container.querySelector('[role=tab][aria-selected=true]')!;
     const filter = container.querySelector('[aria-pressed=true]')!;
     expect(active.parentElement?.hasAttribute('data-fasrun-page-tabs')).toBe(true);
     for (const tab of [active, filter]) {
-      expect(getComputedStyle(tab).boxShadow).toContain('-3px');
+      // happy-dom has no CSS layer cascade. Check computed styles in Chromium below.
+      expect(tab).toBeTruthy();
       expect(tab.getAttribute('style') ?? '').not.toMatch(/background|font-weight/);
     }
-    expect(getComputedStyle(container.querySelector('.fr-list-tools button')!).boxShadow).not.toContain('-3px');
+    expect(container.querySelector('.fr-list-tools button')).toBeTruthy();
     act(() => container.querySelector<HTMLButtonElement>('[aria-selected=false]')!.click());
     expect(select).toHaveBeenCalledWith('second');
   } finally {
@@ -1469,12 +1473,27 @@ describe('DS-1 design invariants', () => {
         const axeFile = pathToFileURL(createRequire(import.meta.url).resolve('axe-core/axe.min.js')).href;
         writeFileSync(
           file,
-          '<!doctype html><meta charset="utf-8">' +
+          '<!doctype html><meta charset="utf-8"><style>' +
+            readFileSync(join(import.meta.dirname, 'styles.css'), 'utf8') +
+            '</style><div id="tabs">' +
+            renderToStaticMarkup(tabFixture(() => {})) +
+            '</div>' +
+            (['compact', 'default', 'comfortable'] as const)
+              .map((density) =>
+                renderToStaticMarkup(
+                  <FasrunConfigProvider density={density}>
+                    <Button className="density-sample">密度</Button>
+                  </FasrunConfigProvider>,
+                ),
+              )
+              .join('') +
             fixture +
             '<script src="' +
             axeFile +
             '"></script>' +
             `<script>
+   const heights=Array.from(document.querySelectorAll('.density-sample'),button=>button.getBoundingClientRect().height);
+   const tabShadows=['[role=tab][aria-selected=true]','[aria-pressed=true]','.fr-list-tools button'].map(selector=>getComputedStyle(document.querySelector('#tabs '+selector)).boxShadow);
    const rows=Array.from(document.querySelectorAll('[data-control-row]'),row=>
      Array.from(row.children).filter(el=>el.getBoundingClientRect().width).map(el=>el.getBoundingClientRect().height));
    const ghosts=Array.from(document.querySelectorAll('[data-fasrun-button-variant=ghost]'),button=>{
@@ -1489,7 +1508,7 @@ describe('DS-1 design invariants', () => {
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1512,6 +1531,8 @@ describe('DS-1 design invariants', () => {
         expect(data, 'browser did not complete axe').toBeTruthy();
         const result = JSON.parse(decodeURIComponent(data!)) as {
           rows: number[][];
+          heights: number[];
+          tabShadows: string[];
           ghosts: { normal: string[]; focused: string[]; borders: string[] }[];
           failures: string[];
           checks: number;
@@ -1526,6 +1547,8 @@ describe('DS-1 design invariants', () => {
             .map((pair) => parseInt(pair, 16))
             .join(', ') +
           ')';
+        expect(result.heights).toEqual([26, 30, 34]);
+        expect(result.tabShadows.map((shadow) => shadow.includes('-3px'))).toEqual([true, true, false]);
         expect(result.ghosts).toEqual(
           [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS].map((tokens) => {
             const primary = rgb(tokens['--fasrun-color-primary']!);

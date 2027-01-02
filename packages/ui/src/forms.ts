@@ -54,6 +54,10 @@ button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
 
 export const FORM_RULES = `
+:is(button,a).fr-btn[data-fasrun-button-variant=subtle]:not(:disabled,[aria-disabled=true]){
+ --surface:var(--fasrun-bg-subtle);border-color:transparent;
+}
+
 ${sizes.join('\n')}
 :where([data-fasrun-form]) {
   --fasrun-control-font: ${FORM_SIZES.md.fontSize}px;

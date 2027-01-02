@@ -4,7 +4,13 @@ import type { InsightRun, PersonalCostsResponse } from '@fasrun/plugin-insight-c
 import { Meter, Switcher } from './personal-insight-ui.js';
 import { money, percentage, sum } from './cost-metrics.js';
 
-const tones = ['#2563eb', '#10b981', '#f59e0b', '#7c3aed', '#0891b2'];
+const tones = [
+  'var(--fasrun-chart-1)',
+  'var(--fasrun-chart-5)',
+  'var(--fasrun-chart-8)',
+  'var(--fasrun-chart-3)',
+  'var(--fasrun-chart-2)',
+];
 const parts = ['新输入 Input', '缓存命中 Cache', '输出 Output'];
 function ceiling(value: number) {
   if (!value) return 100000;

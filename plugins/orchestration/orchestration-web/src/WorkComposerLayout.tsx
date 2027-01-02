@@ -372,12 +372,12 @@ export const composerStyles = `
 
  & .wc-pills{display:grid;grid-template-columns:minmax(0,202.5px) 111px 123px minmax(0,104.8px);gap:6px}
  & .wc-quick-inner{
-   --tint:var(--fasrun-bg-canvas);--accent:var(--fasrun-brand-600);--muted:var(--fasrun-color-text-muted);--hint:#64748b;
-   --quick-shadow:0 8px 24px rgba(15,23,42,.08),0 2px 6px rgba(15,23,42,.04);
+   --tint:var(--fasrun-bg-canvas);--accent:var(--fasrun-brand-600);--muted:var(--fasrun-color-text-muted);--hint:var(--fasrun-color-text-muted);
+   --quick-shadow:var(--fasrun-shadow-lg);
    font:400 13.5px/1.5 var(--composer-font);
    -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums
  }
- [data-theme=dark] & .wc-quick-inner{--quick-shadow:0 10px 28px rgba(0,0,0,.45);--muted:var(--fasrun-color-text-secondary);--hint:var(--fasrun-color-text-muted)}
+ [data-theme=dark] & .wc-quick-inner{--quick-shadow:var(--fasrun-shadow-lg);--muted:var(--fasrun-color-text-secondary);--hint:var(--fasrun-color-text-muted)}
  & .wc-quick-inner .wc-top{padding:7px 12px 7px 16px;gap:6px}
  & .wc-quick-inner .wc-top button{font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:6px}
  & .wc-quick-inner .wc-top button:last-child{--quick-close:var(--hint);--quick-bg:transparent}
@@ -506,7 +506,7 @@ export const composerStyles = `
 
  &.composer-wizard{
    --wizard-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-   --wizard-secondary:var(--fasrun-color-text-muted);--wizard-hint:#64748b;
+   --wizard-secondary:var(--fasrun-color-text-muted);--wizard-hint:var(--fasrun-color-text-muted);
    -webkit-font-smoothing:antialiased
  }
  [data-theme=dark] &.composer-wizard{--wizard-secondary:var(--fasrun-color-text-secondary);--wizard-hint:var(--fasrun-color-text-muted)}
@@ -555,16 +555,16 @@ export const composerStyles = `
    & .wc-ticket-picker [aria-label=已关联工单]{max-height:none}
    & .wc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;flex-basis:100%;line-height:1.65}
    & .wc-source-empty{display:flex;color:var(--fasrun-color-text-primary);align-items:center;gap:18px;padding:12px 18px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);font:400 12px/1.5 var(--composer-font)}
-   & .wc-source-art{flex:none;color:#639bf4;display:grid;place-items:center}
+   & .wc-source-art{flex:none;color:var(--fasrun-color-primary);display:grid;place-items:center}
    & .wc-source-art>*{grid-area:1/1}
    & .wc-source-empty strong{font-size:13px;font-weight:600}
    & .wc-source-empty p{margin:2px 0 7px;color:var(--wizard-hint);font-size:11px}
    & .wc-source-actions{display:flex;flex-wrap:wrap;gap:8px}
-   & .wc-source-actions :is(button,a){text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;background:var(--fasrun-color-surface);font:500 11px/1.4 var(--composer-font);color:var(--wizard-secondary);border:1px solid var(--line);box-shadow:0 1px 2px #0f172a12;border-radius:6px;padding:4px 8px}
+   & .wc-source-actions :is(button,a){text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;background:var(--fasrun-color-surface);font:500 11px/1.4 var(--composer-font);color:var(--wizard-secondary);border:1px solid var(--line);box-shadow:0 1px 2px var(--fasrun-surface-tint);border-radius:6px;padding:4px 8px}
    & .wc-source-actions svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-   & .wc-source-actions .wc-source-primary{color:white;background:var(--fasrun-brand-600);border-color:transparent}
+   & .wc-source-actions .wc-source-primary{color:var(--fasrun-color-accent-contrast);background:var(--fasrun-brand-600);border-color:transparent}
    & .wc-source-actions :is(button,a):hover{border-color:var(--fasrun-color-accent);filter:brightness(.95)}
-   & .wc-source-actions kbd{border:1px solid #ffffff65;background:#ffffff20;border-radius:4px;padding:0 4px;font:inherit}
+   & .wc-source-actions kbd{border:1px solid var(--fasrun-border-hairline);background:var(--fasrun-surface-tint);border-radius:4px;padding:0 4px;font:inherit}
    @media(max-width:540px){& .wc-source-art{display:none}}
    & .wc-chat-info{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--fasrun-color-warning);background:color-mix(in srgb,var(--fasrun-color-warning-bg) 37%,transparent)}
    & .wc-chat-info svg{flex:none}

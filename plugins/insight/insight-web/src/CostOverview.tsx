@@ -193,7 +193,10 @@ export function CostOverview({
                   </small>
                 </div>
                 <div className="ip-warning" style={{ '--threshold': t.warn + '%' } as CSSProperties}>
-                  <Meter ratio={ratio} tone={ratio * 100 >= t.warn ? '#ea580c' : '#10b981'} />
+                  <Meter
+                    ratio={ratio}
+                    tone={ratio * 100 >= t.warn ? 'var(--fasrun-chart-4)' : 'var(--fasrun-chart-5)'}
+                  />
                   <i />
                   <span>预警 {t.warn}%</span>
                 </div>

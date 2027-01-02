@@ -168,18 +168,18 @@ function SourceArt(props: { kind: 'chat' | 'rule' } | { kind: 'ticket'; provider
         aria-hidden="true"
       >
         <circle cx="25" cy="25" r="22" strokeDasharray="1.2 3" opacity=".45" strokeWidth="1.2" />
-        <path d="M10 38L11 41L14 42L11 43L10 46L9 43L6 42L9 41Z" stroke="#8177e9" />
+        <path d="M10 38L11 41L14 42L11 43L10 46L9 43L6 42L9 41Z" stroke="var(--fasrun-color-discovery)" />
         <path d="M39 4Q40 9 44 9Q40 10 39 14Q38 10 34 9Q38 9 39 4Z" />
         {props.kind === 'rule' && (
           <>
             <circle cx="24" cy="25" r="11" />
             <path d="M24 19v6l4 3" />
-            <path stroke="#8177e9" d="M32 14a14 14 0 0 1 6 10m-4-3 4 4 3-5" />
+            <path stroke="var(--fasrun-color-discovery)" d="M32 14a14 14 0 0 1 6 10m-4-3 4 4 3-5" />
           </>
         )}
         {props.kind === 'chat' && (
           <>
-            <path d="M25 31Q29 36 34 34L39 36L37 31Q39 27 36 24" stroke="#8177e9" />
+            <path d="M25 31Q29 36 34 34L39 36L37 31Q39 27 36 24" stroke="var(--fasrun-color-discovery)" />
             <path d="M15 27Q10 15 23 15C36 15 36 31 23 31L19 30L13 32Z" />
             <path d="M19 23h.2m3.8 0h.2m3.8 0h.2" strokeWidth="2" />
           </>

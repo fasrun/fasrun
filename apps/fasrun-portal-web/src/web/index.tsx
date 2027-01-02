@@ -1,3 +1,4 @@
+import '@fasrun/ui/styles.css';
 import { applyLanguage, readPortalLocale } from './shell/language.js';
 import { redirectToLogin, scheduleLogin } from './api/login.js';
 import type { PortalAuthSession } from '../auth.js';

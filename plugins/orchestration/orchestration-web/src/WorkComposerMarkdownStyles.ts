@@ -145,18 +145,18 @@ export const markdownTypography = `
       margin: 8px 0;
       border-radius: 6px;
       border: 1px solid var(--line);
-      background: #0F172A;
-      color: #E2E8F0;
+      background: var(--fasrun-terminal-bg);
+      color: var(--fasrun-terminal-fg);
       overflow: hidden;
     }
-    [data-theme="dark"] & .md-code-block { background: #070B13; border-color: var(--fasrun-border-default); }
+    [data-theme="dark"] & .md-code-block { background: var(--fasrun-terminal-bg); border-color: var(--fasrun-border-default); }
     .md-code-head {
       padding: 3px 10px;
-      background: rgba(255, 255, 255, 0.06);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--fasrun-terminal-surface);
+      border-bottom: 1px solid var(--fasrun-terminal-border);
       font-family: var(--fasrun-font-mono);
       font-size: 10.5px;
-      color: #94A3B8;
+      color: var(--fasrun-terminal-muted);
       display: flex;
       justify-content: space-between;
     }

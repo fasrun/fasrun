@@ -78,6 +78,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
     | 'default'
     | 'dashed'
     | 'rimless'
+    | 'subtle'
     | 'link'
     | 'shadow';
 }

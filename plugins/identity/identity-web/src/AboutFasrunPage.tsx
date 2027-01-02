@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import {
+  DataTable,
   PageHeader,
   Descriptions,
   Link,
@@ -15,7 +16,7 @@ import {
   TabularNumber,
   AlertTriangle,
 } from '@fasrun/ui';
-import { pageStyles } from './about-fasrun-styles.js';
+import styles from './AboutFasrunPage.module.css';
 
 export interface AboutFasrunPageProps {
   readonly about: AboutFasrunResponse;
@@ -37,8 +38,7 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
     : `>= ${about.nodeVersionPolicy.minSupportedVersion}`;
 
   return (
-    <div data-testid="page-about-fasrun" className="about-fasrun-page">
-      <style>{pageStyles}</style>
+    <div data-testid="page-about-fasrun" className={styles.page}>
       <PageHeader
         title={
           <>
@@ -48,7 +48,7 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
         subtitle="只读版本、许可与本机执行节点兼容性信息（所有已登录角色均可查看）"
       />
 
-      <div className="about-fasrun-columns">
+      <div className={styles.columns}>
         <Card title="产品与开源许可" subtitle="产品名仅采用纯文字标识，源码按 AGPL-3.0 开放">
           <Descriptions
             columns={1}
@@ -93,19 +93,19 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
 
         <Card title="本人执行节点与版本兼容" subtitle={`平台支持节点版本范围：${supportedRange}`}>
           {about.memberNodes.length === 0 ? (
-            <p className="about-fasrun-empty">
+            <p className={styles.empty}>
               当前账号名下暂未登记个人执行节点。各组件版本与平台级升级请由平台管理员在「平台设置 → 版本与升级」查看。
             </p>
           ) : (
-            <ul className="about-fasrun-nodes">
+            <ul className={styles.nodes}>
               {about.memberNodes.map((node) => (
-                <li key={node.nodeId} className="about-fasrun-node">
-                  <div className="about-fasrun-summary">
-                    <span className="about-fasrun-machine">
+                <li key={node.nodeId} className={styles.node}>
+                  <div className={styles.summary}>
+                    <span className={styles.machine}>
                       <Server size={14} aria-hidden="true" />
                       <span>{node.name}</span>
                     </span>
-                    <span className="about-fasrun-status" data-compatible={node.compatible}>
+                    <span className={styles.status} data-compatible={node.compatible}>
                       {node.compatible ? (
                         <CheckCircle2 size={12} aria-hidden="true" />
                       ) : (
@@ -114,11 +114,11 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
                       <span>{node.compatible ? '版本兼容' : '需升级'}</span>
                     </span>
                   </div>
-                  <div className="about-fasrun-version">
+                  <div className={styles.version}>
                     节点版本：
                     <TabularNumber value={node.version} /> · 状态：{node.status}
                   </div>
-                  {node.upgradeHint ? <div className="about-fasrun-warning">{node.upgradeHint}</div> : null}
+                  {node.upgradeHint ? <div className={styles.warning}>{node.upgradeHint}</div> : null}
                 </li>
               ))}
             </ul>
@@ -130,42 +130,29 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
         title={`第三方开源组件许可清单（共 ${about.thirdPartyLicenses.length} 项）`}
         subtitle={`构建期自动生成于 ${about.thirdPartyLicensesGeneratedAt}`}
       >
-        <div className="about-fasrun-licenses">
-          <label className="about-fasrun-search">
+        <div className={styles.licenses}>
+          <label className={styles.search}>
             <FileText size={14} aria-hidden="true" />
-            <span className="sr-only about-fasrun-accessible">筛选开源组件</span>
+            <span className={'sr-only ' + styles.accessible}>筛选开源组件</span>
             <Input
               type="search"
               aria-label="筛选第三方开源组件或许可证"
               placeholder="按包名或许可证筛选（如 React、Apache-2.0、MIT）..."
               value={licenseFilter}
               onChange={(e) => setLicenseFilter(e.target.value)}
-              className="about-fasrun-filter"
+              className={styles.filter}
             />
           </label>
 
-          <div className="about-fasrun-scroll">
-            <table className="about-fasrun-table">
-              <thead>
-                <tr className="about-fasrun-header">
-                  <th className="about-fasrun-cell">组件名称</th>
-                  <th className="about-fasrun-cell">版本</th>
-                  <th className="about-fasrun-cell">许可证</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredLicenses.slice(0, 30).map((item) => (
-                  <tr key={`${item.name}@${item.version}`} className="about-fasrun-row">
-                    <td className="about-fasrun-library">{item.name}</td>
-                    <td className="about-fasrun-cell">
-                      <TabularNumber value={item.version} />
-                    </td>
-                    <td className="about-fasrun-license">{item.license}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            rows={filteredLicenses.slice(0, 30)}
+            rowKey={(item) => item.name + '@' + item.version}
+            columns={[
+              { key: 'name', title: '组件名称' },
+              { key: 'version', title: '版本', render: (item) => <TabularNumber value={item.version} /> },
+              { key: 'license', title: '许可证' },
+            ]}
+          />
         </div>
       </Card>
     </div>

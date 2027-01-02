@@ -1,6 +1,4 @@
 export const PRIMITIVE_CSS = `
-[data-fasrun-density=compact]{--fasrun-control-height:var(--fasrun-control-height-sm)}
-[data-fasrun-density=comfortable]{--fasrun-control-height:var(--fasrun-control-height-lg)}
 .fr-page-header,.fr-page-title,.fr-page-actions,.fr-plugin-error>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--fasrun-space-2)}
 .fr-page-header{justify-content:space-between;gap:var(--fasrun-space-4);margin-block-end:var(--fasrun-space-4);overflow-wrap:anywhere}
 .fr-page-title h1{margin:0;font:var(--fasrun-type-title);font-weight:var(--fasrun-font-weight-bold);color:var(--fasrun-color-text-primary)}

@@ -1,65 +1,41 @@
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
+import { Linter } from 'eslint';
+import { designParser, designRule } from '@fasrun/eslint-config';
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ui = 'packages/ui/src';
-const portal = 'apps/fasrun-portal-web/src/web';
-const shell = portal + '/shell/';
-const css = ui + '/tokens.css';
 const read = (path) => readFileSync(root + path, 'utf8');
 const errors = [];
 const report = (path, line, message) => errors.push(path + ':' + line + ' ' + message);
 
-// The generated snapshot includes both theme selectors, all keys and all values.
-const actual = read(css).split('\n');
-// Ask the UI package for the current source snapshot even on a clean checkout.
-const expected = execFileSync(process.execPath, ['packages/ui/scripts/sync-tokens.mjs', '--stdout'], {
-  cwd: root,
-  encoding: 'utf8',
-}).split('\n');
-for (let i = 0; i < Math.max(actual.length, expected.length); i++) {
-  if (actual[i] !== expected[i]) {
-    report(
-      css,
-      i + 1,
-      '双主题令牌与 token-source.ts 不一致，请运行 pnpm --filter @fasrun/ui sync:tokens。预期 ' +
-        (expected[i] || '空行或文件结束'),
-    );
-    break;
-  }
-}
-
-// DS-3. Per-file ceilings also keep migrated and new files at zero.
-// Lower each entry as its palette is migrated. Includes terminal ANSI colors.
-const ceilings = new Map([
-  ['plugins/connect/connect-web/src/connector-styles.ts', 10],
-  ['plugins/connect/connect-web/src/connector-workspace-styles.ts', 20],
-  ['plugins/entry/entry-web/src/home-styles.ts', 22],
-  ['plugins/entry/entry-web/src/notification-styles.ts', 1],
-  ['plugins/entry/entry-web/src/search-styles.ts', 11],
-  ['plugins/environment/environment-web/src/join-styles.ts', 63],
-  ['plugins/knowledge/knowledge-web/src/knowledge-styles.ts', 73],
-  ['plugins/knowledge/knowledge-web/src/repository-styles.ts', 21],
-  ['plugins/orchestration/orchestration-web/src/execution-detail-styles.ts', 54],
-  ['plugins/orchestration/orchestration-web/src/terminal-styles.ts', 90],
-  ['plugins/orchestration/orchestration-web/src/work-create-styles.ts', 8],
-  ['plugins/orchestration/orchestration-web/src/work-detail-styles.ts', 10],
-  ['plugins/orchestration/orchestration-web/src/work-inspector-detail-styles.ts', 157],
-  ['plugins/orchestration/orchestration-web/src/work-inspector-styles.ts', 208],
-  ['plugins/spec/spec-web/src/living-specs-styles.ts', 69],
-]);
-const ceiling = [...ceilings.values()].reduce((a, b) => a + b, 0);
-let total = 0;
-const sources = globSync([ui + '/**/*', portal + '/**/*', 'plugins/*/*-web/src/**/*', 'plugins/*/*-react/src/**/*'], {
-  cwd: root,
-  withFileTypes: true,
-})
-  .filter((file) => file.isFile())
+const ledger = 'tools/design-system-ratchet.json';
+const baseline = JSON.parse(read(ledger));
+const dims = ['rawControls', 'inlineVisualStyles', 'inlineStyleTags'];
+const linter = new Linter({ cwd: root });
+const jsxConfig = {
+  files: ['**/*.tsx'],
+  languageOptions: { parser: designParser },
+  plugins: { measure: { rules: Object.fromEntries(dims.map((k) => [k, designRule(k, true)])) } },
+  rules: Object.fromEntries(dims.map((k) => ['measure/' + k, 'error'])),
+};
+const sources = globSync(
+  [
+    ui + '/**/*',
+    'packages/frontend-app/src/**/*',
+    'apps/fasrun-portal-web/src/**/*',
+    'plugins/*/*-web/src/**/*',
+    'plugins/*/*-react/src/**/*',
+  ],
+  { cwd: root, withFileTypes: true },
+)
+  .filter((f) => f.isFile() && /\.(?:tsx?|css)$/.test(f.name) && !/[.](?:test|spec)[.]/.test(f.name))
   .map((file) => relative(root, file.parentPath).split(sep).join('/') + '/' + file.name)
+  .filter((p) => ![ui + '/token-source.ts', ui + '/tokens.css', ui + '/styles.css'].includes(p))
   .sort();
-
 // Check direct control rules in page CSS and CSS template literals. A compound
 // field may remove its inner border, but the host owns the visible edge.
 function checkControlBorders(path, source) {
@@ -77,7 +53,7 @@ function checkControlBorders(path, source) {
       ),
     );
     if (!targetsControl) continue;
-    for (const border of rule[2].matchAll(/(?:^|;)\s*(border(?:-color)?\s*:\s*([^;]+))/g)) {
+    for (const border of rule[2].matchAll(/(?:^|;)\s*(border(?:-(?:color|width|style))?\s*:\s*([^;]+))/g)) {
       if (/^(?:0(?:px)?|none|transparent|var\(--fasrun-color-danger\))\s*(?:!important)?\s*$/.test(border[2])) continue;
       const offset = rule.index + rule[1].length + 1 + border.index + border[0].indexOf(border[1]);
       report(
@@ -89,43 +65,98 @@ function checkControlBorders(path, source) {
   }
 }
 
+execFileSync(process.execPath, ['packages/ui/scripts/sync-tokens.mjs', '--check'], { cwd: root, stdio: 'inherit' });
+const banned = /#(?:06f|0064ff|0066ff|1677ff)(?:[a-f\d]{2})?\b/i;
+if (banned.test(read(ui + '/tokens.css'))) report(ui + '/token-source.ts', 1, '禁用旧品牌蓝');
+const stylesOnly = process.argv.includes('--styles-only');
+const tighten = process.argv.includes('--ratchet-tighten');
+const totals = {
+  hexColors: 0,
+  rgbaColors: 0,
+  rawControls: 0,
+  inlineVisualStyles: 0,
+  inlineStyleTags: 0,
+  importantCount: 0,
+  halfPixelFonts: 0,
+  privateThemes: 0,
+};
+const actual = {},
+  exemptions = new Map();
+let escapes = 0;
 for (const path of sources) {
-  const core =
-    (path.startsWith(ui + '/') && path.endsWith('-styles.ts')) ||
-    (path.startsWith(shell) && /^(?:config-center\/)?[^/]+\.css$/.test(path.slice(shell.length)));
-  const plugin = path.startsWith('plugins/') && path.endsWith('-styles.ts');
-  let count = 0;
   const source = read(path);
-  if (!path.startsWith(ui + '/') && !/\.test\.tsx?$/.test(path) && /\.(?:css|tsx?)$/.test(path)) {
-    checkControlBorders(path, source);
-  }
+  const css = path.endsWith('.css');
+  if (!path.startsWith(ui + '/')) checkControlBorders(path, source);
+  const counts = {};
   const lines = source.split('\n');
-  for (const [index, line] of lines.entries()) {
-    const blues = line.match(/#(?:06f|006[46]ff)\b/gi);
-    const negativeCase = /\.test\.tsx?$/.test(path) && line.includes('fasrun-token-negative-test');
-    if (blues && !negativeCase)
-      report(path, index + 1, blues.join(', ') + ' 禁用旧品牌蓝，请使用 var(--fasrun-color-primary)');
-    if (!core && !plugin) continue;
-    const colors = line.match(/#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})\b/gi);
-    if (!colors) continue;
-    if (core && !/\/\*\s*fasrun-token-exempt:\s*[^\s*][^*]*\*\//.test(line)) {
-      report(path, index + 1, colors.join(', ') + ' 禁止硬编码颜色，请改用 --fasrun-* 语义令牌');
-    }
-    if (plugin) {
-      count += colors.length;
-      const limit = ceilings.get(path) ?? 0;
-      if (count > limit)
-        report(
-          path,
-          index + 1,
-          '插件色值超出上限 ' + limit + '，请将 ' + colors.join(', ') + ' 迁移到 --fasrun-* 令牌',
-        );
+  const audited = /\/\*\s*fasrun-ds-exempt:\s*([^\s*][^*]*?)\s*\*\//;
+
+  function count(dimension, line) {
+    const n = (counts[dimension] = (counts[dimension] ?? 0) + 1);
+    totals[dimension]++;
+    const limit = baseline[path]?.[dimension] ?? 0;
+    if (n > limit) report(path, line, dimension + ' 超出上限 ' + limit);
+  }
+  if (!stylesOnly && path.endsWith('.tsx')) {
+    for (const msg of linter.verify(source, jsxConfig, { filename: path, allowInlineConfig: false })) {
+      if (msg.fatal || !msg.ruleId) report(path, msg.line, msg.message);
+      else if (!(
+        path.startsWith(ui + '/') &&
+        msg.ruleId === 'measure/rawControls' &&
+        audited.test(lines[msg.line - 2] ?? '')
+      ))
+        count(msg.ruleId.split('/')[1], msg.line);
     }
   }
-  total += count;
+  for (const [index, line] of lines.entries()) {
+    const row = index + 1;
+    const exempt = line.match(audited);
+    if (exempt) {
+      const key = exempt[1].match(/\[missing:([\w.-]+)\]/)?.[1] ?? exempt[1].trim();
+      exemptions.set(key, (exemptions.get(key) ?? 0) + 1);
+    }
+    if (banned.test(line)) report(path, row, '禁用旧品牌蓝，请使用 var(--fasrun-color-primary)');
+    const text = line.replace(/\/\*.*?\*\//g, '');
+    for (const m of text.matchAll(/#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{4}|[a-f\d]{3})\b/gi)) {
+      // Pure decimal references in prose are not CSS colors. Retain quoted
+      // literals and declarations such as color: #123 and rgb fallbacks.
+      if (
+        !css &&
+        !path.endsWith('-styles.ts') &&
+        /^#\d+$/.test(m[0]) &&
+        !/(?:[:=,(]\s*|['"\x60]|\d(?:px|em|rem|%)?\s+)$/.test(text.slice(0, m.index))
+      )
+        continue;
+      if (!css && !path.endsWith('-styles.ts')) escapes++;
+      if (!exempt) count('hexColors', row);
+    }
+    for (const [key, re] of Object.entries({
+      rgbaColors: /\b(?:rgb|hsl)a?\(/gi,
+      importantCount: /!\s*important\b/gi,
+      ...(css
+        ? {
+            halfPixelFonts: /\bfont(?:-size)?\s*:[^;{}]*?\b1[0-4]\.5px\b/gi,
+            privateThemes: /--(?:brand[\w-]*|(?:bg|text|radius|r)-[\w-]+)\s*:/g,
+          }
+        : {}),
+    })) {
+      if (!exempt) for (let i = 0; i < (text.match(re)?.length ?? 0); i++) count(key, row);
+    }
+  }
+  if (Object.keys(counts).length) actual[path] = counts;
 }
+for (const [path, caps] of Object.entries(baseline))
+  for (const [dim, limit] of Object.entries(caps)) {
+    if (stylesOnly && dims.includes(dim)) continue;
+    if ((actual[path]?.[dim] ?? 0) < limit && !tighten)
+      console.warn(path + ' ' + dim + ' 已降低，请运行 pnpm check:design-tokens --ratchet-tighten 收紧 ' + ledger);
+  }
+console.log('扫描 ' + sources.length + ' 个文件。非 *-styles.ts 逃逸 #hex = ' + escapes);
+console.log(stylesOnly ? Object.fromEntries(Object.entries(totals).filter(([k]) => !dims.includes(k))) : totals);
+console.log('豁免分类', Object.fromEntries(exemptions));
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);
 }
-console.log('设计令牌检查通过，已扫描 ' + sources.length + ' 个文件，插件历史色值 ' + total + '/' + ceiling);
+if (tighten && !stylesOnly) writeFileSync(root + ledger, JSON.stringify(actual, null, 2) + '\n');
+console.log('设计令牌检查通过');

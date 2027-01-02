@@ -9,9 +9,6 @@
     "jsx": "react-jsx",
     "customConditions": ["@fasrun/source"]
   },
-  "references": [
-    { "path": "../../../packages/ui" },
-    { "path": "../workflow-common" }
-  ],
+  "references": [{ "path": "../../../packages/ui" }, { "path": "../workflow-common" }],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

@@ -65,6 +65,19 @@ const shared = {
   ...workspaceSizes,
   ...scale('primitive-brand', lightBrand),
   ...radii,
+  '--fasrun-radius-control': 'var(--fasrun-radius)',
+  '--fasrun-radius-card': 'var(--fasrun-radius-sm)',
+  '--fasrun-radius-overlay': 'var(--fasrun-radius-md)',
+  '--fasrun-radius-panel': 'var(--fasrun-radius-lg)',
+  '--fasrun-radius-pill': 'var(--fasrun-radius-full)',
+  '--fasrun-font-size-2xs': '11px',
+  '--fasrun-line-height-2xs': '16px',
+  '--fasrun-table-row-h': '38px',
+  '--fasrun-table-header-h': '34px',
+  '--fasrun-card-padding': '16px',
+  '--fasrun-table-header-bg': 'var(--fasrun-bg-subtle)',
+  '--fasrun-table-row-hover': 'var(--fasrun-bg-hover)',
+  '--fasrun-space-0': '0',
   '--fasrun-radius-xl': '12px',
   ...scale('control-height', controlHeights, 'px'),
   '--fasrun-control-height': 'var(--fasrun-control-height-md)',
@@ -264,8 +277,74 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
   const subtle = dark ? '#1e1e23' : '#F1F5F9';
   const strong = dark ? '#62626d' : '#CBD5E1';
   const muted = dark ? '#a1a1ad' : '#62646A';
+  const palette = dark ? darkPalette : lightPalette;
+  const ansi = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+  const terminal = dark
+    ? [
+        '#475569',
+        '#FCA5A5',
+        '#6EE7B7',
+        '#FCD34D',
+        '#93C5FD',
+        '#D8B4FE',
+        '#67E8F9',
+        '#E2E8F0',
+        '#94A3B8',
+        '#FECACA',
+        '#A7F3D0',
+        '#FDE68A',
+        '#BFDBFE',
+        '#E9D5FF',
+        '#A5F3FC',
+        '#FFFFFF',
+      ]
+    : [
+        '#334155',
+        '#F87171',
+        '#34D399',
+        '#FBBF24',
+        '#60A5FA',
+        '#C084FC',
+        '#22D3EE',
+        '#CBD5E1',
+        '#94A3B8',
+        '#FCA5A5',
+        '#6EE7B7',
+        '#FCD34D',
+        '#93C5FD',
+        '#D8B4FE',
+        '#67E8F9',
+        '#F8FAFC',
+      ];
   const inverse = dark ? canvas : surface;
   return {
+    ...scale(
+      'terminal-ansi',
+      Object.fromEntries(terminal.map((value, i) => [(i >= 8 ? 'bright-' : '') + ansi[i % 8], value])),
+    ),
+    '--fasrun-terminal-bg': dark ? '#070B13' : '#0F172A',
+    '--fasrun-terminal-surface': dark ? '#101826' : '#1E293B',
+    '--fasrun-terminal-fg': dark ? '#F1F5F9' : '#E2E8F0',
+    '--fasrun-terminal-muted': dark ? '#A1AFC6' : '#94A3B8',
+    '--fasrun-terminal-border': dark ? '#263244' : '#334155',
+    ...scale('chart', {
+      1: brand[500],
+      2: palette.cyan,
+      3: status.discovery.base,
+      4: palette.orange,
+      5: status.success.base,
+      6: palette.magenta,
+      7: palette.kelly,
+      8: palette.yellow,
+      grid: strong,
+      axis: muted,
+      'tooltip-bg': dark ? subtle : surface,
+      'tooltip-text': 'var(--fasrun-color-text-primary)',
+    }),
+    '--fasrun-surface-tint': dark ? 'rgba(255,255,255,.08)' : 'rgba(15,23,42,.07)',
+    '--fasrun-border-hairline': dark ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.12)',
+    '--fasrun-overlay-scrim': dark ? 'rgba(0,0,0,.65)' : 'rgba(15,23,42,.42)',
+    '--fasrun-glass-bg': dark ? 'rgba(24,24,28,.88)' : 'rgba(255,255,255,.88)',
     ...shared,
     ...scale('brand', brand),
     ...scale('palette', dark ? darkPalette : lightPalette),
@@ -345,16 +424,24 @@ function renderCssRule(selector: string, tokens: Readonly<Record<string, string>
   const decls = Object.entries(tokens)
     .map(([key, value]) => `  ${key}: ${value};`)
     .join('\n');
-  return `${selector} {\n${decls}\n}`;
+  return `${selector} {\n  color-scheme: ${tokens === FASRUN_LIGHT_TOKENS ? 'light' : 'dark'};\n${decls}\n}`;
 }
 
 export const FASRUN_VARIABLES_CSS = [
   '/* Generated from token-source.ts by pnpm --filter @fasrun/ui sync:tokens */',
   '/* prettier-ignore */\n' + renderCssRule(":root, [data-theme='light']", FASRUN_LIGHT_TOKENS),
   '/* prettier-ignore */\n' + renderCssRule("[data-theme='dark']", FASRUN_DARK_TOKENS),
-  `.fasrun-tabular-nums {
-  font-family: var(--fasrun-font-mono);
-  font-variant-numeric: tabular-nums;
+  `[data-fasrun-density='compact'] {
+  --fasrun-control-height: 26px;
+  --fasrun-control-height-md: 26px;
+  --fasrun-table-row-h: 32px;
+  --fasrun-card-padding: 12px;
+}
+[data-fasrun-density='comfortable'] {
+  --fasrun-control-height: 34px;
+  --fasrun-control-height-md: 34px;
+  --fasrun-table-row-h: 44px;
+  --fasrun-card-padding: 20px;
 }
 
 @media (max-width: 768px) {

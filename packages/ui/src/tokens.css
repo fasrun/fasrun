@@ -2,6 +2,44 @@
 
 /* prettier-ignore */
 :root, [data-theme='light'] {
+  color-scheme: light;
+  --fasrun-terminal-ansi-black: #334155;
+  --fasrun-terminal-ansi-red: #F87171;
+  --fasrun-terminal-ansi-green: #34D399;
+  --fasrun-terminal-ansi-yellow: #FBBF24;
+  --fasrun-terminal-ansi-blue: #60A5FA;
+  --fasrun-terminal-ansi-magenta: #C084FC;
+  --fasrun-terminal-ansi-cyan: #22D3EE;
+  --fasrun-terminal-ansi-white: #CBD5E1;
+  --fasrun-terminal-ansi-bright-black: #94A3B8;
+  --fasrun-terminal-ansi-bright-red: #FCA5A5;
+  --fasrun-terminal-ansi-bright-green: #6EE7B7;
+  --fasrun-terminal-ansi-bright-yellow: #FCD34D;
+  --fasrun-terminal-ansi-bright-blue: #93C5FD;
+  --fasrun-terminal-ansi-bright-magenta: #D8B4FE;
+  --fasrun-terminal-ansi-bright-cyan: #67E8F9;
+  --fasrun-terminal-ansi-bright-white: #F8FAFC;
+  --fasrun-terminal-bg: #0F172A;
+  --fasrun-terminal-surface: #1E293B;
+  --fasrun-terminal-fg: #E2E8F0;
+  --fasrun-terminal-muted: #94A3B8;
+  --fasrun-terminal-border: #334155;
+  --fasrun-chart-1: #2563EB;
+  --fasrun-chart-2: #075E87;
+  --fasrun-chart-3: #6E5DC6;
+  --fasrun-chart-4: #B44107;
+  --fasrun-chart-5: #10965E;
+  --fasrun-chart-6: #AC1259;
+  --fasrun-chart-7: #456500;
+  --fasrun-chart-8: #875600;
+  --fasrun-chart-grid: #CBD5E1;
+  --fasrun-chart-axis: #62646A;
+  --fasrun-chart-tooltip-bg: #FFFFFF;
+  --fasrun-chart-tooltip-text: var(--fasrun-color-text-primary);
+  --fasrun-surface-tint: rgba(15,23,42,.07);
+  --fasrun-border-hairline: rgba(15,23,42,.12);
+  --fasrun-overlay-scrim: rgba(15,23,42,.42);
+  --fasrun-glass-bg: rgba(255,255,255,.88);
   --fasrun-drawer-sm: clamp(480px, 42vw, 580px);
   --fasrun-drawer-md: clamp(540px, 46vw, 720px);
   --fasrun-drawer-lg: clamp(560px, 50vw, 780px);
@@ -24,6 +62,19 @@
   --fasrun-radius-md: 8px;
   --fasrun-radius-lg: 10px;
   --fasrun-radius-full: 9999px;
+  --fasrun-radius-control: var(--fasrun-radius);
+  --fasrun-radius-card: var(--fasrun-radius-sm);
+  --fasrun-radius-overlay: var(--fasrun-radius-md);
+  --fasrun-radius-panel: var(--fasrun-radius-lg);
+  --fasrun-radius-pill: var(--fasrun-radius-full);
+  --fasrun-font-size-2xs: 11px;
+  --fasrun-line-height-2xs: 16px;
+  --fasrun-table-row-h: 38px;
+  --fasrun-table-header-h: 34px;
+  --fasrun-card-padding: 16px;
+  --fasrun-table-header-bg: var(--fasrun-bg-subtle);
+  --fasrun-table-row-hover: var(--fasrun-bg-hover);
+  --fasrun-space-0: 0;
   --fasrun-radius-xl: 12px;
   --fasrun-control-height-xs: 24px;
   --fasrun-control-height-sm: 24px;
@@ -207,6 +258,44 @@
 
 /* prettier-ignore */
 [data-theme='dark'] {
+  color-scheme: dark;
+  --fasrun-terminal-ansi-black: #475569;
+  --fasrun-terminal-ansi-red: #FCA5A5;
+  --fasrun-terminal-ansi-green: #6EE7B7;
+  --fasrun-terminal-ansi-yellow: #FCD34D;
+  --fasrun-terminal-ansi-blue: #93C5FD;
+  --fasrun-terminal-ansi-magenta: #D8B4FE;
+  --fasrun-terminal-ansi-cyan: #67E8F9;
+  --fasrun-terminal-ansi-white: #E2E8F0;
+  --fasrun-terminal-ansi-bright-black: #94A3B8;
+  --fasrun-terminal-ansi-bright-red: #FECACA;
+  --fasrun-terminal-ansi-bright-green: #A7F3D0;
+  --fasrun-terminal-ansi-bright-yellow: #FDE68A;
+  --fasrun-terminal-ansi-bright-blue: #BFDBFE;
+  --fasrun-terminal-ansi-bright-magenta: #E9D5FF;
+  --fasrun-terminal-ansi-bright-cyan: #A5F3FC;
+  --fasrun-terminal-ansi-bright-white: #FFFFFF;
+  --fasrun-terminal-bg: #070B13;
+  --fasrun-terminal-surface: #101826;
+  --fasrun-terminal-fg: #F1F5F9;
+  --fasrun-terminal-muted: #A1AFC6;
+  --fasrun-terminal-border: #263244;
+  --fasrun-chart-1: #60A5FA;
+  --fasrun-chart-2: #579DFF;
+  --fasrun-chart-3: #9F8FEF;
+  --fasrun-chart-4: #FDBA74;
+  --fasrun-chart-5: #34D399;
+  --fasrun-chart-6: #F9A8D4;
+  --fasrun-chart-7: #BEF264;
+  --fasrun-chart-8: #FCD34D;
+  --fasrun-chart-grid: #62626d;
+  --fasrun-chart-axis: #a1a1ad;
+  --fasrun-chart-tooltip-bg: #1e1e23;
+  --fasrun-chart-tooltip-text: var(--fasrun-color-text-primary);
+  --fasrun-surface-tint: rgba(255,255,255,.08);
+  --fasrun-border-hairline: rgba(255,255,255,.16);
+  --fasrun-overlay-scrim: rgba(0,0,0,.65);
+  --fasrun-glass-bg: rgba(24,24,28,.88);
   --fasrun-drawer-sm: clamp(480px, 42vw, 580px);
   --fasrun-drawer-md: clamp(540px, 46vw, 720px);
   --fasrun-drawer-lg: clamp(560px, 50vw, 780px);
@@ -229,6 +318,19 @@
   --fasrun-radius-md: 8px;
   --fasrun-radius-lg: 10px;
   --fasrun-radius-full: 9999px;
+  --fasrun-radius-control: var(--fasrun-radius);
+  --fasrun-radius-card: var(--fasrun-radius-sm);
+  --fasrun-radius-overlay: var(--fasrun-radius-md);
+  --fasrun-radius-panel: var(--fasrun-radius-lg);
+  --fasrun-radius-pill: var(--fasrun-radius-full);
+  --fasrun-font-size-2xs: 11px;
+  --fasrun-line-height-2xs: 16px;
+  --fasrun-table-row-h: 38px;
+  --fasrun-table-header-h: 34px;
+  --fasrun-card-padding: 16px;
+  --fasrun-table-header-bg: var(--fasrun-bg-subtle);
+  --fasrun-table-row-hover: var(--fasrun-bg-hover);
+  --fasrun-space-0: 0;
   --fasrun-radius-xl: 12px;
   --fasrun-control-height-xs: 24px;
   --fasrun-control-height-sm: 24px;
@@ -410,9 +512,17 @@
   --fasrun-color-neutral-bg: #29292F;
 }
 
-.fasrun-tabular-nums {
-  font-family: var(--fasrun-font-mono);
-  font-variant-numeric: tabular-nums;
+[data-fasrun-density='compact'] {
+  --fasrun-control-height: 26px;
+  --fasrun-control-height-md: 26px;
+  --fasrun-table-row-h: 32px;
+  --fasrun-card-padding: 12px;
+}
+[data-fasrun-density='comfortable'] {
+  --fasrun-control-height: 34px;
+  --fasrun-control-height-md: 34px;
+  --fasrun-table-row-h: 44px;
+  --fasrun-card-padding: 20px;
 }
 
 @media (max-width: 768px) {
