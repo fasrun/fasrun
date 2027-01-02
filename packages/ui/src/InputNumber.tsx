@@ -1,3 +1,4 @@
+import { useFormFieldContext } from './Form.js';
 import {
   useId,
   useImperativeHandle,
@@ -92,8 +93,9 @@ export function InputNumber({
   className,
   ...props
 }: InputNumberProps) {
+  const context = useFormFieldContext();
   const generated = useId(),
-    id = props.id ?? generated;
+    id = props.id ?? context?.id ?? generated;
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!, []);
   const [state, set] = useState(decimal(defaultValue)),
@@ -177,6 +179,9 @@ export function InputNumber({
       {prefix}
       <input
         {...props}
+        disabled={context?.disabled || props.disabled}
+        name={props.name ?? context?.name}
+        aria-required={props['aria-required'] ?? context?.required}
         data-fr-input="embedded"
         id={id}
         ref={input}
@@ -186,7 +191,7 @@ export function InputNumber({
         aria-valuetext={shown}
         aria-valuemin={min != null ? Number(min) : undefined}
         aria-valuemax={max != null ? Number(max) : undefined}
-        aria-invalid={status === 'error' || props['aria-invalid']}
+        aria-invalid={(status ?? context?.status) === 'error' || props['aria-invalid']}
         value={shown}
         onChange={(e) => {
           const raw = e.currentTarget.value;

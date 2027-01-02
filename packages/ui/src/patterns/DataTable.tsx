@@ -3,6 +3,12 @@ import { TablePagination, usePagedRows } from '../TablePagination.js';
 import { Button } from '../components.js';
 import { Checkbox } from '../Checkbox.js';
 import { Empty } from '../Primitives.js';
+import { createMessages, useFasrunLocale } from '../locale.js';
+const messages = createMessages({
+  选择本页: ['Select this page', '選擇本頁'],
+  选择: ['Select', '選擇'],
+  操作: ['Actions', '操作'],
+});
 type Key = string | number;
 export interface DataColumn<T> {
   key: string;
@@ -28,6 +34,7 @@ export interface DataTableProps<T> {
   onSelectionChange?: (keys: Key[]) => void;
   sort?: TableSort | null;
   onSortChange?: (sort: TableSort) => void;
+  rowActions?: (row: T) => ReactNode;
   onRowClick?: (row: T) => void;
   stickyHeader?: boolean;
   /** true paginates locally. A pagination object represents an already paged server result. */
@@ -45,12 +52,14 @@ export function DataTable<T>({
   selectable,
   selectedKeys,
   onSelectionChange,
+  rowActions,
   onRowClick,
   stickyHeader,
   pagination,
   sort,
   onSortChange,
 }: DataTableProps<T>) {
+  const t = messages(useFasrunLocale());
   const [localSort, order] = useState<TableSort>();
   const [localKeys, select] = useState<Key[]>([]);
   const active = sort === undefined ? localSort : sort;
@@ -99,7 +108,7 @@ export function DataTable<T>({
               {selectable && (
                 <th scope="col">
                   <Checkbox
-                    aria-label="选择本页"
+                    aria-label={t('选择本页')}
                     disabled={loading || !ids.length}
                     indeterminate={checked > 0 && checked < ids.length}
                     checked={!!checked && checked === ids.length}
@@ -127,13 +136,18 @@ export function DataTable<T>({
                   )}
                 </th>
               ))}
+              {rowActions && (
+                <th scope="col" data-align="right">
+                  {t('操作')}
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               Array.from({ length: 4 }, (_, n) => (
                 <tr key={n}>
-                  <td colSpan={columns.length + Number(!!selectable)}>
+                  <td colSpan={columns.length + Number(!!selectable) + Number(!!rowActions)}>
                     <span className="fr-pulse-line" />
                   </td>
                 </tr>
@@ -147,7 +161,9 @@ export function DataTable<T>({
                     aria-selected={selectable ? keys.has(id) : undefined}
                     tabIndex={onRowClick ? 0 : undefined}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick?.(row);
+                      if (!onRowClick || e.target !== e.currentTarget) return;
+                      if (e.key === ' ') e.preventDefault();
+                      if (e.key === ' ' || e.key === 'Enter') onRowClick(row);
                     }}
                     onClick={(e) => {
                       if (!(e.target as Element).closest('button,a,label,input,select,textarea,[role=button]'))
@@ -157,7 +173,7 @@ export function DataTable<T>({
                     {selectable && (
                       <td>
                         <Checkbox
-                          aria-label={'选择 ' + id}
+                          aria-label={t('选择') + ' ' + id}
                           checked={keys.has(id)}
                           onChange={(e) => toggle([id], e.target.checked)}
                         />
@@ -172,12 +188,19 @@ export function DataTable<T>({
                         {c.render ? c.render(row, i) : String(value(row, c.key) ?? '')}
                       </td>
                     ))}
+                    {rowActions && (
+                      <td data-align="right" onClick={(e) => e.stopPropagation()}>
+                        {rowActions(row)}
+                      </td>
+                    )}
                   </tr>
                 );
               })
             ) : (
               <tr>
-                <td colSpan={columns.length + Number(!!selectable)}>{empty ?? <Empty compact />}</td>
+                <td colSpan={columns.length + Number(!!selectable) + Number(!!rowActions)}>
+                  {empty ?? <Empty compact />}
+                </td>
               </tr>
             )}
           </tbody>

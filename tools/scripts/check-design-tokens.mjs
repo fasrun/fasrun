@@ -78,6 +78,7 @@ const totals = {
   inlineStyleTags: 0,
   importantCount: 0,
   halfPixelFonts: 0,
+  disallowedWeights: 0,
   privateThemes: 0,
 };
 const actual = {},
@@ -136,6 +137,7 @@ for (const path of sources) {
       ...(css
         ? {
             halfPixelFonts: /\bfont(?:-size)?\s*:[^;{}]*?\b1[0-4]\.5px\b/gi,
+            disallowedWeights: /\bfont-weight\s*:\s*(?:300|450|550|650|700)\b/gi,
             privateThemes: /--(?:brand[\w-]*|(?:bg|text|radius|r)-[\w-]+)\s*:/g,
           }
         : {}),

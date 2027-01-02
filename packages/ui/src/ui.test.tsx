@@ -305,13 +305,13 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     const scale = {
       '--fasrun-font-sans': FASRUN_FONT_SANS,
       '--fasrun-type-body': '400 14px/22px var(--fasrun-font-sans)',
-      '--fasrun-type-label': '500 14px/22px var(--fasrun-font-sans)',
+      '--fasrun-type-label': '500 13px/20px var(--fasrun-font-sans)',
       '--fasrun-type-title': '500 18px/26px var(--fasrun-font-sans)',
     };
     expect(FASRUN_FONT_SANS).toMatch(/^-apple-system, BlinkMacSystemFont, .*PingFang SC/);
     for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) expect(theme).toMatchObject(scale);
     for (const [key, value] of Object.entries(scale)) expect(css).toContain(key + ': ' + value + ';');
-    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-title) !important');
+    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-section-title) !important');
     expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-label) !important');
     const { container, unmount } = renderElement(<Button>复制链接</Button>);
     try {
@@ -416,11 +416,11 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
   it('keeps the shared dark surfaces and Fasrun blues identical in both token exports', () => {
     const css = readFileSync(import.meta.dirname + '/tokens.css', 'utf8').split("[data-theme='dark'] {")[1];
     expect(FASRUN_DARK_TOKENS).toMatchObject({
-      '--fasrun-bg-canvas': '#101014',
-      '--fasrun-bg-surface': '#18181c',
-      '--fasrun-bg-subtle': '#1e1e23',
-      '--fasrun-brand-600': '#93C5FD',
-      '--fasrun-color-accent': '#60A5FA',
+      '--fasrun-bg-canvas': '#101218',
+      '--fasrun-bg-surface': '#171922',
+      '--fasrun-bg-subtle': '#1F222E',
+      '--fasrun-brand-600': '#85A8FF',
+      '--fasrun-color-accent': '#5B89FF',
     });
     for (const [name, value] of Object.entries(FASRUN_DARK_TOKENS)) {
       if (value.startsWith('#')) expect(css).toContain(`${name}: ${value};`);
@@ -1327,12 +1327,12 @@ describe('DS-1 design invariants', () => {
     expect(FASRUN_TOKENS_CSS).toContain(css);
     expect(Object.keys(FASRUN_LIGHT_TOKENS).sort()).toEqual(Object.keys(FASRUN_DARK_TOKENS).sort());
     for (const [theme, primary] of [
-      [FASRUN_LIGHT_TOKENS, '#2563EB'],
-      [FASRUN_DARK_TOKENS, '#60A5FA'],
+      [FASRUN_LIGHT_TOKENS, '#245BFF'],
+      [FASRUN_DARK_TOKENS, '#5B89FF'],
     ] as const) {
       expect(theme['--fasrun-color-primary']).toBe(primary);
       expect(theme['--fasrun-color-info']).not.toBe(primary);
-      expect(theme['--fasrun-primitive-brand-950']).toBe('#0B1437');
+      expect(theme['--fasrun-primitive-brand-950']).toBe('#0B1847');
       expect(theme['--fasrun-color-accent']).toBe(primary);
       expect(TAG_COLORS.every((c) => theme['--fasrun-palette-' + c])).toBe(true);
       expect(
@@ -1346,22 +1346,22 @@ describe('DS-1 design invariants', () => {
   });
   it('keeps neutral dividers distinct from interactive control outlines in both themes', () => {
     expect(FASRUN_LIGHT_TOKENS).toMatchObject({
-      '--fasrun-color-text-primary': '#2d2d2e',
-      '--fasrun-color-text-secondary': '#575859',
-      '--fasrun-bg-canvas': '#F8FAFC',
+      '--fasrun-color-text-primary': '#1F2329',
+      '--fasrun-color-text-secondary': '#525866',
+      '--fasrun-bg-canvas': '#F7F8FA',
       '--fasrun-bg-surface': '#FFFFFF',
-      '--fasrun-border-subtle': '#EEF2F6',
-      '--fasrun-border-default': '#E5E7EB',
+      '--fasrun-border-subtle': '#ECEFF4',
+      '--fasrun-border-default': '#E2E6EE',
       '--fasrun-border-strong': '#CBD5E1',
-      '--fasrun-border-control': '#BCBEC2',
+      '--fasrun-border-control': '#D0D5DD',
     });
     expect(FASRUN_DARK_TOKENS).toMatchObject({
-      '--fasrun-color-text-primary': '#f4f4f2',
-      '--fasrun-color-text-secondary': '#c5c5cd',
-      '--fasrun-border-subtle': '#25252b',
-      '--fasrun-border-default': '#303037',
+      '--fasrun-color-text-primary': '#F3F5FA',
+      '--fasrun-color-text-secondary': '#BFC5D4',
+      '--fasrun-border-subtle': '#232734',
+      '--fasrun-border-default': '#2D3242',
       '--fasrun-border-strong': '#62626d',
-      '--fasrun-border-control': '#737582',
+      '--fasrun-border-control': '#4C536A',
     });
   });
   it('keeps component colors in the theme and rejects legacy blues even in the palette', () => {
@@ -1452,6 +1452,18 @@ describe('DS-1 design invariants', () => {
                     <Input variant="embedded" type="search" aria-label="按名称搜索" />
                   </label>
                 </div>
+                {(['primary', 'secondary', 'danger', 'danger-outline', 'link', 'default', 'subtle'] as const).map(
+                  (variant) => (
+                    <span key={variant}>
+                      <Button variant={variant} data-test-hover>
+                        悬停
+                      </Button>
+                      <Button variant={variant} data-test-active>
+                        按下
+                      </Button>
+                    </span>
+                  ),
+                )}
                 <Button variant="danger">删除</Button>
                 <Button variant="secondary">取消</Button>
                 <Link href="#sample">查看文档</Link>
@@ -1464,6 +1476,14 @@ describe('DS-1 design invariants', () => {
                     {c}
                   </Tag>
                 ))}
+                {TAG_COLORS.map((c) => (
+                  <Tag appearance="dark" color={c} key={c}>
+                    {c}
+                  </Tag>
+                ))}
+                {TAG_COLORS.map((color) => (
+                  <Badge key={color} color={color} count={8} />
+                ))}
                 <Alert tone="warning">请复核变更</Alert>
               </FasrunThemeProvider>
             ))}
@@ -1474,7 +1494,10 @@ describe('DS-1 design invariants', () => {
         writeFileSync(
           file,
           '<!doctype html><meta charset="utf-8"><style>' +
-            readFileSync(join(import.meta.dirname, 'styles.css'), 'utf8') +
+            // Include transient button states in the static axe fixture at unchanged specificity.
+            readFileSync(join(import.meta.dirname, 'styles.css'), 'utf8')
+              .replaceAll(':hover', ':is(:hover,[data-test-hover])')
+              .replaceAll(':active', ':is(:active,[data-test-active])') +
             '</style><div id="tabs">' +
             renderToStaticMarkup(tabFixture(() => {})) +
             '</div>' +
@@ -1701,11 +1724,11 @@ describe('DS-2 configuration and primitives', () => {
   });
   it('keeps the danger interaction ramp and inverse text', () => {
     expect(['', '-hover', '-active'].map((s) => FASRUN_LIGHT_TOKENS['--fasrun-color-danger' + s])).toEqual([
-      '#DC2626',
-      '#B91C1C',
-      '#991B1B',
+      '#E03126',
+      '#F04438',
+      '#C62828',
     ]);
-    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-danger-hover-text']).toBe('#FFFFFF');
+    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-danger-hover-text']).toBe('#101218');
   });
   it.each(['light', 'dark'] as const)('shares config and accessible primitives in %s', async (theme) => {
     function Content() {

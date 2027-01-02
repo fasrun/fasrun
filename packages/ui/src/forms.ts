@@ -66,7 +66,7 @@ ${sizes.join('\n')}
 }
 [data-fasrun-form] {
   --fasrun-control-radius: ${buttonMetrics('md').borderRadius};
-  --fasrun-field-gap: 4px;
+  --fasrun-field-gap: 6px;
   --fasrun-form-gap: 16px;
 }
 [data-fasrun-form] :is(.btn, .field-input, .field-select) {
@@ -98,7 +98,7 @@ ${sizes.join('\n')}
   margin-bottom: var(--fasrun-form-gap);
 }
 [data-fasrun-form] .field-group:last-child { margin-bottom: 0; }
-[data-fasrun-form] .field-label { font-size: 14px; font-weight: 500; line-height: 1.5; }
+[data-fasrun-form] .field-label { font: var(--fasrun-type-label); }
 [data-fasrun-form] .hint-muted { font-size: 13px; line-height: 1.5; }
 [data-fasrun-form] :is(.field-input,.field-select) {
   width: 100%;
@@ -112,12 +112,12 @@ ${sizes.join('\n')}
 [data-fasrun-form=settings] {
   font: var(--fasrun-type-body);
 }
-form[data-fasrun-form=settings] h2 { font: var(--fasrun-type-title); }
-form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans); }
+form[data-fasrun-form=settings] h2 { font: var(--fasrun-type-section-title); }
+form[data-fasrun-form=settings] h3 { font: var(--fasrun-type-card-title); }
 [data-fasrun-form=settings] .fr-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: var(--fasrun-form-gap) var(--fasrun-workspace-gap);
+  gap: var(--fasrun-form-gap);
   margin-block: var(--fasrun-form-gap);
 }
 [data-fasrun-form=settings] label:has(> input[data-fr-input]) {
@@ -128,12 +128,19 @@ form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans)
   min-width: 0;
   font: var(--fasrun-type-label);
 }
-[data-fasrun-form=settings] label:has(> input[data-fr-input]:required)::before {
-  content: '*';
-  color: var(--fasrun-color-danger);
-  position: absolute;
-  right: calc(100% + 3px);
+/* Anonymous label text occupies the first cell. Keep the mark inside the label. */
+[data-fasrun-form=settings] label:has(> input[data-fr-input]:required) {
+  display:grid;
+  grid-template-columns:fit-content(calc(100% - 1em)) 1fr;
+  column-gap:0;
 }
+[data-fasrun-form=settings] label:has(> input[data-fr-input]:required)::after {
+  content:'*';
+  grid-area:1 / 2;
+  margin-inline-start:3px;
+  color:var(--fasrun-color-danger-text);
+}
+[data-fasrun-form=settings] label > input[data-fr-input]:required {grid-area:2 / 1 / auto / -1}
 [data-fasrun-form=settings] input[data-fr-input=default] {
   height: var(--fasrun-control-height);
   padding-inline: 12px;
@@ -237,22 +244,22 @@ ${focusTargets} {
 
 /* Opt-in drawer forms share typography, card spacing and a pinned action row. */
 .fr-form-heading{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-color-primary) 16%,var(--fasrun-color-primary-weak-hover));border-radius: var(--fasrun-radius, 3px);font-size:11.5px;font-weight:500;line-height:1.5;background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-info-text)}
-.fr-form-heading>h2{margin:0;font-size:19px;font-weight:500;line-height:1.3;letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
+.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-color-primary) 16%,var(--fasrun-color-primary-weak-hover));border-radius: var(--fasrun-radius, 3px);font:var(--fasrun-type-caption);background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-info-text)}
+.fr-form-heading>h2{margin:0;font:var(--fasrun-type-section-title);letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer>.fr-overlay-content:has(>.fr-drawer-form){padding:0;overflow:hidden}
-.fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:400 13.5px/1.5 var(--fasrun-font-sans);--fasrun-field-gap:5px;--fasrun-form-gap:12px}
+.fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:var(--fasrun-type-body)}
 .fr-drawer-form .fr-form-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--fasrun-bg-canvas);padding:20px 24px}
 .fr-drawer-form .fr-form-card{background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default);border-radius: var(--fasrun-radius, 3px);box-shadow:var(--fasrun-shadow-xs);padding:16px 17px 14px}
 .fr-drawer-form .fr-form-card+.fr-form-card{margin-top:16px}
 .fr-drawer-form .fr-form-card>header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:13px}
-.fr-drawer-form .fr-form-card h3{margin:0;font-size:13.5px;line-height:1.5;font-weight:500}
+.fr-drawer-form .fr-form-card h3{margin:0;font:var(--fasrun-type-card-title)}
 .fr-drawer-form .fr-form-toggle{display:inline-flex;align-items:center;gap:4px;padding:0;background:transparent;border:0;color:var(--fasrun-color-text-secondary);font:500 12px/1.5 var(--fasrun-font-sans);cursor:pointer}
 .fr-drawer-form .fr-form-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .fr-drawer-form .fr-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--fasrun-form-gap)}
 .fr-drawer-form .fr-form-grid>.field-group{margin:0}
 .fr-drawer-form .fr-form-full{grid-column:1/-1}
-.fr-drawer-form[data-fasrun-form] .field-label{font-size:12px;line-height:1.5;font-weight:500}
-.fr-drawer-form .field-required{margin-left:3px;color:var(--fasrun-color-danger)}
+.fr-drawer-form[data-fasrun-form] .field-label{font:var(--fasrun-type-label)}
+.fr-drawer-form .field-required{margin-inline-start:3px;color:var(--fasrun-color-danger-text)}
 .fr-drawer-form[data-fasrun-form] :is(.field-input,button.fr-select[role=combobox]){color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font:400 var(--fasrun-control-font)/1.5 var(--fasrun-font-sans);padding-inline:10px}
 .fr-drawer-form[data-fasrun-form] textarea.field-input{min-height:76px;padding-block:8px;resize:vertical}
 .fr-drawer-form>.fr-form-footer{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;padding:12px 24px;border-top:1px solid var(--fasrun-border-default);background:var(--fasrun-bg-surface)}

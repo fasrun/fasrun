@@ -98,7 +98,7 @@
   }
   .warning {
     font-size: var(--fasrun-font-size-xs);
-    font-weight: 700;
+    font-weight: var(--fasrun-font-weight-bold);
     color: var(--fasrun-color-warning-text);
   }
   .reveal {

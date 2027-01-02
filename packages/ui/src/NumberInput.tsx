@@ -1,3 +1,4 @@
+import { warnDeprecated } from './variants.js';
 import { useId, useRef, type ComponentPropsWithoutRef } from 'react';
 import { ChevronDown } from './icons.js';
 
@@ -12,6 +13,7 @@ export interface NumberInputProps extends Omit<
   step?: number | undefined;
 }
 
+/** @deprecated Use Input.Number. */
 export function NumberInput({
   id,
   value,
@@ -23,6 +25,7 @@ export function NumberInput({
   readOnly,
   ...props
 }: NumberInputProps) {
+  warnDeprecated('NumberInput', '请使用 Input.Number 替代 NumberInput。');
   const generatedId = useId();
   const fieldId = id ?? generatedId;
   const input = useRef<HTMLInputElement>(null);

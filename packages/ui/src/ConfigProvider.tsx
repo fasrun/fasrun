@@ -72,7 +72,8 @@ function useStyles(nested: boolean) {
     }
     owners++;
     return () => {
-      if (--owners === 0) {
+      owners = Math.max(0, owners - 1);
+      if (owners === 0) {
         fallback?.remove();
         fallback = undefined;
       }

@@ -14,7 +14,7 @@
     "lint:styles": "node tools/scripts/check-design-tokens.mjs --styles-only",
     "check:design-tokens": "node tools/scripts/check-design-tokens.mjs",
     "typecheck": "tsc -b",
-    "lint": "NODE_OPTIONS=--max-old-space-size=9216 eslint .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=8192 eslint .",
     "format": "prettier --check \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
     "format:check": "pnpm format",
     "format:write": "prettier --write \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",

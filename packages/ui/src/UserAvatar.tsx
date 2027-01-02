@@ -8,6 +8,8 @@ import {
   type MouseEventHandler,
   type ReactEventHandler,
 } from 'react';
+import { swatch, type Palette } from './Badge.js';
+import { warnDeprecated } from './variants.js';
 import { Bot } from 'lucide-react';
 import { Tooltip, type TooltipProps } from './Tooltip.js';
 import { useFasrunLocale } from './locale.js';
@@ -66,12 +68,6 @@ function memberColor(key: string) {
 }
 
 const avatarSizes = { nano: 16, mini: 20, small: 24, default: 32, large: 96 };
-const colors = {
-  ...AVATAR_COLORS,
-  gray: 'var(--fasrun-palette-gray)',
-  magenta: 'var(--fasrun-palette-magenta)',
-  fuchsia: 'color-mix(in srgb,var(--fasrun-palette-magenta),var(--fasrun-palette-purple))',
-};
 type Hint = false | Partial<TooltipProps>;
 type AvatarStyle = {
   size?: keyof typeof avatarSizes | number;
@@ -89,8 +85,8 @@ export interface AvatarProps extends AvatarStyle {
   crossOrigin?: 'anonymous' | 'use-credentials' | '';
   loading?: boolean;
   icon?: ReactNode;
-  color?: keyof typeof colors | undefined;
-  subscript?: keyof typeof colors;
+  color?: Palette | undefined;
+  subscript?: Palette;
   shorten?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onError?: ReactEventHandler<HTMLImageElement>;
@@ -167,12 +163,16 @@ function Face({
         borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
         fontSize,
         boxShadow: member ? 'var(--fasrun-shadow-xs)' : undefined,
-        color: isIcon && !color ? 'var(--fasrun-color-text-secondary)' : 'var(--fasrun-color-text-inverse)',
+        color: color
+          ? swatch(color, 'on-fill')
+          : isIcon
+            ? 'var(--fasrun-color-text-secondary)'
+            : 'var(--fasrun-color-text-inverse)',
         backgroundColor:
           placeholder || showPhoto
             ? 'transparent'
             : color
-              ? colors[color]
+              ? swatch(color)
               : isIcon
                 ? 'var(--fr-avatar-muted)'
                 : memberColor(member?.memberId || label),
@@ -207,13 +207,15 @@ function Face({
         text
       )}
       {subscript && (
-        <span className="fr-avatar-dot" aria-hidden="true" style={{ backgroundColor: colors[subscript] }} />
+        <span className="fr-avatar-dot" aria-hidden="true" style={{ backgroundColor: swatch(subscript) }} />
       )}
     </Root>
   );
   return member ? face : withHint(face, tooltipProps, [label, description].filter(Boolean).join(' · '));
 }
+/** @deprecated Use Avatar. */
 export function UserAvatar(props: UserAvatarProps) {
+  warnDeprecated('UserAvatar', '请使用 Avatar 替代 UserAvatar。');
   return (
     <Face
       member={{ ...props, size: props.size ?? 'member' }}

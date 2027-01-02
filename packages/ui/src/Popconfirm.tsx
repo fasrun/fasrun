@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './components.js';
-import { Info, CircleAlert, AlertTriangle } from './icons.js';
+import { FASRUN_TONE_META, type FasrunTone } from './variants.js';
 import { useFasrunLocale } from './locale.js';
 export interface PopconfirmProps {
   title: ReactNode | (() => ReactNode);
+  tone?: FasrunTone;
   type?: 'warning' | 'error' | 'info';
   okText?: string;
   cancelText?: string;
@@ -31,9 +32,10 @@ export function Popconfirm({
   confirmLabel = okText,
   cancelLabel = cancelText,
   disabled,
-  danger = type === 'error',
+  tone = type === 'error' ? 'danger' : type,
+  danger = tone === 'danger',
 }: PopconfirmProps) {
-  const Icon = type === 'info' ? Info : type === 'error' ? CircleAlert : AlertTriangle;
+  const { icon: Icon, base } = FASRUN_TONE_META[tone];
   const en = useFasrunLocale() === 'en';
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -139,18 +141,7 @@ export function Popconfirm({
       {open && (
         <span ref={panel} className="fr-popconfirm" popover="manual" role="dialog" aria-labelledby={id}>
           <span id={id}>
-            <Icon
-              aria-hidden
-              size={16}
-              style={{
-                color:
-                  type === 'error'
-                    ? 'var(--fasrun-color-danger)'
-                    : type === 'info'
-                      ? 'var(--fasrun-color-info)'
-                      : 'var(--fasrun-color-warning)',
-              }}
-            />
+            <Icon aria-hidden size={16} color={base} />
             {typeof title === 'function' ? title() : title}
           </span>
           {error && <span role="alert">{error}</span>}

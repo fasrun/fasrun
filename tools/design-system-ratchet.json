@@ -50,6 +50,7 @@
   },
   "apps/fasrun-portal-web/src/web/shell/agent.css": {
     "rgbaColors": 2,
+    "disallowedWeights": 1,
     "halfPixelFonts": 1
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/directory.css": {
@@ -73,6 +74,7 @@
   },
   "apps/fasrun-portal-web/src/web/shell/profile.css": {
     "halfPixelFonts": 6,
+    "disallowedWeights": 1,
     "rgbaColors": 1
   },
   "apps/fasrun-portal-web/src/web/shell/role-permissions.css": {
@@ -80,6 +82,7 @@
   },
   "apps/fasrun-portal-web/src/web/shell/shell.css": {
     "privateThemes": 23,
+    "disallowedWeights": 2,
     "halfPixelFonts": 18,
     "importantCount": 26
   },
@@ -88,7 +91,7 @@
   },
   "packages/frontend-app/src/shell.tsx": {
     "rawControls": 1,
-    "inlineVisualStyles": 6
+    "inlineVisualStyles": 9
   },
   "packages/ui/src/Action.tsx": {
     "rawControls": 1
@@ -98,9 +101,6 @@
   },
   "packages/ui/src/AvatarGroup.tsx": {
     "rawControls": 2
-  },
-  "packages/ui/src/Badge.tsx": {
-    "inlineVisualStyles": 2
   },
   "packages/ui/src/Breadcrumb.tsx": {
     "rawControls": 1
@@ -115,7 +115,7 @@
     "rawControls": 1
   },
   "packages/ui/src/Content.tsx": {
-    "inlineVisualStyles": 3
+    "inlineVisualStyles": 4
   },
   "packages/ui/src/DatePeriods.tsx": {
     "rawControls": 4
@@ -152,9 +152,6 @@
   },
   "packages/ui/src/NumberInput.tsx": {
     "rawControls": 2
-  },
-  "packages/ui/src/Popconfirm.tsx": {
-    "inlineVisualStyles": 1
   },
   "packages/ui/src/Progress.tsx": {
     "inlineVisualStyles": 1
@@ -197,7 +194,7 @@
   },
   "packages/ui/src/components.tsx": {
     "rawControls": 6,
-    "inlineVisualStyles": 1
+    "inlineVisualStyles": 2
   },
   "packages/ui/src/date-picker-styles.ts": {
     "importantCount": 4
@@ -216,7 +213,7 @@
     "inlineVisualStyles": 6
   },
   "packages/ui/src/status.tsx": {
-    "inlineVisualStyles": 6
+    "inlineVisualStyles": 8
   },
   "packages/ui/src/tokens.ts": {
     "importantCount": 6
@@ -315,7 +312,7 @@
     "inlineStyleTags": 1
   },
   "plugins/environment/environment-web/src/AdminNodesPage.tsx": {
-    "inlineVisualStyles": 22
+    "inlineVisualStyles": 32
   },
   "plugins/environment/environment-web/src/DispatchSimulator.tsx": {
     "rawControls": 3
@@ -346,15 +343,16 @@
     "rawControls": 7
   },
   "plugins/governance/governance-web/src/AdminBudgetsPage.tsx": {
-    "inlineVisualStyles": 9,
+    "inlineVisualStyles": 13,
     "rawControls": 1
   },
   "plugins/governance/governance-web/src/AdminPluginsPage.tsx": {
-    "rawControls": 3
+    "rawControls": 3,
+    "inlineVisualStyles": 1
   },
   "plugins/governance/governance-web/src/AdminSecurityPoliciesPage.tsx": {
     "rawControls": 1,
-    "inlineVisualStyles": 1
+    "inlineVisualStyles": 2
   },
   "plugins/governance/governance-web/src/AuditConditions.tsx": {
     "rawControls": 3
@@ -375,7 +373,7 @@
     "rawControls": 5
   },
   "plugins/identity/identity-web/src/AdminMembersRolesPage.tsx": {
-    "inlineVisualStyles": 31,
+    "inlineVisualStyles": 38,
     "rawControls": 4,
     "inlineStyleTags": 1
   },
@@ -449,7 +447,7 @@
   },
   "plugins/identity/identity-web/src/ScopeSwitcher.tsx": {
     "rawControls": 8,
-    "inlineVisualStyles": 25
+    "inlineVisualStyles": 29
   },
   "plugins/identity/identity-web/src/ServiceAccounts.tsx": {
     "rawControls": 1
@@ -477,7 +475,7 @@
   },
   "plugins/identity/identity-web/src/UserMenu.tsx": {
     "rawControls": 11,
-    "inlineVisualStyles": 6
+    "inlineVisualStyles": 8
   },
   "plugins/identity/identity-web/src/member-styles.ts": {
     "importantCount": 5
@@ -489,11 +487,11 @@
     "rawControls": 5
   },
   "plugins/insight/insight-web/src/AdminTracesPage.tsx": {
-    "inlineVisualStyles": 35,
+    "inlineVisualStyles": 43,
     "rawControls": 3
   },
   "plugins/insight/insight-web/src/AdminUsageInsightsPage.tsx": {
-    "inlineVisualStyles": 19,
+    "inlineVisualStyles": 31,
     "rawControls": 3
   },
   "plugins/insight/insight-web/src/CostOverview.tsx": {
@@ -512,11 +510,11 @@
   },
   "plugins/insight/insight-web/src/PersonalAnalyticsPage.tsx": {
     "rawControls": 7,
-    "inlineVisualStyles": 12
+    "inlineVisualStyles": 19
   },
   "plugins/insight/insight-web/src/PersonalCostsPage.tsx": {
     "rawControls": 15,
-    "inlineVisualStyles": 2
+    "inlineVisualStyles": 7
   },
   "plugins/insight/insight-web/src/PlatformTelemetryPage.tsx": {
     "rawControls": 2
@@ -573,7 +571,7 @@
     "hexColors": 21
   },
   "plugins/orchestration/orchestration-web/src/AdminDispatchPage.tsx": {
-    "inlineVisualStyles": 35
+    "inlineVisualStyles": 46
   },
   "plugins/orchestration/orchestration-web/src/AdminMergeRulesPage.tsx": {
     "inlineStyleTags": 1,
@@ -587,7 +585,7 @@
     "rawControls": 2
   },
   "plugins/orchestration/orchestration-web/src/CreateWorkPage.tsx": {
-    "inlineVisualStyles": 14,
+    "inlineVisualStyles": 20,
     "rawControls": 3
   },
   "plugins/orchestration/orchestration-web/src/ExecutionDetailPage.tsx": {
@@ -649,7 +647,7 @@
     "inlineStyleTags": 3
   },
   "plugins/orchestration/orchestration-web/src/WorkDetailPage.tsx": {
-    "inlineVisualStyles": 21,
+    "inlineVisualStyles": 25,
     "inlineStyleTags": 1,
     "rawControls": 8
   },

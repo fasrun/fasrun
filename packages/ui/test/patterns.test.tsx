@@ -4,6 +4,18 @@ import { createRoot } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { it, expect, vi, afterEach } from 'vitest';
 import {
+  Dialog,
+  ConfirmDialog,
+  Input,
+  InputNumber,
+  Avatar,
+  Form,
+  FormSection,
+  SettingRow,
+  useFormFieldContext,
+  normalizeSize,
+  FASRUN_PALETTE_COLORS,
+  Alert,
   Box,
   Stack,
   Inline,
@@ -168,4 +180,132 @@ it('keeps all seven badge text pairs readable in both themes', () => {
       const fg = luminance(theme[tone === 'neutral' ? '--fasrun-color-text-primary' : key + '-text']!);
       expect((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05), tone).toBeGreaterThanOrEqual(4.5);
     }
+});
+
+it('retains compound entry points and warns only once per legacy size', () => {
+  expect(Input.Number).toBe(InputNumber);
+  expect([Input.Search, Input.Password, Input.TextArea, Input.Tag, Avatar.Group].every(Boolean)).toBe(true);
+  expect(Dialog.confirm).toBe(ConfirmDialog);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    for (const [old, size] of Object.entries({
+      small: 'sm',
+      default: 'md',
+      middle: 'md',
+      medium: 'md',
+      large: 'lg',
+      s: 'sm',
+      m: 'md',
+      l: 'lg',
+    } as const)) {
+      for (let i = 0; i < 2; i++)
+        expect(normalizeSize(old as Parameters<typeof normalizeSize>[0], 'Fixture')).toBe(size);
+    }
+    expect(warn).toHaveBeenCalledTimes(8);
+  } finally {
+    warn.mockRestore();
+  }
+  expect(
+    mount(<Alert type="error">失败</Alert>)
+      .querySelector('[role=alert]')
+      ?.getAttribute('data-tone'),
+  ).toBe('danger');
+});
+it.each([
+  ['en', 'Search', 'Select this page', 'Reset filters', 'Loading'],
+  ['zh-TW', '搜尋', '選擇本頁', '重設篩選', '載入中'],
+  ['zh-CN', '搜索', '选择本页', '重置筛选', '正在加载'],
+] as const)('localizes filters, actions and placeholders in %s', (locale, search, all, clear, loading) => {
+  const open = vi.fn(),
+    edit = vi.fn<(id: number) => void>();
+  const el = mount(
+    <FasrunConfigProvider locale={locale}>
+      <FilterBar searchValue="" onSearchChange={() => {}} activeFilters={['A']} onClearFilters={() => {}} />
+      <DataTable
+        selectable
+        rowKey="id"
+        columns={[{ key: 'id', title: 'ID' }]}
+        rows={[{ id: 1 }]}
+        onRowClick={open}
+        rowActions={(r) => <Button onClick={() => edit(r.id)}>编辑</Button>}
+      />
+      <PageSkeleton variant="form" />
+    </FasrunConfigProvider>,
+  );
+  expect(el.querySelector('input[type=search]')?.getAttribute('placeholder')).toBe(search);
+  expect(el.querySelector('thead input')?.getAttribute('aria-label')).toBe(all);
+  expect(el.textContent).toContain(clear);
+  expect(el.querySelector('[role=status]')?.getAttribute('aria-label')).toBe(loading);
+  const tr = el.querySelector('tbody tr')!;
+  for (const key of ['Enter', ' ']) {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true });
+    act(() => {
+      tr.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(key === ' ');
+  }
+  act(() => el.querySelector<HTMLButtonElement>('tbody button')!.click());
+  expect(edit).toHaveBeenCalledWith(1);
+  expect(open).toHaveBeenCalledTimes(2);
+});
+it('passes form state through wrappers to nested inputs and custom controls', async () => {
+  function NameField() {
+    const field = useFormFieldContext();
+    return (
+      <section data-field={field?.name} data-status={field?.status}>
+        <Input />
+      </section>
+    );
+  }
+  const el = mount(
+    <FormSection title="成员" description="成员设置">
+      <SettingRow title="联系信息">
+        <Form name="member">
+          <Form.Item label="姓名" name="name" required>
+            <NameField />
+          </Form.Item>
+          <Button type="submit">保存</Button>
+        </Form>
+      </SettingRow>
+    </FormSection>,
+  );
+  expect(el.querySelector('label')?.textContent).toBe('姓名*');
+  expect(el.querySelector('input')?.id).toBe('member-name');
+  expect(el.querySelector('input')?.getAttribute('aria-required')).toBe('true');
+  await act(async () => {
+    el.querySelector('button')!.click();
+    await Promise.resolve();
+  });
+  expect(el.querySelector('[data-field=name]')?.getAttribute('data-status')).toBe('error');
+  expect(el.querySelector('input')?.getAttribute('aria-invalid')).toBe('true');
+  const disabled = mount(
+    <Form disabled>
+      <Form.Item name="name">
+        <div>
+          <NameField />
+        </div>
+      </Form.Item>
+    </Form>,
+  );
+  expect(disabled.querySelector('input')?.disabled).toBe(true);
+});
+it('uses legible ink for all palette pairs and transient primary and danger fills', () => {
+  expect(FASRUN_PALETTE_COLORS).toHaveLength(11);
+  for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
+    const check = (fg: string, bg: string) => {
+      const a = luminance(theme['--fasrun-' + fg]!),
+        b = luminance(theme['--fasrun-' + bg]!);
+      expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), fg + ' on ' + bg).toBeGreaterThanOrEqual(4.5);
+    };
+    for (const c of FASRUN_PALETTE_COLORS) {
+      const p = 'palette-' + c;
+      check(p, p + '-bg');
+      check(p + '-on-fill', p + '-fill');
+    }
+    for (const c of ['primary', 'danger']) {
+      check('color-text-inverse', 'color-' + c);
+      check('color-' + c + '-hover-text', 'color-' + c + '-hover');
+      check(c === 'primary' ? 'color-primary-active-contrast' : 'color-text-inverse', 'color-' + c + '-active');
+    }
+  }
 });

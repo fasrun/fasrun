@@ -1,14 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { TagColor } from './Tag.js';
-export type Palette = TagColor | 'fuchsia';
-export const swatch = (color: Palette) =>
-  color === 'fuchsia'
-    ? 'color-mix(in srgb,var(--fasrun-palette-magenta),var(--fasrun-palette-purple))'
-    : 'var(--fasrun-palette-' + color + ')';
+import { normalizeSize, type SizeInput, type PaletteColor } from './variants.js';
+export type Palette = PaletteColor | 'fuchsia';
+export function swatch(color: Palette, part: 'fill' | 'on-fill' = 'fill') {
+  return 'var(--fasrun-palette-' + (color === 'fuchsia' ? 'magenta' : color) + '-' + part + ')';
+}
 export interface BadgeProps {
   count?: number;
   color?: Palette;
-  size?: 'small' | 'default' | 'large';
+  size?: SizeInput;
   max?: number;
   selected?: boolean;
   className?: string;
@@ -24,7 +23,7 @@ function Counter({
   children,
   count,
   color = 'red',
-  size = 'default',
+  size = 'md',
   overflowCount,
   max = overflowCount ?? (color === 'gray' && !children ? 9999 : 99),
   selected = false,
@@ -42,16 +41,19 @@ function Counter({
         className={['fr-badge', className].filter(Boolean).join(' ')}
         data-testid={testId}
         data-color={color}
-        data-size={size}
+        data-size={normalizeSize(size, 'Badge')}
         data-selected={selected}
         data-empty={count === 0}
         data-dot={dot || undefined}
         title={overflow ? String(count) : undefined}
-        style={{
-          backgroundColor: ['red', 'gray', 'blue'].includes(color) ? undefined : swatch(color),
-          ...(offset ? { marginLeft: offset[0], marginTop: offset[1] } : {}),
-          ...style,
-        }}
+        style={
+          {
+            '--badge-fill': swatch(color),
+            '--badge-ink': swatch(color, 'on-fill'),
+            ...(offset ? { marginLeft: offset[0], marginTop: offset[1] } : {}),
+            ...style,
+          } as CSSProperties
+        }
       >
         {dot ? null : overflow ? max + '+' : count}
       </span>
@@ -72,7 +74,11 @@ function Ribbon({ children, color = 'blue', count, overflowCount = 99, className
   return (
     <div className="fr-ribbon">
       {children}
-      <span className={className} title={String(count)} style={{ background: swatch(color), ...style }}>
+      <span
+        className={className}
+        title={String(count)}
+        style={{ '--badge-fill': swatch(color), '--badge-ink': swatch(color, 'on-fill'), ...style } as CSSProperties}
+      >
         {count > overflowCount ? overflowCount + '+' : count}
       </span>
     </div>

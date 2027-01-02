@@ -1,24 +1,30 @@
-export const TAG_CSS = `
-.fr-tag[data-color=blue]{--tag-color:var(--fasrun-palette-blue)}
-.fr-tag[data-color=red]{--tag-color:var(--fasrun-palette-red)}
-.fr-tag[data-color=yellow]{--tag-color:var(--fasrun-palette-yellow)}
-.fr-tag[data-color=orange]{--tag-color:var(--fasrun-palette-orange)}
-.fr-tag[data-color=green]{--tag-color:var(--fasrun-palette-green)}
-.fr-tag[data-color=teal]{--tag-color:var(--fasrun-palette-teal)}
-.fr-tag[data-color=cyan]{--tag-color:var(--fasrun-palette-cyan)}
-.fr-tag[data-color=kelly]{--tag-color:var(--fasrun-palette-kelly)}
-.fr-tag[data-color=purple]{--tag-color:var(--fasrun-palette-purple)}
-.fr-tag[data-color=magenta]{--tag-color:var(--fasrun-palette-magenta)}
-.fr-tag[data-color=gray]{--tag-color:var(--fasrun-palette-gray)}
+import { FASRUN_PALETTE_COLORS } from './token-source.js';
+export const TAG_CSS =
+  FASRUN_PALETTE_COLORS.map((c) => {
+    const key = '--fasrun-palette-' + c;
+    return (
+      '.fr-tag[data-color=' +
+      c +
+      ']{--tag-color:var(' +
+      key +
+      ');--tag-tint:var(' +
+      key +
+      '-bg);--tag-fill:var(' +
+      key +
+      '-fill);--tag-contrast:var(' +
+      key +
+      '-on-fill)}'
+    );
+  }).join('\n') +
+  `
 .fr-tag{
   --tag-ink:var(--tag-color);
-  --tag-tint:color-mix(in srgb,var(--tag-color) 11%,var(--fasrun-color-surface));
   display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;vertical-align:middle;
   max-width:100%;height:20px;padding:0 6px;border:0;border-radius:var(--fasrun-radius);
   font:inherit;font-size:12px;line-height:18px;color:var(--tag-ink);background:var(--tag-tint);
 }
 .fr-tag-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fr-tag[data-appearance=dark]{background:var(--tag-color);color:var(--fasrun-color-text-inverse)}
+.fr-tag[data-appearance=dark]{background:var(--tag-fill);color:var(--tag-contrast)}
 .fr-tag[data-variant=system]{background:transparent;border:1px solid currentColor;border-radius:999px;padding:0 4px;gap:3px}
 .fr-tag[data-variant=system][data-color=gray]{border-color:var(--fasrun-border-strong)}
 button.fr-tag:enabled,.fr-tag-remove:enabled{cursor:pointer}

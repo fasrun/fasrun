@@ -32,7 +32,7 @@ button.fr-avatar:focus-visible{outline:2px solid var(--fasrun-border-focus);outl
 .fr-avatar-overflow:active>:first-child{background:var(--fr-avatar-active)}
 .fr-avatar-group button[aria-pressed=true]{background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-primary);outline:2px solid currentColor}
 .fr-avatar-group .fr-avatar-add{background:var(--fasrun-color-primary);color:var(--fasrun-color-text-inverse)}
-.fr-avatar-group .fr-avatar-add:hover{background:var(--fasrun-color-primary-hover)}
+.fr-avatar-group .fr-avatar-add:hover{background:var(--fasrun-color-primary-hover);color:var(--fasrun-color-primary-hover-text)}
 .fr-avatar-group .fr-avatar-add:active{background:var(--fasrun-color-primary-active)}
 .fr-avatar-group :focus-visible{outline:2px solid var(--fasrun-color-primary);outline-offset:2px}
 .fr-avatar-overflow:is(:hover,:focus-within){z-index:1}

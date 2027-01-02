@@ -23,12 +23,17 @@ export {
   type DatePickerProps,
   type DateRangePickerProps,
 } from './DatePicker.js';
-export { NumberInput, type NumberInputProps } from './NumberInput.js';
+export {
+  /** @deprecated Use Input.Number. */
+  NumberInput,
+  type NumberInputProps,
+} from './NumberInput.js';
 export { Input, type InputProps } from './Input.js';
 export {
   Avatar,
   type AvatarProps,
   type AvatarStackProps,
+  /** @deprecated Use Avatar. */
   UserAvatar,
   AVATAR_COLORS,
   type UserAvatarProps,
@@ -43,9 +48,11 @@ export {
   ToastStack,
   Drawer,
   type DrawerProps,
+  /** @deprecated Use Drawer. */
   SlideOverDrawer,
   ProviderDrawerHeading,
   Dialog,
+  /** @deprecated Use Dialog. */
   Modal,
   type ModalProps,
   ConfirmDialog,
@@ -179,7 +186,16 @@ export {
 } from './TreeSelect.js';
 export { toast, notification, MessageHost, type ToastArgs, type NotificationArgs } from './Messages.js';
 export { InlineEdit, type InlineEditProps } from './InlineEdit.js';
-export { Form, type FormProps, type FormItemProps, type FormInstance, type FormValues } from './Form.js';
+export {
+  Form,
+  useFormFieldContext,
+  type FormFieldContextValue,
+  type FormProps,
+  type FormItemProps,
+  type FormInstance,
+  type FormValues,
+} from './Form.js';
 export { Upload, type UploadProps, type UploadFile } from './Upload.js';
 export * from './layout.js';
 export * from './patterns/index.js';
+export * from './variants.js';

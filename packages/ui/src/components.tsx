@@ -8,7 +8,8 @@ import { Badge } from './Badge.js';
 import { Input } from './Input.js';
 import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
-import { buttonMetrics, type ButtonSize } from './forms.js';
+import { normalizeSize, warnDeprecated, type SizeInput } from './variants.js';
+import { buttonMetrics } from './forms.js';
 import { animateDrawerExit } from './drawer-motion.js';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
@@ -65,7 +66,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   readonly href?: string;
   readonly target?: string;
   readonly tooltipProps?: Omit<TooltipProps, 'children'>;
-  readonly size?: ButtonSize | 'small' | 'large' | 'default';
+  readonly size?: SizeInput;
   readonly startIcon?: ReactNode;
   readonly endIcon?: ReactNode;
   readonly iconOnly?: boolean;
@@ -106,7 +107,7 @@ export function Button({
   className,
   ...rest
 }: ButtonProps) {
-  const scale = size === 'default' ? 'md' : size === 'small' ? 'sm' : size === 'large' ? 'lg' : size;
+  const scale = normalizeSize(size, 'Button');
   const native = type === 'button' || type === 'submit' || type === 'reset';
   const kind = variant ?? (native ? 'default' : type === 'text' ? (shadow ? 'shadow' : 'rimless') : type);
   const blocked = disabled || loading;
@@ -689,6 +690,7 @@ export function ProviderDrawerHeading({
 type OverlayLayout = 'standard' | 'panel';
 type DialogSize = 'compact' | 'medium' | 'large' | 'wide';
 type DrawerSize = 'navigation' | 'preview' | 'detail' | 'sm' | 'md' | 'lg' | 'notifications';
+/** @deprecated Use Drawer. */
 export function SlideOverDrawer(
   props: OverlayProps & {
     layout?: OverlayLayout;
@@ -699,6 +701,7 @@ export function SlideOverDrawer(
     heading?: ReactNode;
   },
 ) {
+  warnDeprecated('SlideOverDrawer', '请使用 Drawer 替代 SlideOverDrawer。');
   return <Overlay {...props} drawer />;
 }
 export type DialogProps = OverlayProps & {
@@ -711,7 +714,7 @@ export type DialogProps = OverlayProps & {
   large?: boolean;
   size?: DialogSize;
 };
-export function Dialog({ pagination, actions, ...props }: DialogProps) {
+function DialogRoot({ pagination, actions, ...props }: DialogProps) {
   const en = useFasrunLocale() === 'en';
   return (
     <Overlay
@@ -749,6 +752,7 @@ export function Dialog({ pagination, actions, ...props }: DialogProps) {
     />
   );
 }
+export const Dialog = Object.assign(DialogRoot, { confirm: ConfirmDialog });
 interface PanelActions {
   open?: boolean;
   onClose?: () => void;
@@ -810,7 +814,9 @@ export function Drawer({ size = 'default', mask = false, extra, ...props }: Draw
     />
   ) : null;
 }
+/** @deprecated Use Dialog. */
 export function Modal({ maximizable, maximize, width, afterClose, ...props }: ModalProps) {
+  warnDeprecated('Modal', '请使用 Dialog 替代 Modal。');
   const panel = usePanel(props);
   const [full, setFull] = useState(false);
   const previous = useRef(panel.open);

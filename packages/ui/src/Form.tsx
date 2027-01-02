@@ -1,4 +1,5 @@
 import {
+  Fragment,
   cloneElement,
   createContext,
   useContext,
@@ -50,12 +51,24 @@ export interface FormItemProps {
   children: ReactElement;
   className?: string;
 }
+export interface FormFieldContextValue {
+  id: string;
+  name: string;
+  status: 'error' | undefined;
+  disabled: boolean;
+  required: boolean;
+}
+const FieldContext = createContext<FormFieldContextValue | undefined>(undefined);
+export function useFormFieldContext() {
+  return useContext(FieldContext);
+}
 type Fields = Map<string, readonly InputRule[]>;
 const Context = createContext<{
   id: string;
   values: FormValues;
   fields: Fields;
   trigger: Trigger;
+  disabled: boolean;
   optional: boolean;
   errors: Record<string, string>;
   change: (key: string, v: unknown, check: boolean) => void;
@@ -182,6 +195,7 @@ function FormRoot({
         values,
         fields: fields.current,
         trigger: validateTrigger,
+        disabled: !!disabled,
         optional: requiredMark === 'optional',
         errors,
         change,
@@ -230,6 +244,9 @@ function Item({
   const control = children as ReactElement<
     Record<string, unknown> & { onChange?: (v: unknown) => void; onBlur?: (e: unknown) => void }
   >;
+  const wrapper =
+    control.type === Fragment ||
+    (typeof control.type === 'string' && !['input', 'select', 'textarea', 'button'].includes(control.type));
   return (
     <div className={['fr-form-item', className].filter(Boolean).join(' ')}>
       {label != null && (
@@ -237,24 +254,47 @@ function Item({
           {label}
         </FormLabel>
       )}
-      <div>
-        {cloneElement(control, {
-          id,
-          name,
-          [valuePropName]: ctx.values[name] ?? (valuePropName === 'checked' ? false : ''),
-          'aria-required': must,
-          'aria-invalid': !!error,
-          'aria-describedby': error || help ? id + '-help' : undefined,
-          onChange: (e: unknown) => {
-            const v = e && typeof e === 'object' && 'target' in e ? (e.target as HTMLInputElement)[valuePropName] : e;
-            ctx.change(name, v, trigger === 'onChange');
-            control.props.onChange?.(e);
-          },
-          onBlur: (e: unknown) => {
-            if (trigger === 'onBlur') ctx.validate(name);
-            control.props.onBlur?.(e);
-          },
-        })}
+      <div
+        onChange={
+          wrapper
+            ? (e) => {
+                const field = e.target as HTMLInputElement;
+                if (field.name === name) ctx.change(name, field[valuePropName], trigger === 'onChange');
+              }
+            : undefined
+        }
+        onBlur={wrapper && trigger === 'onBlur' ? () => ctx.validate(name) : undefined}
+      >
+        <FieldContext.Provider
+          value={{
+            id,
+            name,
+            required: must,
+            disabled: ctx.disabled || control.props['disabled'] === true,
+            status: error ? 'error' : undefined,
+          }}
+        >
+          {wrapper
+            ? control
+            : cloneElement(control, {
+                id,
+                name,
+                [valuePropName]: ctx.values[name] ?? (valuePropName === 'checked' ? false : ''),
+                'aria-required': must,
+                'aria-invalid': !!error,
+                'aria-describedby': error || help ? id + '-help' : undefined,
+                onChange: (e: unknown) => {
+                  const v =
+                    e && typeof e === 'object' && 'target' in e ? (e.target as HTMLInputElement)[valuePropName] : e;
+                  ctx.change(name, v, trigger === 'onChange');
+                  control.props.onChange?.(e);
+                },
+                onBlur: (e: unknown) => {
+                  if (trigger === 'onBlur') ctx.validate(name);
+                  control.props.onBlur?.(e);
+                },
+              })}
+        </FieldContext.Provider>
         {(error || help) && (
           <small className={error ? 'fr-error' : undefined} id={id + '-help'} role={error ? 'alert' : undefined}>
             {error || help}
@@ -264,4 +304,4 @@ function Item({
     </div>
   );
 }
-export const Form = Object.assign(FormRoot, { Item, useForm, useFormInstance });
+export const Form = Object.assign(FormRoot, { Item, useForm, useFormInstance, useFormFieldContext });

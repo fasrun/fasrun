@@ -1,3 +1,5 @@
+import { Action } from './Action.js';
+import { FormSection, SettingRow } from './patterns/index.js';
 import { Stack, Inline, Grid, Box } from './layout.js';
 import { DataTable, FilterBar, StatusBadge, PageShell, PageSkeleton } from './patterns/index.js';
 import { DisplaySamples } from './DisplaySamples.js';
@@ -703,7 +705,20 @@ function PatternSamples() {
   return (
     <SpecimenCard
       title="语义布局原语 & 复合业务模式"
-      names={['Stack', 'Inline', 'Grid', 'Box', 'DataTable', 'FilterBar', 'PageShell', 'StatusBadge', 'PageSkeleton']}
+      names={[
+        'Stack',
+        'Inline',
+        'Grid',
+        'Box',
+        'DataTable',
+        'FilterBar',
+        'PageShell',
+        'StatusBadge',
+        'PageSkeleton',
+        'FormSection',
+        'SettingRow',
+        'Action.Group',
+      ]}
     >
       <Box radius="card" border surface="canvas">
         <PageShell
@@ -721,6 +736,12 @@ function PatternSamples() {
         >
           <Stack gap="4">
             <DataTable
+              rowActions={(row) => (
+                <Action.Group>
+                  <Action onClick={() => search(row.name)}>只看此任务</Action>
+                  <Action onClick={() => search('')}>显示全部</Action>
+                </Action.Group>
+              )}
               rows={rows.filter((row) => row.name.includes(query))}
               selectable
               rowKey="name"
@@ -738,6 +759,34 @@ function PatternSamples() {
                 },
               ]}
             />
+            <FormSection title="明钴蓝 · 标签色板" description="11 色系，浅底与实心对照">
+              <SettingRow title="任务标签" description="文字、背景与图标填色分别定义">
+                <Inline gap="2" wrap>
+                  {TAG_COLORS.map((c) => (
+                    <Inline key={c} gap="1">
+                      <Tag color={c}>{c}</Tag>
+                      <Tag color={c} appearance="dark">
+                        {c}
+                      </Tag>
+                    </Inline>
+                  ))}
+                </Inline>
+              </SettingRow>
+              <SettingRow title="语义字样" description="标题、说明与指标">
+                <Stack gap="2">
+                  {['page-title', 'section-title', 'card-title', 'body', 'body-sm', 'label', 'caption', 'metric'].map(
+                    (role) => (
+                      <span key={role} style={{ font: 'var(--fasrun-type-' + role + ')' }}>
+                        {role} · 迭代任务 123
+                      </span>
+                    ),
+                  )}
+                </Stack>
+              </SettingRow>
+              <SettingRow title="筛选任务" description="即时更新上方表格">
+                <Input.Search aria-label="筛选任务" value={query} onChange={(e) => search(e.currentTarget.value)} />
+              </SettingRow>
+            </FormSection>
             <Grid minItemWidth={160} gap="3">
               {(['table', 'cards', 'detail', 'form'] as const).map((v) => (
                 <Box key={v} padding="2" border radius="card">

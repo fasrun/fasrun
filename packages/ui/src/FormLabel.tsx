@@ -22,12 +22,12 @@ export function FormLabel({ children, htmlFor, id, required, optional, help }: F
   return (
     <span className="fr-form-label">
       <Label id={id} htmlFor={htmlFor} className="fr-form-caption">
+        {children}
         {required && (
           <span className="fr-form-star" aria-hidden="true">
             *
           </span>
         )}
-        {children}
         {optional && <span className="fr-form-optional">{suffix}</span>}
       </Label>
       {help && (

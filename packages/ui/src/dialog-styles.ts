@@ -26,7 +26,7 @@ export const FASRUN_DIALOG_CSS = `
     .fr-confirm-summary{display:grid;grid-template-columns:22px 1fr;gap:8px 12px;padding:20px;color:var(--fasrun-color-accent)}
     .fr-confirm-summary[data-tone=warning]{color:var(--fasrun-color-warning)}
     .fr-confirm-summary[data-tone=danger]{color:var(--fasrun-color-danger)}
-    .fr-confirm-summary strong{font-size:18px;font-weight:500}
+    .fr-confirm-summary strong{font:var(--fasrun-type-section-title)}
     .fr-confirm-summary>div{grid-column:2;color:var(--fasrun-color-text-primary)}
     :scope[data-size=medium] { width: var(--fasrun-dialog-medium-width, 600px); }
     :scope[data-size=wide] { width: var(--fasrun-dialog-wide-width, min(960px, 92vw)); }
@@ -43,7 +43,7 @@ export const FASRUN_DIALOG_CSS = `
       display: flex !important;
       flex: none !important;
       align-items: center !important;
-      gap: var(--fr-dialog-spacing) !important;
+      gap: var(--fasrun-space-2) !important;
       box-sizing: border-box;
     }
     :scope > header {
@@ -51,7 +51,7 @@ export const FASRUN_DIALOG_CSS = `
       border-bottom: 1px solid var(--fasrun-border-default) !important;
     }
     :scope > header > strong, :scope > header > .fr-drawer-heading > strong {
-      font: var(--fasrun-type-title) !important;
+      font: var(--fasrun-type-section-title) !important;
       min-width: 0;
       flex: 1;
     }
@@ -97,7 +97,7 @@ export const FASRUN_DIALOG_CSS = `
       display: flex !important;
       flex-direction: column !important;
       align-items: stretch !important;
-      gap: 4px !important;
+      gap: 6px !important;
       margin: 0 !important;
       min-width: 0 !important;
     }

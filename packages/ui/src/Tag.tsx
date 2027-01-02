@@ -4,19 +4,8 @@ import { ChevronDown, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 import { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
 
-export const TAG_COLORS = [
-  'blue',
-  'red',
-  'yellow',
-  'orange',
-  'green',
-  'teal',
-  'cyan',
-  'kelly',
-  'purple',
-  'magenta',
-  'gray',
-] as const;
+import { FASRUN_PALETTE_COLORS } from './variants.js';
+export const TAG_COLORS = FASRUN_PALETTE_COLORS;
 export type TagColor = (typeof TAG_COLORS)[number];
 export type TagProps = {
   children: string;

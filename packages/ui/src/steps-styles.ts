@@ -11,7 +11,7 @@ export const STEPS_CSS = `
 .fr-step-description{grid-column:2/-1;grid-row:2;font-size:var(--fasrun-font-size-xs);color:var(--hint);overflow-wrap:anywhere}
 .fr-steps button:enabled{cursor:pointer}
 .fr-steps button:disabled{cursor:not-allowed;opacity:var(--fasrun-opacity-disabled)}
-.fr-steps button:enabled:hover .fr-step-title{color:var(--fasrun-color-primary-hover)}
+.fr-steps button:enabled:hover .fr-step-title{color:var(--fasrun-color-link-hover-text)}
 .fr-steps button:focus-visible{outline:2px solid var(--fasrun-border-focus);outline-offset:-2px;border-radius:var(--fasrun-radius)}
 .fr-steps[data-layout=horizontal]>li:last-child{flex:none}
 .fr-steps[data-layout=horizontal]>li:not(:last-child)>:after{content:'';grid-area:1/3;min-width:16px;height:1px;background:var(--line)}

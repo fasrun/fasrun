@@ -1,11 +1,9 @@
 import type { ReactNode, CSSProperties } from 'react';
-import { AlertTriangle, CircleAlert, Info } from './icons.js';
-
-const icons = { info: Info, warning: AlertTriangle, danger: CircleAlert };
+import { FASRUN_TONE_META, type FasrunTone } from './variants.js';
 export interface AlertProps {
   type?: 'info' | 'warning' | 'error';
   style?: CSSProperties;
-  tone?: keyof typeof icons;
+  tone?: FasrunTone;
   children: ReactNode;
   className?: string;
 }
@@ -17,11 +15,11 @@ export function Alert({
   children,
   className,
 }: AlertProps) {
-  const Icon = icons[tone];
+  const { icon: Icon, base } = FASRUN_TONE_META[tone];
   return (
     <div
       className={['fr-alert', className].filter(Boolean).join(' ')}
-      style={style}
+      style={{ '--stripe': base, ...style } as CSSProperties}
       data-tone={tone}
       role={tone === 'danger' ? 'alert' : 'note'}
     >

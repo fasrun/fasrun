@@ -57,6 +57,7 @@ export const FASRUN_DRAWER_CSS = `
 }
 .fr-backdrop[data-drawer=true] { grid-template-columns: minmax(0,1fr); overflow: clip; }
 .fr-drawer[data-layout=panel] > .fr-overlay-content { display:flex; flex-direction:column; padding:0; overflow:hidden; gap:0; }
+.fr-drawer > footer,.fr-drawer .drawer-footer,.fr-drawer .fr-form-footer {display:flex;align-items:center;justify-content:flex-end;gap:var(--fasrun-space-2)}
 .fr-drawer > header {
   display:flex;
   align-items:center;
@@ -65,9 +66,9 @@ export const FASRUN_DRAWER_CSS = `
   gap:var(--fr-drawer-gap);
   padding:var(--fr-drawer-header-y) var(--fr-drawer-inset);
   border-bottom:1px solid var(--fasrun-border-default);
-  font-size:var(--fr-drawer-title);
+  font:var(--fasrun-type-section-title);
 }
-.fr-drawer > header > strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.fr-drawer > header > strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:var(--fasrun-type-section-title); }
 .fr-drawer-heading { flex:1; min-width:0; overflow-wrap:anywhere; }
 .fr-drawer-heading p { font:400 12px/18px var(--fasrun-font-sans); color:var(--fasrun-color-text-muted); margin:2px 0 0; }
 .fr-drawer > header[data-custom-heading] {
@@ -122,14 +123,14 @@ export const FASRUN_DRAWER_CSS = `
   @scope (.fr-drawer:not([data-layout=panel])) to (.fr-backdrop, .fr-dialog) {
     :scope > :is(header, .drawer-header, .fr-drawer-header) :is(h2, strong, .drawer-title),
     :scope > h2.drawer-header, .fr-drawer-heading {
-      font: 500 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-section-title) !important;
       letter-spacing: normal !important;
       margin: 0 !important;
     }
     :scope > .fr-overlay-content, :scope > .drawer-body, .fr-form-body {
       box-sizing: border-box;
       padding: var(--fr-drawer-body) !important;
-      gap: 12px !important;
+      gap: 16px !important;
       min-height: 0 !important;
     }
     :scope > .fr-overlay-content:has(> :is(.fr-drawer-form, .fr-drawer-stack, .fr-drawer-panel)) {
@@ -148,13 +149,14 @@ export const FASRUN_DRAWER_CSS = `
     :scope > :is(footer, .drawer-footer), .fr-form-footer {
       box-sizing: border-box;
       padding: var(--fr-drawer-footer) !important;
-      gap: var(--fr-drawer-gap) !important;
+      gap: var(--fasrun-space-2) !important;
+      justify-content:flex-end;
       flex: none !important;
       border-top: 1px solid var(--fasrun-border-default) !important;
     }
     form, [data-fasrun-form], .drawer-body {
-      font: 400 13px/1.5 var(--fasrun-font-sans) !important;
-      gap: 12px !important;
+      font: var(--fasrun-type-body) !important;
+      gap: 16px !important;
     }
     /* The scroll body owns its padding. Keep the footer border flush with it. */
     .fr-drawer-form:has(> .fr-form-body) {
@@ -162,17 +164,17 @@ export const FASRUN_DRAWER_CSS = `
     }
     .fr-form-card, .fr-section-heading {
       padding: 14px 16px !important;
-      gap: 12px !important;
+      gap: 16px !important;
       min-width: 0 !important;
     }
-    .fr-form-card + .fr-form-card { margin-top: 12px !important; }
+    .fr-form-card + .fr-form-card { margin-top: 16px !important; }
     .fr-form-body-grid { display:grid; align-content:start; }
     .fr-form-body-grid > .fr-form-card + .fr-form-card { margin-top:0 !important; }
     .fr-form-card.fr-settings-list { padding:0 !important; }
     .fr-settings-list > .fr-setting-row + .fr-setting-row { border-top:1px solid var(--fasrun-border-subtle); }
     .fr-form-card > header { margin-bottom: 12px !important; }
     .fr-form-card h3, .fr-section-heading > b {
-      font: 500 14px/1.35 var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-card-title) !important;
     }
     .fr-section-heading > small { font: 400 12px/1.5 var(--fasrun-font-sans) !important; }
     .fr-setting-row {
@@ -188,7 +190,7 @@ export const FASRUN_DRAWER_CSS = `
     .fr-form-grid, .two-col-fields {
       display: grid !important;
       grid-template-columns: repeat(2,minmax(0,1fr)) !important;
-      gap: 12px !important;
+      gap: 16px !important;
       align-items: start !important;
     }
     :is(.field-group, .form-group, .form-field), label:has(> :is(input:not([type=checkbox],[type=radio]),textarea,select,.fr-select)) {
@@ -196,17 +198,17 @@ export const FASRUN_DRAWER_CSS = `
       flex-direction: column !important;
       align-items: stretch !important;
       min-width: 0 !important;
-      gap: 5px !important;
+      gap: 6px !important;
       margin: 0 !important;
     }
     :is(.fr-form-card,fieldset):not(.fr-form-stack) > .field-group + .field-group {
-      margin-top: 12px !important;
+      margin-top: 16px !important;
     }
     :is(.fr-form-grid,.two-col-fields,.fr-form-stack) > :is(.field-group,.form-group,.form-field) {
       margin: 0 !important;
     }
     label:not(.fr-form-caption), legend, .field-label, .form-label, .field-group > span:first-child {
-      font: 500 12.5px/1.35 var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-label) !important;
       color: var(--fasrun-color-text-secondary) !important;
       margin-block: 0 !important;
     }
@@ -222,7 +224,7 @@ export const FASRUN_DRAWER_CSS = `
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
     }
     .hint-muted, .field-hint, .form-hint, :is(.field-group,.form-group,.form-field) > small {
-      font: 400 11.5px/1.4 var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-caption) !important;
       color: var(--fasrun-color-text-muted) !important;
       margin-top: 2px !important;
     }
@@ -248,22 +250,22 @@ export const FASRUN_DRAWER_CSS = `
     :scope > .fr-overlay-content > .drawer-body {
       flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
       padding:var(--fr-drawer-body) !important;
-      gap:12px !important;
+      gap:16px !important;
     }
     :scope > .fr-overlay-content > .drawer-footer {
       flex:none; padding:var(--fr-drawer-footer) !important;
       border-top:1px solid var(--fasrun-border-default) !important;
-      gap:var(--fr-drawer-gap) !important;
+      gap:var(--fasrun-space-2) !important;
     }
     :scope > header:not([data-custom-heading]) {
       padding:var(--fr-drawer-header-y) var(--fr-drawer-inset) !important;
-      gap:var(--fr-drawer-gap) !important;
+      gap:var(--fasrun-space-2) !important;
       height:auto !important;
       min-height:0 !important;
       border-bottom:1px solid var(--fasrun-border-default) !important;
     }
     :scope > header:not([data-custom-heading]) :is(h2,.drawer-title) {
-      font:500 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
+      font:var(--fasrun-type-section-title) !important;
       margin:0 !important;
       overflow-wrap:anywhere;
     }

@@ -1,3 +1,4 @@
+import { useFormFieldContext } from './Form.js';
 import {
   useEffect,
   useImperativeHandle,
@@ -36,6 +37,7 @@ export function Textarea({
   onChange,
   ...props
 }: TextareaProps) {
+  const context = useFormFieldContext();
   const locale = useFasrunLocale();
   const node = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => node.current!, []);
@@ -60,9 +62,13 @@ export function Textarea({
     <span className="fr-textarea" data-count={!!showCount || undefined} data-clearable={clearable || undefined}>
       <textarea
         {...props}
+        disabled={context?.disabled || props.disabled}
+        name={props.name ?? context?.name}
+        aria-required={props['aria-required'] ?? context?.required}
+        id={props.id ?? context?.id}
         ref={node}
         rows={rows}
-        aria-invalid={status === 'error' || props['aria-invalid']}
+        aria-invalid={(status ?? context?.status) === 'error' || props['aria-invalid']}
         data-borderless={!bordered || undefined}
         style={{
           ...(autoSize

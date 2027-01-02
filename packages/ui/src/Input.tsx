@@ -15,7 +15,9 @@ import { useFasrunLocale } from './locale.js';
 import { LoadingIndicator } from './Loading.js';
 import { Textarea } from './Textarea.js';
 import { TagInput } from './TagInput.js';
-import type { FormSize } from './forms.js';
+import { InputNumber } from './InputNumber.js';
+import { normalizeSize, type SizeInput } from './variants.js';
+import { useFormFieldContext } from './Form.js';
 
 export interface InputRule {
   message: string;
@@ -38,7 +40,7 @@ export interface InputProps extends Omit<
   type?: 'text' | 'email' | 'tel' | 'url' | 'search' | 'password' | 'number' | 'time';
   value?: string | number | undefined;
   defaultValue?: string | number | undefined;
-  size?: number | FormSize | 'middle' | 'medium' | 'large';
+  size?: number | SizeInput;
   /** Embedded fields share a surrounding control. Decorated fields reserve space for icons via page CSS. */
   variant?: 'default' | 'embedded' | 'decorated';
   showCount?: boolean;
@@ -114,17 +116,11 @@ function TextInput({
   const framed =
     variant === 'default' &&
     (counter || allowClear || prefix != null || suffix != null || addonBefore != null || addonAfter != null);
-  const controlSize =
-    typeof size === 'number'
-      ? undefined
-      : size === 'large'
-        ? 'lg'
-        : size === 'medium' || size === 'middle'
-          ? 'md'
-          : size;
+  const context = useFormFieldContext();
+  const controlSize = typeof size === 'number' || size === undefined ? undefined : normalizeSize(size, 'Input');
   const hasRules = !!rules;
   const track = props.value === undefined && !!(allowClear || counter || hasRules);
-  const invalid = status === 'error' || !!error;
+  const invalid = (status ?? context?.status) === 'error' || !!error;
   const describedBy =
     [description, counter && id + '-count', error && id + '-error'].filter(Boolean).join(' ') || undefined;
   useImperativeHandle(ref, () => field.current!, [framed, hasRules]);
@@ -191,6 +187,10 @@ function TextInput({
   const input = (
     <input
       {...props}
+      id={props.id ?? context?.id}
+      name={props.name ?? context?.name}
+      disabled={context?.disabled || props.disabled}
+      aria-required={props['aria-required'] ?? context?.required}
       ref={field}
       size={typeof size === 'number' ? size : undefined}
       data-fr-input={framed ? undefined : variant}
@@ -355,4 +355,10 @@ function SearchInput({
   );
 }
 
-export const Input = Object.assign(TextInput, { Password, Search: SearchInput, TextArea: Textarea, Tag: TagInput });
+export const Input = Object.assign(TextInput, {
+  Password,
+  Search: SearchInput,
+  TextArea: Textarea,
+  Number: InputNumber,
+  Tag: TagInput,
+});

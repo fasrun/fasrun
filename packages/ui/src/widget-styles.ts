@@ -7,9 +7,9 @@ export const WIDGET_CSS = `
 .fr-action{border:0;padding:0;background:none;cursor:pointer;color:var(--fasrun-color-primary);font:var(--fasrun-type-body);white-space:nowrap}
 .fr-action svg{width:16px;height:16px}
 .fr-action[data-kind=text]{color:var(--fasrun-color-text-secondary)}
-.fr-action:hover:enabled{color:var(--fasrun-color-primary-hover)}
+.fr-action:hover:enabled{color:var(--fasrun-color-link-hover-text)}
 .fr-action[data-danger]{color:var(--fasrun-color-danger-text)}
-.fr-action:hover:enabled[data-danger]{color:var(--fasrun-color-danger-hover)}
+.fr-action:hover:enabled[data-danger]{color:var(--fasrun-color-danger-text)}
 .fr-action:disabled{opacity:var(--fasrun-opacity-disabled);cursor:not-allowed}
 .fr-action:focus-visible{outline:2px solid var(--fasrun-border-focus);outline-offset:2px}
 .fr-action-group>.fr-dropdown>button.fr-btn{color:var(--fasrun-color-primary)}
@@ -53,7 +53,7 @@ a.fr-btn{text-decoration:none}
 .fr-card{min-width:0;box-sizing:border-box;border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface);padding:var(--fasrun-card-padding);transition:box-shadow .16s}
 .fr-card[data-bordered=true]{border:1px solid var(--fasrun-border-default)}
 .fr-card>header,.fr-section-title{display:flex;align-items:center;justify-content:space-between;gap:var(--fasrun-space-3);margin-bottom:var(--fasrun-space-3)}
-.fr-card>header h3{margin:0;font:var(--fasrun-type-body);font-size:15px;font-weight:500}
+.fr-card>header h3{margin:0;font:var(--fasrun-type-card-title)}
 .fr-card>header p{margin:2px 0 0;font-size:12px;color:var(--fasrun-color-text-muted)}
 .fr-card-cover{margin:calc(-1 * var(--fasrun-card-padding)) calc(-1 * var(--fasrun-card-padding)) var(--fasrun-card-padding);overflow:hidden;border-radius:var(--fasrun-radius) var(--fasrun-radius) 0 0}
 .fr-card-cover>img{display:block;width:100%}
