@@ -71,6 +71,21 @@ function anchored(selector: string) {
   return /\.[\w-]+/.test(outside.replace(/\[[^\]]*\]/g, ''));
 }
 
+// Only positive anchors outside functional pseudos constrain every match.
+// Nested selectors without & implicitly prepend their parent.
+function isolated(selector: string, inherited: boolean) {
+  let depth = 0;
+  const positive = selector.replace(/\[[^\]]*\]/g, ' ').replace(/[()]|[^()]+/g, (token) => {
+    if (token === '(') depth++;
+    else if (token === ')') depth--;
+    else if (!depth) return token;
+    return ' ';
+  });
+  if (/(?:^|[\s>+~])(?:html|body|:root)(?![\w-])/i.test(positive)) return false;
+  if (/\.[_a-zA-Z\u0080-\uffff-][\w\u0080-\uffff-]*/.test(positive)) return true;
+  return inherited && (!selector.includes('&') || positive.includes('&'));
+}
+
 export function inspectCss(path: string, source: string) {
   const root = postcss.parse(source, { from: path });
   const errors: string[] = [];
@@ -83,6 +98,10 @@ export function inspectCss(path: string, source: string) {
   const isShell = path.startsWith(shell) && !path.endsWith('.module.css');
   const expected = isShell ? 'fasrun.shell' : 'fasrun.page';
   const anchors = new Set<Node>();
+  const isolatedParents = new Set<Node>();
+  const module = !isShell;
+  if (module && root.nodes.filter((n) => n.type === 'atrule' && n.name === 'layer').length !== 1)
+    errors.push(path + ':1 unlayeredRules expected a single @layer fasrun.page');
   root.walk((node) => {
     const top = node.parent === root;
     if (node.type === 'comment') return;
@@ -108,6 +127,21 @@ export function inspectCss(path: string, source: string) {
     if (node.type === 'rule') {
       let parent = node.parent;
       while (parent?.type === 'atrule') parent = parent.parent;
+      if (module) {
+        const frames = node.parent?.type === 'atrule' && /^(?:-\w+-)?keyframes$/i.test(node.parent.name);
+        const inherited = !!parent && isolatedParents.has(parent);
+        let safe = true;
+        for (const branch of node.selectors) {
+          const part = withoutLiterals(branch).trim();
+          if (frames && /^(?:from|to|(?:\d*\.)?\d+%)$/i.test(part)) continue;
+          if (isolated(part, inherited)) continue;
+          safe = false;
+          // Existing :global blocks have their own per-file ratchet. This
+          // exception never covers an unanchored sibling in the selector list.
+          if (!/:global\b/.test(part)) reject(node, 'selectorIsolation', branch);
+        }
+        if (safe) isolatedParents.add(node);
+      }
       const local =
         path.endsWith('.module.css') &&
         ((parent && anchors.has(parent)) || node.selectors.every((s) => anchored(withoutLiterals(s))));

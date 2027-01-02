@@ -151,7 +151,7 @@
     & :global(.wi-title) :global(.wi-ticket) span {
       min-width: 0;
     }
-    & dl {
+    &.detail dl {
       display: flex;
       flex-wrap: wrap;
       border-top: 1px solid var(--orch-line);
@@ -159,7 +159,7 @@
       padding-block: 10px;
       gap: 8px 20px;
     }
-    & dl > div {
+    &.detail dl > div {
       max-width: 100%;
     }
     & :global(.wd-origin) {
@@ -172,19 +172,19 @@
       background: var(--wd-soft);
       border-radius: 4px;
     }
-    & dl dt {
+    &.detail dl dt {
       font-size: var(--fasrun-font-size-2xs);
       line-height: 16px;
       font-weight: 500;
     }
-    & dl dd {
+    &.detail dl dd {
       font-size: var(--fasrun-font-size-xs);
       line-height: 18.25px;
       font-family: inherit;
       font-weight: 600;
       margin: 2px 0 0;
     }
-    & dl > div:nth-child(2) dd {
+    &.detail dl > div:nth-child(2) dd {
       font-family: var(--fasrun-font-mono, monospace);
     }
     & :global(.wd-tabs) {
@@ -2091,14 +2091,14 @@
       & :global(.wi-top) :global(.wi-title) {
         gap: 4px 6px;
       }
-      & dl {
+      &.detail dl {
         padding-block: 6px;
         margin-top: 8px;
       }
-      & dl dt {
+      &.detail dl dt {
         line-height: 14px;
       }
-      & dl dd {
+      &.detail dl dd {
         margin: 0;
         line-height: 17px;
       }
@@ -2124,12 +2124,12 @@
       & :global(.wd-more) > button[data-embedded] {
         padding-inline: 7px;
       }
-      & dl {
+      &.detail dl {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 4px 10px;
       }
-      & dl > div:last-child {
+      &.detail dl > div:last-child {
         grid-column: 1/-1;
       }
       & :global(.wd-banner) {

@@ -83,3 +83,29 @@ it('inspects lazy production chunks for unlayered and unsupported CSS', () => {
   );
   expect(inspectBuiltCss('b.css', '.bad{} @layer other { @scope (.bad){.x{opacity:1!important}} }')).toHaveLength(4);
 });
+
+it.each([
+  '.pageTitle, button',
+  '[data-page]',
+  '*',
+  'html .page',
+  ':root .page',
+  'body .page',
+  ':is(.page, button)',
+  ':where(.page)',
+  ':has(.page)',
+  ':not(.page)',
+  '.page { &:hover, :is(&, body) {} } button',
+])('requires independent local anchors in %s', (selector) => {
+  expect(inspect(selector + ' {}').errors.join()).toContain('selectorIsolation');
+});
+it('expands anchored nested branches through queries and excludes only keyframe steps', () => {
+  expect(
+    inspect(
+      '.page, .other { @media screen { & button, [role=tab] { color:inherit } } } @keyframes pulse {from,50%,to{opacity:0}}',
+    ).errors,
+  ).toEqual([]);
+  expect(inspect('@keyframes pulse {button {opacity:0}}').errors.join()).toContain('selectorIsolation');
+  expect(inspectCss('Root.css', '@layer fasrun.page { .ok, button {} }').errors.join()).toContain('selectorIsolation');
+  expect(inspectCss(file, '@layer fasrun.page{} @layer fasrun.page{}').errors).not.toEqual([]);
+});

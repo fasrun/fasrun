@@ -2,6 +2,11 @@
 
 本文件写给在本仓库工作的编码 agent 与开发者，只写规则。
 
+## 前端 UI 治理
+
+涉及页面、插件 UI、共享组件或样式审计时，先读取 `skills/fasrun-ui-guard/SKILL.md`。
+按该单源入口选择模式与验证等级，交付时附执行报告。
+
 ## 先规格后代码
 
 - 每项工作一个变更目录：`fasrun/changes/<工作编号>-<简述>/`。小改动有 `requirements.md` 与规格增量 `specs/<能力>/spec.md`；较大的工作依次增加 `design.md` 与 `tasks.md`。每层一个规格 PR，确认合并后才进入下一层。
