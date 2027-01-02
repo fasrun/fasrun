@@ -74,6 +74,9 @@ export interface WorkbenchActions {
     readonly formData?: Record<string, string | number | boolean>;
     readonly freeTextAnswer?: string;
     readonly adoptedRecommendation: boolean;
+    readonly decision?: 'route_back' | 'add_context_rerun' | 'adopt_recommendation';
+    readonly additionalContext?: string;
+    readonly targetNodeId?: string;
     readonly confirmedRisk?: boolean;
   }) => void;
   readonly markNotificationRead: (notificationId: string) => void;

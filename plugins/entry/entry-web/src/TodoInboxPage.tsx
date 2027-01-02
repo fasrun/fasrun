@@ -1,6 +1,19 @@
+import batchCss from './Batch.module.css';
+import {
+  type DecisionInput,
+  canHandle,
+  batchOption,
+  ApprovalFields,
+  approvalData,
+  recommended,
+  Rework,
+  sessionUrl,
+} from './SessionGate.js';
 import inboxCss from './Inbox.module.css';
 import {
   PageHeader,
+  Tag as AttributeTag,
+  StatusBadge,
   Alert,
   TabBar,
   Radio,
@@ -22,7 +35,7 @@ import {
   Drawer,
   Button,
   Textarea,
-  Select,
+  Checkbox,
   ChevronDown,
   Clock,
   Search,
@@ -145,23 +158,6 @@ const reviewPhrases = ['同意按推荐执行，请留意监控', '已同步相�
 type Draft = { option?: string; note?: string; fields?: Record<string, string> };
 function isWorkflowApproval(item: TodoItem) {
   return item.gateId?.startsWith('workflow-wait:');
-}
-function approvalData(item: TodoItem, fields: Record<string, string> = {}) {
-  const values: Record<string, string | number | boolean> = {};
-  for (const field of item.decisionCard.approvalFormSchema ?? []) {
-    const raw = fields[field.key];
-    if (!raw?.trim()) {
-      if (field.required) return null;
-      continue;
-    }
-    if (field.type === 'number' && !Number.isFinite(Number(raw))) return null;
-    values[field.key] = field.type === 'number' ? Number(raw) : field.type === 'boolean' ? raw === 'true' : raw;
-  }
-  return values;
-}
-function recommended(todo: TodoItem) {
-  const { options, recommendedOptionId } = todo.decisionCard;
-  return options.find((o) => o.id === recommendedOptionId) ?? options.find((o) => o.recommended);
 }
 function deadline(todo: TodoItem) {
   return todo.deadlineAt ? Date.parse(todo.deadlineAt) : Infinity;
@@ -472,7 +468,7 @@ export function TodoInboxPage({
   const isExperimentReview = (item: TodoItem) =>
     item.kind === 'code_review' && item.gateId?.startsWith('experiment-review:');
   function allowed(todo: TodoItem) {
-    return todo.status === 'pending' && !!canDecide && !!memberId && todo.assigneeMemberIds.includes(memberId);
+    return !!canDecide && canHandle(todo, memberId);
   }
   async function submit(todo: TodoItem, option: string | undefined, note: string) {
     if (
@@ -492,6 +488,10 @@ export function TodoInboxPage({
       ...(todo.decisionCard.options.some((o) => o.id === option && o.danger) ? { confirmedRisk: true } : {}),
       adoptedRecommendation: !!option && option === recommended(todo)?.id,
     };
+    await commit(todo, input);
+  }
+  async function commit(todo: TodoItem, input: DecisionInput) {
+    if (!allowed(todo) || busy || submitted.current.has(todo.id)) return;
     submitted.current.add(todo.id);
     setBusy(true);
     setFeedback('');
@@ -655,6 +655,7 @@ export function TodoInboxPage({
         return;
       const narrow = window.matchMedia('(max-width:1023px)').matches;
       if (e.metaKey || e.ctrlKey) {
+        if (document.activeElement?.closest('[data-rework]')) return;
         if (
           (!narrow || detail) &&
           !e.repeat &&
@@ -710,18 +711,104 @@ export function TodoInboxPage({
     document.addEventListener('keydown', keys);
     return () => document.removeEventListener('keydown', keys);
   });
+  const [batch, toggleBatch] = useState(false);
+  const [selection, pickBatch] = useState<string[]>([]);
+  const [confirmBatch, askBatch] = useState(false);
+  const [results, report] = useState<string[]>([]);
+  const chosen = visible.filter(
+    (t) => selection.includes(t.id) && allowed(t) && batchOption(t, memberId) && !submitted.current.has(t.id),
+  );
+  async function adoptAll() {
+    if (busy) return;
+    askBatch(false);
+    setBusy(true);
+    report([]);
+    const retry: string[] = [];
+    try {
+      for (const item of chosen) {
+        const option = batchOption(item, memberId);
+        if (!option || submitted.current.has(item.id)) {
+          report((prev) => [...prev, item.title + ' · 已随关联待办处理']);
+          continue;
+        }
+        submitted.current.add(item.id);
+        let receipt = '已采纳';
+        try {
+          const result = await actions.resolveTodo({
+            todoId: item.id,
+            selectedOptionId: option.id,
+            decision: 'adopt_recommendation',
+            adoptedRecommendation: true,
+          });
+          if (result?.conflict) receipt = '冲突 · 已由其他成员处理';
+          const ids = [item.id, ...(result?.resolvedTodos ?? []).map((sibling) => sibling.id)];
+          for (const id of ids) submitted.current.add(id);
+          setReceipts((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, result?.syncResults ?? []])) }));
+          setDrafts((prev) => {
+            const next = { ...prev };
+            for (const id of ids) delete next[id];
+            return next;
+          });
+        } catch {
+          submitted.current.delete(item.id);
+          receipt = '提交失败，可重试';
+          retry.push(item.id);
+        }
+        report((prev) => [...prev, item.title + ' · ' + receipt]);
+      }
+      pickBatch(retry);
+      toggleBatch(!!retry.length);
+    } finally {
+      setBusy(false);
+    }
+  }
   const queue = (
     <div ref={list} className="ib-list">
       <div className="ib-pending">
         {visible.length > 0 && (
           <div className="ib-line ib-muted">
             <span>需要你行动</span>
+            {canDecide && (
+              <Button
+                size="xs"
+                disabled={busy}
+                aria-pressed={batch}
+                onClick={() => {
+                  toggleBatch(!batch);
+                  pickBatch([]);
+                  report([]);
+                }}
+              >
+                {batch ? '退出多选' : '多选'}
+              </Button>
+            )}
             <span>{visible.length} 项</span>
+          </div>
+        )}
+        {batch && (
+          <Button disabled={busy || !chosen.length} onClick={() => askBatch(true)}>
+            批量采纳推荐（{chosen.length}）
+          </Button>
+        )}
+        {confirmBatch && (
+          <ConfirmDialog title="确认批量采纳推荐？" onClose={() => askBatch(false)} onConfirm={() => void adoptAll()}>
+            {chosen.map((t) => (
+              <p key={t.id}>
+                {t.title} · {batchOption(t, memberId)?.label}
+              </p>
+            ))}
+          </ConfirmDialog>
+        )}
+        {!!results.length && (
+          <div className={batchCss['results']} role="status">
+            {results.map((r, i) => (
+              <div key={i}>{r}</div>
+            ))}
           </div>
         )}
         {visible.map((t, n) => {
           const w = works.get(t.workId);
-          return (
+          const row = (
             <Button
               variant="rimless"
               embedded
@@ -737,7 +824,6 @@ export function TodoInboxPage({
                   <i data-alert={urgent(t)} data-soon={deadline(t) - now <= soonWindow} />{' '}
                   <b title={t.workId}>{[t.workKey ?? w?.key, t.todoCode].filter(Boolean).join(' · ')}</b>{' '}
                   <TicketBadge ticket={w?.externalTicketKey ? w : t} />
-                  {(t.repository || w?.repository) && ' · ' + (t.repository || w?.repository)?.split('/').at(-1)}
                 </span>
                 <span>{elapsed(t, now)}</span>
               </span>
@@ -752,6 +838,41 @@ export function TodoInboxPage({
                 <Timing todo={t} now={now} brief />
               </span>
             </Button>
+          );
+          return (
+            <div key={t.id} className={batchCss['card']}>
+              {batch ? (
+                <div className={batchCss['row']}>
+                  <Checkbox
+                    aria-label={'选择 ' + t.title}
+                    disabled={busy || !allowed(t) || !batchOption(t, memberId) || submitted.current.has(t.id)}
+                    checked={chosen.includes(t)}
+                    onChange={(e) =>
+                      pickBatch(e.target.checked ? [...selection, t.id] : selection.filter((id) => id !== t.id))
+                    }
+                  />
+                  {row}
+                </div>
+              ) : (
+                row
+              )}
+              <div className={batchCss['meta']}>
+                {urgent(t) && (
+                  <StatusBadge tone="danger" dot>
+                    紧急
+                  </StatusBadge>
+                )}
+                {w?.teamName && <AttributeTag>{w.teamName}</AttributeTag>}
+                {(t.repository || w?.repository) && (
+                  <AttributeTag>{(t.repository || w?.repository)?.split('/').at(-1) ?? ''}</AttributeTag>
+                )}
+                {onNavigate && t.workId && (
+                  <Button size="xs" variant="link" onClick={() => onNavigate(sessionUrl(t))}>
+                    进入工作会话
+                  </Button>
+                )}
+              </div>
+            </div>
           );
         })}
         {!visible.length && (
@@ -1275,6 +1396,11 @@ export function TodoInboxPage({
                 <section className="ib-block">
                   <div className="ib-line">
                     <small>卡在哪里</small>
+                    {todo.workId && onNavigate && (
+                      <Button variant="link" size="xs" onClick={() => onNavigate(sessionUrl(todo))}>
+                        进入工作会话
+                      </Button>
+                    )}
                     <small>{sourceName(todo, work)}</small>
                   </div>
                   <p className="ib-block-reason">{todo.decisionCard.blockingReason || todo.title}</p>
@@ -1323,37 +1449,12 @@ export function TodoInboxPage({
                     <strong>工作流审批</strong>
                     {allowed(todo) ? (
                       <>
-                        {todo.decisionCard.approvalFormSchema?.map((field) => {
-                          const value = draft.fields?.[field.key] ?? '';
-                          const set = (text: string) => update({ fields: { ...draft.fields, [field.key]: text } });
-                          return (
-                            <div className="ib-line" key={field.key}>
-                              <span>
-                                {field.label}
-                                {field.required ? '（必填）' : ''}
-                              </span>
-                              {field.type === 'select' || field.type === 'boolean' ? (
-                                <Select aria-label={field.label} value={value} onValueChange={set} disabled={busy}>
-                                  <option value="">请选择</option>
-                                  {(field.type === 'boolean' ? ['true', 'false'] : field.options)?.map((v) => (
-                                    <option key={v} value={v}>
-                                      {field.type === 'boolean' ? (v === 'true' ? '是' : '否') : v}
-                                    </option>
-                                  ))}
-                                </Select>
-                              ) : (
-                                <Input
-                                  type={field.type === 'number' ? 'number' : 'text'}
-                                  aria-label={field.label}
-                                  value={value}
-                                  maxLength={4000}
-                                  onChange={(ev) => set(ev.target.value)}
-                                  disabled={busy}
-                                />
-                              )}
-                            </div>
-                          );
-                        })}
+                        <ApprovalFields
+                          todo={todo}
+                          fields={draft.fields}
+                          busy={busy}
+                          onChange={(fields) => update({ fields })}
+                        />
                         <Button
                           variant="primary"
                           disabled={busy || !approvalData(todo, draft.fields)}
@@ -1424,8 +1525,7 @@ export function TodoInboxPage({
                       {allowed(todo) ? (
                         <div className="ib-decision-actions">
                           <Button
-                            variant="rimless"
-                            embedded
+                            variant="primary"
                             ref={submitRef}
                             className="ib-submit"
                             disabled={!canSubmit}
@@ -1433,13 +1533,16 @@ export function TodoInboxPage({
                             onClick={() => {
                               if (
                                 choice?.danger ||
-                                /删除|清空|销毁|强制|永久|撤销授权/.test([choice?.label, note].join(' '))
+                                choice?.id === 'cancel' ||
+                                choice?.id === 'reject' ||
+                                /终止|取消工作|删除|清空|销毁|强制|永久|撤销授权/.test([choice?.label, note].join(' '))
                               )
                                 setConfirm({ id: todo.id, action: 'submit' });
                               else void submit(todo, choice?.id, note);
                             }}
                           >
-                            {busy ? '正在提交…' : '↑ 提交回答并继续'} <kbd>⌘↵</kbd>
+                            {busy ? '正在提交…' : choice?.value === 'approve' ? '批准并继续' : '↑ 提交回答并继续'}{' '}
+                            <kbd>⌘↵</kbd>
                           </Button>
                           {onOpenWork && (work || evidence || routeToChat) && (
                             <Button
@@ -1464,6 +1567,11 @@ export function TodoInboxPage({
                       </div>
                     </section>
                   )
+                )}
+                {isPending && allowed(todo) && !selfMerge && (
+                  <div data-rework="">
+                    <Rework key={todo.id} todo={todo} busy={busy} submit={(input) => void commit(todo, input)} />
+                  </div>
                 )}
               </article>
             </div>

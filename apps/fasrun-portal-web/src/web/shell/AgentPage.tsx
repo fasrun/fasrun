@@ -1,3 +1,5 @@
+import { RoomContext, WorkThreads, WorkPanel, WorkConversation, useWorkRoom } from './WorkSession.js';
+import { useContext } from 'react';
 import { Progress } from '@fasrun/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import {
@@ -117,6 +119,7 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
 }
 
 type BridgeProps = ContextAssistantDrawerProps & {
+  entryEvents?: EventTarget;
   preview?: Pick<WorkbenchStateSnapshot, 'works' | 'searchCorpus' | 'teamId'> | undefined;
   children: ReactNode;
   session: PortalAuthSession | undefined;
@@ -124,8 +127,24 @@ type BridgeProps = ContextAssistantDrawerProps & {
   revision: number;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
 };
-export function AssistantBridge({ children, session, preview, query, onSummary, revision, ...props }: BridgeProps) {
-  const { open, pageMode, currentPath = '/', currentPageTitle, workId, effectivePermissions: permissions } = props;
+export function AssistantBridge({
+  children,
+  session,
+  preview,
+  query,
+  onSummary,
+  revision,
+  entryEvents,
+  ...props
+}: BridgeProps) {
+  const {
+    open,
+    pageMode,
+    currentPath = '/',
+    currentPageTitle,
+    workId: detailId,
+    effectivePermissions: permissions,
+  } = props;
   const [data, setData] = useState<TenantData>();
   const [recent, setRecent] = useState<AssistantAttachment[]>([]);
   useEffect(() => {
@@ -163,6 +182,25 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
       });
     return () => controller.abort();
   }, [session, pageMode, permissions?.has('work.view')]);
+  const [workRevision, refreshWorks] = useState(0);
+  useEffect(() => {
+    if (!pageMode || !entryEvents || !permissions?.has('work.view')) return;
+    // A gate or status transition can reorder other works in the rail, too.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reload = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        refreshWorks((n) => n + 1);
+      }, 450);
+    };
+    const names = ['work.gate_created', 'execution.status', 'inbox.item_updated'];
+    for (const name of names) entryEvents.addEventListener(name, reload);
+    return () => {
+      clearTimeout(timer);
+      for (const name of names) entryEvents.removeEventListener(name, reload);
+    };
+  }, [pageMode, entryEvents, permissions?.has('work.view')]);
   const [budget, setBudget] = useState<AssistantCatalog['budget']>();
   const [failed, setFailed] = useState(false);
   const costs = permissions?.has('cost.view') && permissions.has('insight.usage_view');
@@ -192,7 +230,7 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
           if (!signal.aborted) setBudget(undefined);
         });
     return () => ctrl.abort();
-  }, [session, open, pageMode, revision, onSummary, costs]);
+  }, [session, open, pageMode, revision, workRevision, onSummary, costs]);
   const catalog = useMemo<AssistantCatalog>(() => {
     const items: AssistantAttachment[] = (preview?.works ?? []).map((w) => ({
       label: w.key + ' · ' + w.title,
@@ -237,8 +275,20 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
       },
     };
   }, [data, costs, budget, preview, recent]);
-  const last = useRef<AssistantHost>({ title: '助手工作区', path: '/agent' });
-  const params = new URLSearchParams(query || (typeof window === 'undefined' ? '' : window.location.search));
+  const companion = useRef<AssistantHost>({ title: '助手工作区', path: '/agent' });
+  const params = new URLSearchParams(query);
+  const workId = pageMode ? params.get('work') || undefined : detailId;
+  const threadId = pageMode ? params.get('thread') || undefined : undefined;
+  const room = useWorkRoom(
+    session,
+    pageMode ? workId : undefined,
+    params.get('todo'),
+    data?.workList ?? [],
+    permissions,
+    !!pageMode,
+    entryEvents,
+  );
+
   const repo = ['/specs', '/repos'].includes(currentPath) ? params.get('repo') : undefined;
   const work = catalog.items.find(
     (i) => i.ref.workId && (i.ref.workId === workId || i.label.startsWith(workId + ' · ')),
@@ -270,17 +320,26 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
           : undefined,
   };
   useLayoutEffect(() => {
-    if (!pageMode && open) last.current = current;
+    if (!pageMode && open) companion.current = current;
   });
   return (
-    <AssistantProvider {...props} host={pageMode ? last.current : current} catalog={catalog}>
-      {children}
-      {failed && open && (
-        <span className="sr-only" role="status">
-          未能加载最近的工作与工作流。
-        </span>
-      )}
-    </AssistantProvider>
+    <RoomContext.Provider value={room}>
+      <AssistantProvider
+        key={room.workId ?? 'personal'}
+        {...props}
+        initialThreadId={workId ? undefined : threadId}
+        collaboration={room.collaboration}
+        host={pageMode && !workId && !threadId ? companion.current : current}
+        catalog={catalog}
+      >
+        {children}
+        {failed && open && (
+          <span className="sr-only" role="status">
+            未能加载最近的工作与工作流。
+          </span>
+        )}
+      </AssistantProvider>
+    </RoomContext.Provider>
   );
 }
 
@@ -317,7 +376,8 @@ function History({
   skillsOpen: boolean;
   onSkills: (open: boolean) => void;
 }) {
-  const { history, historyError, retry, thread, pending, reset, busy, select } = useAssistant();
+  const { history, historyError, retry, thread, pending, reset, busy, select, props } = useAssistant();
+  const room = useContext(RoomContext);
   function switchView(skills: boolean) {
     onSkills(skills);
     if (window.innerWidth < 1200) hide();
@@ -370,10 +430,11 @@ function History({
         type="button"
         className="agent-new"
         data-testid="agent-new"
-        aria-current={!skillsOpen && !thread}
+        aria-current={!skillsOpen && !thread && !room?.workId}
         disabled={!!busy}
         onClick={() => {
           reset();
+          if (room?.workId || props.initialThreadId) props.onNavigate?.('/agent');
           switchView(false);
         }}
       >
@@ -390,24 +451,27 @@ function History({
       >
         <Workflow size={14} /> 技能中心 <span>{skillCount}</span>
       </Button>
+
       <label className="field-frame">
         <Search size={14} />
         <Input
           variant="embedded"
           type="search"
           aria-label="搜索历史对话"
-          placeholder="搜索历史对话…"
+          placeholder="搜索工作会话或历史…"
           ref={search}
           value={query}
           onChange={(e) => filter(e.target.value)}
         />
         <kbd>/</kbd>
       </label>
-      {(only || history.some((c) => c.hasPendingAction)) && (
+      {(only || room?.allowed || history.some((c) => c.hasPendingAction)) && (
         <Button variant="rimless" embedded className="agent-pending" aria-pressed={only} onClick={() => toggle(!only)}>
-          {only ? '显示全部对话' : '仅看待确认'}
+          {only ? '显示全部对话' : '仅看待我处理'}
         </Button>
       )}
+      <WorkThreads onPick={() => switchView(false)} query={query} only={only} />
+      <strong>自由对话</strong>
       <div className="agent-threads">
         {historyError && <Button onClick={retry}>重新加载会话</Button>}
         {['今天', '昨天', '近 7 天', '更早'].map((group) => {
@@ -423,7 +487,9 @@ function History({
                     aria-current={!skillsOpen && thread?.id === c.id}
                     disabled={!!busy}
                     onClick={() => {
-                      void select(c);
+                      if (room?.workId || props.initialThreadId)
+                        props.onNavigate?.('/agent?thread=' + encodeURIComponent(c.id));
+                      else void select(c);
                       switchView(false);
                     }}
                   >
@@ -456,7 +522,7 @@ const shortcuts = [
   ['草拟安全策略', '草拟变更安全策略', PenLine],
 ] as const;
 function Welcome() {
-  const { catalog, setDraft, mount, busy, memberDisplayName, gateway, context } = useAssistant();
+  const { composerRef, catalog, setDraft, mount, busy, memberDisplayName, gateway, context } = useAssistant();
   const [spec, toggle] = useState(false);
   const [more, expand] = useState(false);
   const items = catalog?.items ?? [];
@@ -470,7 +536,7 @@ function Welcome() {
   const greeting = useLocalGreeting(memberDisplayName);
   function attach(item: AssistantAttachment) {
     mount(item);
-    document.querySelector<HTMLTextAreaElement>('.fr-agent .composer-input')?.focus();
+    composerRef.current?.focus();
   }
   return (
     <div className="agent-welcome">
@@ -489,7 +555,7 @@ function Welcome() {
             disabled={!!busy}
             onClick={() => {
               setDraft(prompt);
-              document.querySelector<HTMLTextAreaElement>('.fr-agent .composer-input')?.focus();
+              composerRef.current?.focus();
             }}
           >
             <Icon size={13} />
@@ -612,14 +678,14 @@ function SessionInfo() {
   );
 }
 export function AgentPage({ onSearch }: { onSearch: () => void }) {
-  const { client, visit, host, thread, gateway, messages, busy, draft, setDraft } = useAssistant();
+  const { composerRef, client, visit, host, thread, gateway, messages, busy, draft, setDraft } = useAssistant();
   const [skillsOpen, setSkillsOpen] = useState(false);
-  const main = useRef<HTMLDivElement>(null);
+  const room = useContext(RoomContext);
   const focusDraft = useRef(false);
   useLayoutEffect(() => {
     if (!skillsOpen && focusDraft.current) {
       focusDraft.current = false;
-      main.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus();
+      composerRef.current?.focus();
     }
   }, [skillsOpen]);
   function applySkill(prompt: string) {
@@ -628,9 +694,11 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
     setSkillsOpen(false);
   }
   const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
-  const [right, hide] = useState(true);
+  const [narrow, compact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
+  const [right, hide] = useState(!room?.workId || narrow);
   useEffect(() => {
     function resize() {
+      compact(window.innerWidth < 1200);
       if (window.innerWidth < 1200) hide(true);
       if (window.innerWidth < 1200) collapse(true);
     }
@@ -647,7 +715,7 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
         skillsOpen={skillsOpen}
         onSkills={setSkillsOpen}
       />
-      <div className="agent-main" ref={main}>
+      <div className="agent-main">
         <div className="agent-top">
           {left && (
             <Button
@@ -662,7 +730,18 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
               <PanelLeft size={16} />
             </Button>
           )}
-          <strong>{skillsOpen ? '技能中心' : (thread?.title ?? '新对话')}</strong>
+          <strong>
+            {skillsOpen
+              ? '技能中心'
+              : room?.workId
+                ? [
+                    room.work?.workKey ?? room.detail?.workKey,
+                    room.work?.title ?? room.room?.session.title ?? '工作会话',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : (thread?.title ?? '新对话')}
+          </strong>
           <span className="agent-gateway" data-ready={gateway === 'ready'}>
             {
               {
@@ -701,8 +780,8 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
               <Button
                 type="button"
                 aria-expanded={!right}
-                aria-label="会话信息"
-                title="会话信息"
+                aria-label={room?.workId ? '右侧上下文面板' : '会话信息'}
+                title={room?.workId ? '右侧上下文面板' : '会话信息'}
                 onClick={() => hide(!right)}
               >
                 <Info size={15} />
@@ -712,6 +791,8 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
         </div>
         {skillsOpen ? (
           <AgentSkillCenter busy={!!busy} onApply={applySkill} />
+        ) : room?.workId ? (
+          <WorkConversation />
         ) : messages.length ? (
           <>
             <AssistantTrustBar />
@@ -721,7 +802,9 @@ export function AgentPage({ onSearch }: { onSearch: () => void }) {
           <AssistantMessageStream gatewayInWelcome welcome={<Welcome />} />
         )}
       </div>
-      {!skillsOpen && !right && <SessionInfo />}
+      {!skillsOpen &&
+        !right &&
+        (room?.workId ? <WorkPanel narrow={narrow} close={() => hide(true)} /> : <SessionInfo />)}
     </section>
   );
 }

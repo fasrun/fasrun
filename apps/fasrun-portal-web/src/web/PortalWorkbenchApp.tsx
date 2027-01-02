@@ -1190,6 +1190,7 @@ function Workspace({
             'connector',
             'open',
             'todo',
+            'thread',
             'template',
             'document',
             'capability',
@@ -3489,10 +3490,11 @@ function Workspace({
         preview={live ? undefined : scopedState}
         key={draftScope}
         session={live ? authSession : undefined}
-        query={destinationQuery}
+        query={syncBrowserUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery}
         teams={portalScopes.workbenchScopes.find((o) => o.orgId === orgId)?.teams ?? []}
         onSelectTeam={(id) => handleSelectScope(orgId, id)}
         onDraftChange={onAssistantDirty}
+        entryEvents={inbox.entryEvents}
         revision={assistantRevision}
         client={assistantClient}
         open={agentActive || panel === 'assistant'}

@@ -172,6 +172,8 @@ export function useTenantNotifications(
   const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, applied]);
   const scopeKey = JSON.stringify([active?.orgId, active?.user.memberId, teamId]);
   const error = failure?.key === key ? failure.message : '';
+  const [entryEvents] = useState(() => new EventTarget());
+  const [todoRevision, refreshTodos] = useState(0);
   const latestKey = useRef(key);
   latestKey.current = key;
   const latestScope = useRef(scopeKey);
@@ -194,6 +196,7 @@ export function useTenantNotifications(
       if (debounce) return;
       debounce = setTimeout(() => {
         debounce = undefined;
+        refreshTodos((n) => n + 1);
         refreshFirst();
       }, 160);
     };
@@ -202,12 +205,41 @@ export function useTenantNotifications(
       const stream = new EventSource(url);
       source = stream;
       stream.onopen = () => {
+        entryEvents.dispatchEvent(new Event('open'));
         if (delay > 1000) changed();
         delay = 1000;
       };
-      for (const type of ['notification.created', 'notification.updated', 'todo.updated', 'todo.count_changed'])
+      for (const type of [
+        'notification.created',
+        'notification.updated',
+        'todo.updated',
+        'todo.count_changed',
+        'inbox.item_updated',
+        'work.gate_created',
+        'session.action_updated',
+      ])
         stream.addEventListener(type, changed);
+      // One authenticated transport for the entire workbench. The room only receives
+      // invalidations and always refetches content under the active principal.
+      for (const type of [
+        'session.message_created',
+        'session.action_updated',
+        'session.participant_updated',
+        'todo.updated',
+        'inbox.item_updated',
+        'work.gate_created',
+        'execution.updated',
+        'execution.status',
+        'execution.log',
+      ]) {
+        stream.addEventListener(type, (event) => {
+          if (stopped || source !== stream) return;
+          entryEvents.dispatchEvent(new MessageEvent(type, { data: event.data as unknown }));
+        });
+      }
       stream.onerror = () => {
+        // CONNECTING keeps the browser's Last-Event-ID. Probe only terminal errors.
+        if (stream.readyState === 0) return;
         stream.close();
         if (source !== stream) return;
         source = undefined;
@@ -240,6 +272,7 @@ export function useTenantNotifications(
       stop();
       if (!stopped && !document.hidden) {
         connect();
+        refreshTodos((n) => n + 1);
         refreshFirst();
       }
     }
@@ -249,7 +282,7 @@ export function useTenantNotifications(
       stop();
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [!!active, scopeKey, refreshFirst]);
+  }, [!!active, scopeKey, refreshFirst, entryEvents]);
   useEffect(() => {
     if (!full && !open) setFilter({ full: false, value: '' });
   }, [full, open]);
@@ -458,6 +491,8 @@ export function useTenantNotifications(
   );
   return {
     notifications,
+    entryEvents,
+    todoRevision,
     navigateOnNotificationClick,
     counts,
     unread,
@@ -677,7 +712,18 @@ function useTenantData({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [session, path, workId, assistantRevision, revision, onSummary, onHomeReady, notify, client]);
+  }, [
+    session,
+    path,
+    workId,
+    assistantRevision,
+    revision,
+    onSummary,
+    onHomeReady,
+    notify,
+    client,
+    path === '/todos' || path === '/' ? inbox.todoRevision : 0,
+  ]);
   const runTask: Run = (task) => {
     if (busy) return;
     setBusy(true);

@@ -76,3 +76,7 @@ export type {
   OrganizationExecutionPolicyResponse,
 } from '@fasrun/plugin-orchestration-common';
 export type { AttemptDetail as ExperimentAttemptDetail } from '@fasrun/plugin-workflow-react';
+export { RunTerminal } from './RunTerminal.js';
+export { RunInstructions, RunProgress, RunClock } from './RunInspector.js';
+export { useRunLogs, useInterventions } from './RunDetails.js';
+export { DeliverySummary, previewPrs } from './WorkQuickPreview.js';

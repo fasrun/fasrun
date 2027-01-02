@@ -201,11 +201,11 @@ export function RunHeading(
 }
 type Execution = InspectorContext['runs'][number];
 const receiptLabels = {
-  sent: '已发送',
+  sent: '已发送 · 已排队',
   delivered: '已送达节点',
-  acknowledged: '执行器已接收',
-  applied: '已响应',
-  deferred: '下一轮生效',
+  acknowledged: '执行器已接收 · 待当前轮次生效',
+  applied: '已响应 · 已生效',
+  deferred: '已排队 · 下一轮生效',
 };
 export function RunInstructions({ run, steer }: { run: Execution; steer: InspectorContext['steer'] }) {
   const [draft, setDraft] = useState('');

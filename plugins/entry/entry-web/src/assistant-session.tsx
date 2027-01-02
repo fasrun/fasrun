@@ -36,6 +36,7 @@ export type AssistantCatalog = {
 };
 export type AssistantState = '在线' | '运行中' | '待确认' | '离线';
 interface EmployeeChoice {
+  slug?: string;
   id: string;
   name: string;
   enabled?: boolean;
@@ -60,7 +61,7 @@ export interface AssistantDrawerMessageItem {
 
 type Gateway = 'ready' | 'unconfigured' | 'unavailable' | 'select-team';
 export interface AssistantClient {
-  employees?(page: string, signal: AbortSignal): Promise<{ items: EmployeeChoice[] }>;
+  employees?(page: string, signal: AbortSignal, teamId?: string): Promise<{ items: EmployeeChoice[] }>;
   personas?(signal: AbortSignal): Promise<{ enabled: AssistantPersonaId[] }>;
   gateway(
     signal: AbortSignal,
@@ -97,6 +98,16 @@ export interface ContextAssistantDrawerProps {
   readonly open: boolean;
   readonly catalog?: AssistantCatalog | undefined;
   readonly host?: AssistantHost;
+  readonly initialThreadId?: string | undefined;
+  readonly collaboration?:
+    | {
+        teamId?: string | undefined;
+        members: readonly { id: string; name: string }[];
+        steering: boolean;
+        send: (message: string, mentions: string[]) => Promise<void>;
+        refresh: () => void;
+      }
+    | undefined;
   readonly onExpandToPage?: () => void;
   readonly onStatus?: (state: AssistantState) => void;
   readonly pageMode?: boolean;
@@ -276,6 +287,9 @@ function useSession(props: ContextAssistantDrawerProps) {
   const [choice, choose] = useState<TeamModel>();
   const selected = choice ? models.find((m) => sameModel(m, choice)) : models[0];
   const [revision, refresh] = useState(0);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const collaboration = props.collaboration;
+  const [mentions, mention] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [attached, attach] = useState<AssistantAttachment>();
   const onDraftChange = props.onDraftChange;
@@ -313,16 +327,20 @@ function useSession(props: ContextAssistantDrawerProps) {
   const [available, update] = useState<{ client: typeof client; path: string; items: EmployeeChoice[] }>();
   const [manual, pickPersona] = useState<string>();
   const page = host.path.split(/[?#]/)[0]!;
+  const roomTeam = collaboration?.teamId;
+  const scopeKey = JSON.stringify([page, roomTeam]);
   useEffect(() => {
     if (!open || !client) return;
     const controller = new AbortController();
     const store = (items: EmployeeChoice[]) => {
-      if (!controller.signal.aborted) update({ client, path: page, items });
+      if (!controller.signal.aborted) update({ client, path: scopeKey, items });
     };
     async function load() {
       if (client?.employees) {
         try {
-          const result = await client.employees(page, controller.signal);
+          const result = await (roomTeam
+            ? client.employees(page, controller.signal, roomTeam)
+            : client.employees(page, controller.signal));
           if (Array.isArray(result?.items) && result.items.length) {
             store(result.items);
             return;
@@ -338,8 +356,8 @@ function useSession(props: ContextAssistantDrawerProps) {
     }
     void load().catch(() => store([]));
     return () => controller.abort();
-  }, [client, open, page]);
-  const remote = available && available.client === client && available.path === page ? available.items : [];
+  }, [client, open, page, roomTeam, scopeKey]);
+  const remote = available && available.client === client && available.path === scopeKey ? available.items : [];
   const personas: EmployeeChoice[] = ASSISTANT_PERSONAS.filter(
     (p) =>
       (p.id === 'general' || (!client?.employees && !client?.personas) || remote.some((x) => x.id === p.id)) &&
@@ -358,7 +376,7 @@ function useSession(props: ContextAssistantDrawerProps) {
   const canRead = effectivePermissions.has('work.view');
   const canManage = effectivePermissions.has('integration.manage');
   const canCost = effectivePermissions.has('cost.view') && effectivePermissions.has('insight.usage_view');
-  const canSend = gateway === 'ready' && (!client || !!selected);
+  const canSend = !!collaboration || (gateway === 'ready' && (!client || !!selected));
   const actor = formatAssistantActorDisplay(memberDisplayName);
   const pending = messages.some(
     (m) =>
@@ -436,6 +454,7 @@ function useSession(props: ContextAssistantDrawerProps) {
     if (lock.current) return;
     setError('');
     setFailed(false);
+    mention([]);
     setMessages([]);
     setThread(undefined);
     pickPersona(undefined);
@@ -466,12 +485,48 @@ function useSession(props: ContextAssistantDrawerProps) {
     }
   }
   useEffect(() => {
-    onDraftChange?.(!!draft.trim() || external.length > 0);
+    onDraftChange?.(!!draft.trim() || external.length > 0 || mentions.length > 0);
     return () => onDraftChange?.(false);
-  }, [onDraftChange, draft, external]);
+  }, [onDraftChange, draft, external, mentions]);
+  const opened = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = props.pageMode && !collaboration ? props.initialThreadId : undefined;
+    if (!id) {
+      opened.current = undefined;
+      return;
+    }
+    const target = history.find((c) => c.id === id);
+    if (!busy && target && opened.current !== id) {
+      opened.current = id;
+      if (thread?.id !== id) void select(target);
+    }
+  }, [props.pageMode, props.initialThreadId, history, busy, thread?.id, collaboration]);
   async function send(text = draft) {
     const message = text.trim();
     if (!canSend || !message || message.length > 4000 || !start('send')) return;
+    if (collaboration) {
+      try {
+        const body = (attached ? '#' + attached.label + '\n' : '') + message;
+        await collaboration.send(body, mentions);
+        if (active.current) {
+          setDraft('');
+          mention([]);
+          attach(undefined);
+        }
+      } catch (err) {
+        fail(
+          err,
+          collaboration.steering && !mentions.length
+            ? err instanceof Error && 'status' in err && err.status === 409
+              ? '指令冲突退回，请核对执行状态后重试。'
+              : '指令未送达，请检查执行状态和权限。'
+            : '发送失败，请检查团队网关和提及对象。',
+        );
+      } finally {
+        finish();
+      }
+      return;
+    }
     const origin = thread?.surface ?? (host.path.startsWith('/admin/') ? 'admin' : surface);
     const sources = [
       ...(context ? [{ label: context.label, url: host.path, entityType: 'context' }] : []),
@@ -557,7 +612,7 @@ function useSession(props: ContextAssistantDrawerProps) {
     if (
       card.status !== 'pending' ||
       (decision === 'confirm' &&
-        (gateway !== 'ready' ||
+        ((!collaboration && gateway !== 'ready') ||
           ((!card.source || card.source === 'builtin') && card.targetObject === 'wrk_current' && !workId))) ||
       !start('decision')
     )
@@ -598,6 +653,7 @@ function useSession(props: ContextAssistantDrawerProps) {
             : c,
         ),
       );
+      if (active.current) collaboration?.refresh();
       if (active.current && decision === 'confirm') props.onActionConfirmed?.(next, next.auditActorDisplay ?? actor);
     } catch (err) {
       if (active.current && err instanceof Error && 'resolvedByName' in err && 'resolvedChannel' in err) {
@@ -630,6 +686,10 @@ function useSession(props: ContextAssistantDrawerProps) {
     else props.onNavigate?.(path);
   }
   return {
+    composerRef,
+    collaboration,
+    mention,
+    mentions,
     personas,
     personaId: role.id,
     shortcutTasks,

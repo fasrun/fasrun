@@ -187,6 +187,23 @@ type TodoPage = {
 };
 export class WorkEditConflict extends Error {}
 export class WorkArchived extends WorkEditConflict {}
+export interface WorkSessionSnapshot {
+  session: AssistantConversationRecord;
+  participants: { memberId: string; name?: string; role: string; lastReadMessageId?: string }[];
+  activeTodos: TodoItem[];
+  messages: AssistantMessageRecord[];
+  lastEventSeq: number;
+}
+export interface InboxLink {
+  id: string;
+  workId?: string;
+  teamId?: string;
+  sessionId: string | null;
+  source: string;
+  urgency: string;
+  title: string;
+  kind: string;
+}
 export type WorkContext = InspectorContext;
 export interface Work extends TicketReference {
   autopilotSummary?: AutopilotWorkSummary;
@@ -460,6 +477,8 @@ async function request<T>(
         url.startsWith(knowledge + 'change-proposals/'))
     )
       throw Object.assign(Error('提议状态已变更，请刷新收件箱。'), { status: 409 });
+    if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/steer'))
+      throw Object.assign(Error('执行状态冲突'), { status: 409 });
     if (response.status === 409 && url.startsWith('/api/environment/v1/machines/'))
       throw Object.assign(Error('节点配置或执行状态已变更，请刷新后重试。'), { status: 409 });
     if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details')) {
@@ -1970,7 +1989,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
       signal,
     ),
   steer: (id: string, runId: string, text: string) =>
-    request<{ messageId: string; sentAt: string; status: 'sent' }>(
+    request<{ messageId: string; sentAt: string; status: 'sent' | 'deferred' }>(
       works + '/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(runId) + '/steer',
       undefined,
       { text },
@@ -2038,6 +2057,37 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
     request<void>(experimentPath(id) + '/branches/' + String(slot) + '/guidance', undefined, { guidance }),
   promoteExperimentReview: (id: string, note: string) =>
     request<void>(experimentPath(id) + '/promote-review', undefined, { note }),
+  async inbox(signal: AbortSignal, teamId?: string | null) {
+    const items: InboxLink[] = [];
+    const params = new URLSearchParams({ limit: '100', mineOnly: 'true', ...(teamId ? { teamId } : {}) });
+    for (;;) {
+      const result = await request<{ items: InboxLink[]; nextCursor?: string | null }>(
+        entry + 'inbox?' + params.toString(),
+        signal,
+      );
+      items.push(...result.items);
+      if (!result.nextCursor || result.nextCursor === params.get('cursor')) return items;
+      params.set('cursor', result.nextCursor);
+    }
+  },
+  workSession: (id: string, signal: AbortSignal) =>
+    request<WorkSessionSnapshot>(entry + 'works/' + encodeURIComponent(id) + '/session', signal),
+  sendSession: (id: string, message: string, mentions: readonly string[]) =>
+    request<SendAssistantMessageResult>(entry + 'sessions/' + encodeURIComponent(id) + '/messages', undefined, {
+      message,
+      mentions,
+    }),
+  readSession: (id: string, lastReadMessageId: string) =>
+    request(entry + 'sessions/' + encodeURIComponent(id) + '/read', undefined, { lastReadMessageId }),
+  sessionMembers: (team: string, signal: AbortSignal) =>
+    request<{ orgId: string; teamId: string; members: { id: string; name: string; status?: string }[] }>(
+      '/api/identity/v1/teams/' + encodeURIComponent(team) + '/directory',
+      signal,
+    ),
+  takeover: (id: string, note: string) =>
+    request(works + '/' + encodeURIComponent(id) + '/takeover', undefined, { note }),
+  handback: (id: string, note: string) =>
+    request(works + '/' + encodeURIComponent(id) + '/handback', undefined, { note }),
   workContext: (id: string, signal: AbortSignal) =>
     request<WorkContext>(works + '/' + encodeURIComponent(id) + '?context=1', signal),
   resolve: (
@@ -2047,6 +2097,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
     answerText?: string,
     confirmedRisk = false,
     formData?: Record<string, string | number | boolean>,
+    additionalContext?: string,
+    targetNodeId?: string,
   ) =>
     request<{ resolvedTodos?: TodoItem[]; syncResults?: { channel: string; synced: boolean }[] }>(
       entry + 'todos/' + encodeURIComponent(id) + '/resolve',
@@ -2056,7 +2108,11 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
         ...(formData ? { formData } : {}),
         selectedOptionId,
         answerText,
-        decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',
+        ...(additionalContext ? { additionalContext } : {}),
+        ...(targetNodeId ? { targetNodeId } : {}),
+        decision: ['approve', 'reject', 'adopt_recommendation', 'route_back', 'add_context_rerun'].includes(decision)
+          ? decision
+          : 'answer',
         channel: 'workbench',
       },
     ),
@@ -2125,6 +2181,7 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
   const prefix = entry + 'assistant/';
   const url = (id: string) => prefix + 'conversations/' + encodeURIComponent(id);
   const belongs = (c: AssistantConversationRecord) =>
+    c.scopeKind !== 'work_session' &&
     c.orgId === session.orgId &&
     c.ownerMemberId === session.user.memberId &&
     (c.surface === surface || (allSurfaces && (c.surface === 'workbench' || c.surface === 'admin'))) &&
@@ -2142,19 +2199,23 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       throw Error('会话范围已更改。');
   };
   return {
-    employees: (page: string, signal: AbortSignal) =>
+    employees: (page: string, signal: AbortSignal, teamId?: string) =>
       request<{
         items: {
           id: string;
           name: string;
           enabled?: boolean;
+          slug?: string;
           recommendedPages: string[];
           shortcutTasks: AssistantShortcutTask[];
         }[];
       }>(
         prefix +
           'employees?' +
-          new URLSearchParams({ page, ...(session.teamId ? { teamId: session.teamId } : {}) }).toString(),
+          new URLSearchParams({
+            page,
+            ...((session.teamId ?? teamId) ? { teamId: session.teamId ?? teamId! } : {}),
+          }).toString(),
         signal,
       ),
     personas: (signal: AbortSignal) => request<{ enabled: AssistantPersonaId[] }>(prefix + 'personas', signal),

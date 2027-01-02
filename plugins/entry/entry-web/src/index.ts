@@ -71,3 +71,6 @@ export {
 } from './xinghe-workbench-data.js';
 
 export { ownSecurityProposal, type GovernanceProposal, type DecideGovernanceProposal } from './GovernanceInbox.js';
+export { DecisionEvidence, useInboxContext } from './DecisionEvidence.js';
+export { SessionGate, type DecisionInput } from './SessionGate.js';
+export { AssistantMessage } from './assistant-core.js';

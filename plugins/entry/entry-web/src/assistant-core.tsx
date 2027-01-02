@@ -2,6 +2,9 @@ import assistantCss from './Assistant.module.css';
 import {
   Alert,
   Avatar,
+  Tag,
+  Collapse,
+  Inline,
   Select,
   Radio,
   Textarea,
@@ -718,7 +721,14 @@ function CopyReply({ content }: { content: string }) {
     </Button>
   );
 }
-function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
+export function AssistantMessage({
+  message: m,
+  author,
+}: {
+  message: AssistantDrawerMessageItem;
+  author?: { name: string; memberId: string; privateOnly: boolean; tools: readonly unknown[] };
+}) {
+  const visibility = author?.privateOnly ? <Tag color="purple">仅自己可见</Tag> : null;
   const { visit, canCost } = useAssistant();
   const time = m.createdAt
     ? new Date(m.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
@@ -726,6 +736,13 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
   if (m.role === 'user')
     return (
       <div className="msg-row is-user" data-testid="assistant-msg-user">
+        {author && (
+          <Inline gap="2" align="center">
+            <Avatar.Member decorative name={author.name} memberId={author.memberId} size="compact" />
+            {author.name}
+            {visibility}
+          </Inline>
+        )}
         <div className="source-list">
           {m.sources?.map((s, i) => (
             <span className="as-tag" key={i}>
@@ -743,7 +760,14 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
     <div className="msg-row" data-testid="assistant-msg-assistant">
       <div className="msg-meta">
         <Avatar size={22} decorative color="blue" tooltipProps={false} icon={<Sparkles size={14} />} />
-        Fasrun 助手
+        {author ? (
+          <>
+            <Tag color="blue">{author.name}</Tag>
+            {visibility}
+          </>
+        ) : (
+          'Fasrun 助手'
+        )}
         {m.modelId && (
           <span className="msg-model-tag" title={m.modelProvider ?? undefined}>
             {m.modelId}
@@ -780,6 +804,17 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
                 ]}
             </div>
           </details>
+        )}
+        {!!author?.tools.length && (
+          <Collapse
+            items={[
+              {
+                key: 'trace',
+                header: '工具调用 · ' + author.tools.length,
+                children: author.tools.map((t, i) => <p key={i}>{typeof t === 'string' ? t : JSON.stringify(t)}</p>),
+              },
+            ]}
+          />
         )}
         {m.content.split('\n').map((line, i) => {
           const row = /^- \*\*(.+?)\*\*：(.*)$/.exec(line);
@@ -824,49 +859,55 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
 export function AssistantMessageStream({
   welcome,
   gatewayInWelcome = false,
+  children,
 }: {
   welcome?: ReactNode;
   gatewayInWelcome?: boolean;
+  children?: ReactNode;
 }) {
   const { messages, busy, error, failed, send, selected, memberDisplayName, host, actor, gateway, canRead } =
     useAssistant();
   const stream = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = stream.current;
-    if (box) box.scrollTop = messages.length ? box.scrollHeight : 0;
+    if (box && children === undefined) box.scrollTop = messages.length ? box.scrollHeight : 0;
   }, [messages, busy]);
   return (
     <div className="as-messages" ref={stream} data-testid="assistant-message-list" aria-live="polite">
-      {!messages.length &&
-        (welcome ??
-          (gateway === 'ready' && (
-            <Message
-              message={{
-                id: 'welcome',
-                role: 'assistant',
-                createdAt: '',
-                modelId: selected?.modelId ?? null,
-                content:
-                  '你好，' +
-                  memberDisplayName +
-                  '。我会在你的权限内检索「' +
-                  host.title +
-                  '」相关信息并附上来源。任何修改都需要你先确认，审计记录会标明「' +
-                  actor +
-                  '」。',
-                sources: canRead
-                  ? [
-                      { label: '工作台首页', url: '/' },
-                      { label: '现行规格', url: '/specs' },
-                    ]
-                  : [],
-              }}
-            />
-          )))}
-      {gateway !== 'ready' && (!gatewayInWelcome || messages.length > 0) && <GatewayHelp />}
-      {messages.map((m) => (
-        <Message key={m.id} message={m} />
-      ))}
+      {children ?? (
+        <>
+          {!messages.length &&
+            (welcome ??
+              (gateway === 'ready' && (
+                <AssistantMessage
+                  message={{
+                    id: 'welcome',
+                    role: 'assistant',
+                    createdAt: '',
+                    modelId: selected?.modelId ?? null,
+                    content:
+                      '你好，' +
+                      memberDisplayName +
+                      '。我会在你的权限内检索「' +
+                      host.title +
+                      '」相关信息并附上来源。任何修改都需要你先确认，审计记录会标明「' +
+                      actor +
+                      '」。',
+                    sources: canRead
+                      ? [
+                          { label: '工作台首页', url: '/' },
+                          { label: '现行规格', url: '/specs' },
+                        ]
+                      : [],
+                  }}
+                />
+              )))}
+          {gateway !== 'ready' && (!gatewayInWelcome || messages.length > 0) && <GatewayHelp />}
+          {messages.map((m) => (
+            <AssistantMessage key={m.id} message={m} />
+          ))}
+        </>
+      )}
       {busy && (
         <div role="status">{{ send: '正在检索当前页面…', history: '正在加载会话…', decision: '正在提交…' }[busy]}</div>
       )}
@@ -947,12 +988,24 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
     clip,
     setClip,
   } = useAssistant();
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [popup, setPopup] = useState<'match' | 'external'>();
+  const { composerRef: input, personas, mentions, mention, collaboration } = useAssistant();
+  const listId = useId();
+  const [popup, setPopup] = useState<'match' | 'external' | 'mention'>();
+  const members = collaboration?.members ?? [];
+  const candidates = [
+    ...personas.flatMap((p) =>
+      p.id.startsWith('aem_') && !p.slug
+        ? []
+        : [{ key: p.id.startsWith('aem_') ? '@employee:' + p.slug : '@' + p.id, name: p.name }],
+    ),
+    ...members.map((m) => ({ key: '@member:' + m.id, name: m.name })),
+  ];
+
   const [start, setStart] = useState(0);
   const [index, setIndex] = useState(0);
   const [specs, setSpecs] = useState<AssistantAttachment[]>([]);
-  const query = popup === 'match' ? draft.slice(start).replace(/^#/, '').trim().toLowerCase() : '';
+  const query =
+    popup === 'match' || popup === 'mention' ? draft.slice(start).replace(/^[#@]/, '').trim().toLowerCase() : '';
   const search = catalog?.searchSpecs;
   useEffect(() => {
     setSpecs([]);
@@ -970,6 +1023,23 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
       ctrl.abort();
     };
   }, [popup, query, search]);
+  // Directory summaries may omit employee slugs for non-admins. Keep a
+  // typed handle intact and let CH-1 validate it in the work's team.
+  if (
+    popup === 'mention' &&
+    /^employee:[a-z][a-z0-9_-]{1,63}$/.test(query) &&
+    !candidates.some((c) => c.key === '@' + query)
+  )
+    candidates.push({ key: '@' + query, name: '按标识提及' });
+  const suggestions = candidates
+    .filter((c) => !mentions.includes(c.key) && (c.name + c.key).toLowerCase().includes(query))
+    .slice(0, 25);
+  function tag(key: string) {
+    mention([...mentions, key]);
+    setDraft(draft.slice(0, start));
+    setPopup(undefined);
+    input.current?.focus();
+  }
   const matches = [
     ...(catalog?.items ?? []).filter((i) => i.label.toLowerCase().includes(query)).slice(0, 25),
     ...specs,
@@ -980,7 +1050,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
     setPopup(undefined);
     input.current?.focus();
   }
-  const ready = gateway === 'ready';
+  const ready = !!collaboration || gateway === 'ready';
   const prompts = [
     promptsByPath[host.path] ?? '总结当前页面进展与待办',
     ...((!client || props.effectivePermissions?.has('work.intervene')) && surface === 'workbench'
@@ -1021,7 +1091,34 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
         }
       }}
     >
-      {(!landing || shortcutTasks.length > 0) && ready && !draft && (
+      {popup === 'mention' && (
+        <div role="listbox" id={listId} aria-label="提及助手与协作者" className="as-picker">
+          {!suggestions.length && <small>没有匹配的对象</small>}
+          {suggestions.map((c, i) => (
+            <Button
+              type="button"
+              role="option"
+              tabIndex={-1}
+              id={listId + '-' + i}
+              aria-selected={index === i}
+              key={c.key}
+              onClick={() => tag(c.key)}
+            >
+              {c.name} · {c.key}
+            </Button>
+          ))}
+        </div>
+      )}
+      {!!mentions.length && (
+        <Inline wrap gap="1">
+          {mentions.map((key) => (
+            <Button key={key} variant="subtle" size="xs" onClick={() => mention(mentions.filter((m) => m !== key))}>
+              @{candidates.find((c) => c.key === key)?.name ?? key.slice(1)} ×
+            </Button>
+          ))}
+        </Inline>
+      )}
+      {!collaboration && (!landing || shortcutTasks.length > 0) && ready && !draft && (
         <div className="quick-prompts">
           {[
             ...shortcutTasks,
@@ -1102,33 +1199,63 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           embedded
           rows={1}
           ref={input}
-          maxLength={4000}
+          maxLength={collaboration?.steering && !mentions.length ? 2000 : 4000}
+          aria-controls={popup === 'mention' ? listId : undefined}
+          aria-activedescendant={popup === 'mention' && suggestions.length ? listId + '-' + index : undefined}
           className="composer-input"
           data-testid="assistant-prompt-input"
           aria-label="向 Fasrun 助手提问或下达操作请求"
           placeholder={
-            ready
-              ? landing
-                ? '向 Fasrun AI 提问，支持挂载工作项、现行规格和执行日志…'
-                : '输入问题，使用 # 挂载情境…'
-              : '请先连接团队模型'
+            collaboration
+              ? collaboration.steering && !mentions.length
+                ? '补充执行指令，或用 @ 发送会话消息…'
+                : '输入消息，@ 提及，# 挂载情境…'
+              : ready
+                ? landing
+                  ? '向 Fasrun AI 提问，支持挂载工作项、现行规格和执行日志…'
+                  : '输入问题，使用 # 挂载情境…'
+                : '请先连接团队模型'
           }
           disabled={!ready || !!busy}
           value={draft}
           onChange={(e) => {
             const value = e.target.value;
             setDraft(value);
-            if (value.endsWith('#')) {
+            if (collaboration && value.endsWith('@')) {
+              setStart(value.length - 1);
+              setIndex(0);
+              setPopup('mention');
+            } else if (value.endsWith('#')) {
               setStart(value.length - 1);
               setIndex(0);
               setPopup('match');
-            } else if (popup === 'match') {
+            } else if (popup === 'match' || popup === 'mention') {
               setIndex(0);
-              if (value.length <= start || value.includes('\n', start)) setPopup(undefined);
+              if (
+                value.length <= start ||
+                value.includes('\n', start) ||
+                (popup === 'mention' && /\s/.test(value.slice(start)))
+              )
+                setPopup(undefined);
             }
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229 || e.shiftKey) return;
+            if (popup === 'mention' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
+              e.preventDefault();
+              e.stopPropagation();
+              const count = suggestions.length;
+              if (!count) return;
+              if (e.key === 'Enter') {
+                const item = suggestions[index];
+                if (item) tag(item.key);
+              } else {
+                const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
+                setIndex(next);
+                document.getElementById(listId + '-' + next)?.scrollIntoView?.({ block: 'nearest' });
+              }
+              return;
+            }
             if (popup === 'match' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
               e.preventDefault();
               e.stopPropagation();
@@ -1168,27 +1295,46 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           >
             {landing ? <Plus size={15} aria-hidden="true" /> : '# 挂载情境'}
           </Button>
-          <Button
-            variant="rimless"
-            embedded
-            className="prompt-chip"
-            type="button"
-            disabled={!ready || !!busy}
-            onClick={() => setPopup(popup === 'external' ? undefined : 'external')}
-          >
-            {landing ? '外部片段' : '📎 外部片段'}
-          </Button>
-          <ModelPicker
-            models={models}
-            selected={selected}
-            disabled={!ready || !!busy}
-            canManage={canManage}
-            onSelect={(model) => {
-              choose(model);
-              if (!selected || !sameModel(model, selected))
-                props.onModelChange?.(model.modelId + '（' + model.provider + '）');
-            }}
-          />
+          {collaboration ? (
+            <Button
+              type="button"
+              variant="rimless"
+              disabled={!!busy}
+              onClick={() => {
+                setStart(draft.length);
+                setIndex(0);
+                setPopup(popup === 'mention' ? undefined : 'mention');
+                input.current?.focus();
+              }}
+            >
+              @ 提及
+            </Button>
+          ) : (
+            <>
+              {' '}
+              <Button
+                variant="rimless"
+                embedded
+                className="prompt-chip"
+                type="button"
+                disabled={!ready || !!busy}
+                onClick={() => setPopup(popup === 'external' ? undefined : 'external')}
+              >
+                {landing ? '外部片段' : '📎 外部片段'}
+              </Button>
+              <ModelPicker
+                models={models}
+                selected={selected}
+                disabled={!ready || !!busy}
+                canManage={canManage}
+                onSelect={(model) => {
+                  choose(model);
+                  if (!selected || !sameModel(model, selected))
+                    props.onModelChange?.(model.modelId + '（' + model.provider + '）');
+                }}
+              />
+            </>
+          )}{' '}
           {landing && (
             <small className="agent-enter" title="Shift + Enter 换行">
               Enter 发送
@@ -1210,7 +1356,9 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
       </form>
       <div className="composer-foot-hint">
         <span>Enter 发送 · Shift + Enter 换行</span>
-        <span>{draft.length} / 4000</span>
+        <span>
+          {draft.length} / {collaboration?.steering && !mentions.length ? 2000 : 4000}
+        </span>
       </div>
     </div>
   );

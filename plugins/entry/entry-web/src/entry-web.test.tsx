@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-entry-web B2/B7/B16/B17/B18 components (SF-7 T008, D-8, TC-UI-002).
 import { TODO_KINDS } from '@fasrun/plugin-entry-common';
+import { batchOption, SessionGate } from './SessionGate.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -2542,4 +2543,153 @@ it('switches employees, sends a matching shortcut and renders tool provenance an
   } finally {
     unmount();
   }
+});
+
+describe('协同决策', () => {
+  const state = buildMainOrgState();
+  const option = { id: 'approve', value: 'approve', label: '同意', recommended: true };
+  const todo = {
+    ...state.todos[0]!,
+    id: 'todo1',
+    workId: 'w1',
+    title: '评审方案',
+    gateId: 'g',
+    status: 'pending' as const,
+    kind: 'spec_review' as const,
+    assigneeMemberIds: ['me'],
+    escalationLevel: 0 as const,
+    decisionCard: {
+      options: [option, { id: 'stop', label: '终止', value: 'reject', danger: true }],
+      blockingReason: '待核对',
+      supportsContextRerun: true,
+      reworkTargets: [{ id: 'draft', stepId: 'draft', label: '起草' }],
+    },
+  };
+  async function interact(run: () => void) {
+    await act(async () => {
+      run();
+      await Promise.resolve();
+    });
+  }
+  async function press(label: string) {
+    const b = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
+    expect(b, label).toBeDefined();
+    await interact(() => b!.click());
+  }
+  it('只允许本人低风险推荐，无表单、说明或危险动作', () => {
+    expect(batchOption(todo, 'me')).toBe(option);
+    expect(batchOption(todo, 'other')).toBeUndefined();
+    for (const kind of TODO_KINDS.filter(
+      (k) => !['spec_review', 'code_review', 'acceptance', 'waiting_input', 'needs_human'].includes(k),
+    ))
+      expect(batchOption({ ...todo, kind }, 'me')).toBeUndefined();
+    for (const change of [{ danger: true }, { requireNote: true }, { label: '强制合并' }, { value: 'unknown' }])
+      expect(
+        batchOption({ ...todo, decisionCard: { ...todo.decisionCard, options: [{ ...option, ...change }] } }, 'me'),
+      ).toBeUndefined();
+    expect(
+      batchOption(
+        {
+          ...todo,
+          decisionCard: {
+            ...todo.decisionCard,
+            approvalFormSchema: [{ key: 'test', type: 'string', label: 'test', required: true }],
+          },
+        },
+        'me',
+      ),
+    ).toBeUndefined();
+  });
+  it.each(['light', 'dark'] as const)('内联决议与危险确认 %s', async (theme) => {
+    for (const action of ['只读', '批准并继续', '终止', '退回返工', '补充上下文并重跑']) {
+      const resolve = vi.fn().mockResolvedValue(undefined);
+      const { container, unmount } = renderElement(
+        <FasrunThemeProvider theme={theme}>
+          <SessionGate resolve={resolve} todo={todo} disabled={action === '只读'} />
+        </FasrunThemeProvider>,
+      );
+      try {
+        if (action === '只读') {
+          expect(container.querySelector('button')).toBeNull();
+          continue;
+        }
+        await press(action);
+        if (action === '终止') {
+          expect(resolve).not.toHaveBeenCalled();
+          await press('确认');
+          expect(resolve).toHaveBeenCalledWith(
+            expect.objectContaining({ confirmedRisk: true, selectedOptionId: 'stop' }),
+          );
+        } else if (action === '批准并继续')
+          expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ selectedOptionId: 'approve' }));
+        else {
+          const el = container.querySelector('textarea')!;
+          const back = action === '退回返工';
+          const label = back ? '确认退回' : '确认重跑';
+          await press(label);
+          expect(resolve).not.toHaveBeenCalled();
+          act(() => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, ' 检查范围 ');
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          await press(label);
+          expect(resolve).toHaveBeenCalledWith(
+            expect.objectContaining({
+              additionalContext: '检查范围',
+              ...(back ? { decision: 'route_back', targetNodeId: 'draft' } : { decision: 'add_context_rerun' }),
+            }),
+          );
+        }
+        expect(resolve).toHaveBeenCalledTimes(1);
+      } finally {
+        unmount();
+      }
+    }
+  });
+  it.each(['light', 'dark'] as const)('收件箱批量排除自审、显示冲突和重试，并保留深链 %s', async (theme) => {
+    const navigate = vi.fn(),
+      resolveTodo = vi
+        .fn()
+        .mockResolvedValueOnce({ conflict: { resolvedByName: '其他人', resolvedChannel: 'web' } })
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValue(undefined);
+    const todos = [
+      todo,
+      { ...todo, id: 'todo2', title: '核对测试' },
+      { ...todo, id: 'todo3', kind: 'merge_approval' as const, triggerMemberId: 'me', title: '合并' },
+    ];
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <TodoInboxPage
+          state={{ ...state, todos }}
+          actions={{ resolveTodo }}
+          canDecide
+          memberId="me"
+          onNavigate={navigate}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      await press('进入工作会话');
+      expect(navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/agent\?work=w1&todo=todo[123]$/));
+      await press('多选');
+      const boxes = Array.from(
+        container.querySelectorAll<HTMLInputElement>('input[type=checkbox][aria-label^="选择 "]'),
+      );
+      expect(boxes.filter((b) => b.disabled)).toHaveLength(1);
+      for (const b of boxes) await interact(() => b.click());
+      await press('批量采纳推荐（2）');
+      expect(resolveTodo).not.toHaveBeenCalled();
+      await press('确认');
+      expect(resolveTodo).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain('冲突');
+      expect(container.textContent).toContain('可重试');
+      await press('批量采纳推荐（1）');
+      await press('确认');
+      expect(container.textContent).toContain('已采纳');
+      expect(resolveTodo).not.toHaveBeenCalledWith(expect.objectContaining({ todoId: 'todo3' }));
+    } finally {
+      unmount();
+    }
+  });
 });

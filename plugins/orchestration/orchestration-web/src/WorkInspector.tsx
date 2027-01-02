@@ -205,7 +205,7 @@ export interface InspectorContext {
   availableActions?: Intervention[];
   paused?: boolean;
   canObserve?: boolean;
-  steer?: (runId: string, text: string) => Promise<{ messageId: string; sentAt: string; status: 'sent' }>;
+  steer?: (runId: string, text: string) => Promise<{ messageId: string; sentAt: string; status: 'sent' | 'deferred' }>;
   intervene?: (action: Intervention) => Promise<void>;
   loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
   sourceChat?: { title: string; excerpt: string };

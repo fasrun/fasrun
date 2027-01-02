@@ -1,3 +1,4 @@
+import { sessionUrl } from './SessionGate.js';
 import {
   FormError,
   Textarea,
@@ -395,6 +396,11 @@ function Decision({
                 </Button>
               )}
             </div>
+          )}
+          {todo.workId && (
+            <Button size="xs" variant="link" onClick={() => onNavigate(sessionUrl(todo))}>
+              进入工作会话
+            </Button>
           )}
           <Button variant="rimless" embedded type="button" className="hb-end hb-link" onClick={open}>
             {card.allowFreeTextAnswer && !done && actions.resolveTodo ? msg('回复与详情') : msg('查看详情')}

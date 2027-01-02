@@ -1,0 +1,28 @@
+@layer fasrun.page {
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--fasrun-space-2);
+  }
+  .card {
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--fasrun-space-2);
+    padding: var(--fasrun-space-1) var(--fasrun-space-2);
+    font: var(--fasrun-type-caption);
+  }
+  .results {
+    background: var(--fasrun-bg-subtle);
+    border-radius: var(--fasrun-radius-card);
+    padding: var(--fasrun-space-2);
+    max-height: 8rem;
+    overflow: auto;
+    font: var(--fasrun-type-caption);
+    color: var(--fasrun-color-text-secondary);
+  }
+}

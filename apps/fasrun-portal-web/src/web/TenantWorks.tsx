@@ -1010,7 +1010,9 @@ export function TenantWorks({
     todos: data.todos,
   };
   const pending = data.todos.filter(
-    (t) => t.status === 'pending' && t.assigneeMemberIds.includes(session.user.memberId),
+    (t) =>
+      t.status === 'pending' &&
+      (t.assigneeMemberIds.includes(session.user.memberId) || t.escalatedToMemberIds?.includes(session.user.memberId)),
   );
   const canAnswer = data.permissions.has('work.answer') && !busy;
   const resolve = ({
@@ -1092,10 +1094,12 @@ export function TenantWorks({
                 const result = await portalApi.resolve(
                   todo.id,
                   option?.id,
-                  option?.value ?? 'answer',
+                  input.decision ?? option?.value ?? 'answer',
                   input.freeTextAnswer,
                   input.confirmedRisk,
                   input.formData,
+                  input.additionalContext,
+                  input.targetNodeId,
                 );
                 notify?.('待办已处理', 'success');
                 refresh();

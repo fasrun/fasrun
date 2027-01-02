@@ -30,6 +30,8 @@ const routes = [
   ['/specimen', 'ui-specimen-page'],
   ['/', 'page-workbench-home'],
   ['/works', 'page-work-list'],
+  ['/agent', 'agent-page', '确认交付范围'],
+  ['/todos', 'page-todo-inbox'],
   ['/admin/workflows', 'page-admin-workflows', '编排回归'],
   ['/admin/organization', 'org-info', '组织'],
   ['/admin/team/info', 'team-info', '团队'],
@@ -47,7 +49,11 @@ const cases = routes.flatMap(([path, id, ready]) =>
     id,
     theme,
     ready,
-    url: path + '?theme=' + theme + (path === '/admin/team/info' ? '&team=team-a' : ''),
+    url:
+      path +
+      '?theme=' +
+      theme +
+      (path === '/admin/team/info' ? '&team=team-a' : path === '/agent' ? '&work=wrk_1&todo=todo_1' : ''),
   })),
 );
 
@@ -87,6 +93,50 @@ function fixture(path: string) {
       memberId: org.memberId,
       effective: { permissions: session.permissions.map((permission) => ({ permission, allowed: true })) },
     };
+  if (path.endsWith('/works/wrk_1/session'))
+    return {
+      session: {
+        id: 'session_1',
+        orgId: org.orgId,
+        workId: 'wrk_1',
+        contextRef: { teamId: team.teamId },
+        title: '工作会话',
+      },
+      participants: [{ memberId: org.memberId, role: 'owner' }],
+      messages: [
+        {
+          id: 'msg_1',
+          orgId: org.orgId,
+          ownerMemberId: org.memberId,
+          conversationId: 'session_1',
+          role: 'assistant',
+          visibility: 'private_only',
+          content: '已完成审阅',
+          sources: [],
+          createdAt: '2026-12-31T00:00:00Z',
+        },
+      ],
+      activeTodos: [
+        {
+          id: 'todo_1',
+          workId: 'wrk_1',
+          title: '确认交付范围',
+          status: 'pending',
+          assigneeMemberIds: [org.memberId],
+          kind: 'spec_review',
+          decisionCard: {
+            options: [{ id: 'approve', value: 'approve', label: '确认' }],
+            blockingReason: '核对工作目标',
+            supportsContextRerun: true,
+          },
+          createdAt: '2026-12-31T00:01:00Z',
+        },
+      ],
+      lastEventSeq: 1,
+    };
+  if (path.endsWith('/works/wrk_1'))
+    return { id: 'wrk_1', workKey: 'FR-123', teamId: team.teamId, runs: [], steps: [], layers: [] };
+  if (path.endsWith('/assistant/gateway')) return { orgId: org.orgId, teamId: team.teamId, status: 'unconfigured' };
   if (path.endsWith('/permission-rules')) return { canAdmin: true, items: [] };
   if (path.endsWith('/organization/info')) return { name: org.name, logoPng: null, timezone: org.timezone };
   if (path.endsWith('/teams/team-a/info')) return { id: team.teamId, name: team.name, logoPng: null };
