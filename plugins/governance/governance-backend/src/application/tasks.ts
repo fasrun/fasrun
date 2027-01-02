@@ -1,6 +1,6 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError, PLATFORM_ORG_ID, newId } from '@fasrun/contracts-core';
+import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, PLATFORM_ORG_ID, newId, isId } from '@fasrun/contracts-core';
 import {
   ConfigMigrationBundleSchema,
   type ConfigBundleDiff,
@@ -103,7 +103,7 @@ export class AsyncTaskTracker {
         throw new FasrunError(ErrorCodes.CONFLICT, '任务已取消');
       return result;
     } catch (error) {
-      await this.store.update(actor.orgId, id, 'failed');
+      await this.store.update(actor.orgId, id, 'failed').catch(() => false);
       throw error;
     }
   }
@@ -112,7 +112,7 @@ export function registerAsyncTasks(
   app: FastifyInstance,
   store: ReturnType<typeof taskStore>,
   audit: AuditService,
-  isAdmin: (org: string, member: string) => Promise<boolean>,
+  access: (principal: AuthenticatedPrincipal) => Promise<'admin' | 'owner' | null>,
 ) {
   const path = '/api/governance/v1/async-tasks';
   for (const read of [true, false]) {
@@ -130,13 +130,16 @@ export function registerAsyncTasks(
         const p = req.fasrunPrincipal;
         if (!p || p.orgId === PLATFORM_ORG_ID || p.kind !== 'member' || p.serviceScope) return reply.code(403).send();
         const actorId = p.memberId ?? p.principalId;
-        const owner = (await isAdmin(p.orgId, actorId)) ? undefined : actorId;
+        const level = await access(p);
+        if (!level) return reply.code(403).send();
+        const owner = level === 'admin' ? undefined : actorId;
         if (read) {
           const limit = Number((req.query as { limit?: string }).limit ?? 30);
           if (!Number.isInteger(limit) || limit < 1 || limit > 100) return reply.code(422).send();
           return { items: await store.list(p.orgId, owner, limit) };
         }
         const { id } = req.params as { id: string };
+        if (!isId('atk', id)) return reply.code(422).send({ code: 'invalid_task_id' });
         if (!(await store.update(p.orgId, id, 'cancelled', owner)))
           return reply.code(409).send({ code: 'task_unavailable' });
         await audit.record({ orgId: p.orgId, actorId, requestId: req.id }, 'governance.async_task_cancelled', { id });

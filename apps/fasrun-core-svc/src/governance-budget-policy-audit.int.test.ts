@@ -227,11 +227,19 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
           'tok-sec1': secAdmin1.id,
           'tok-sec2': secAdmin2.id,
           'tok-auditor': platAuditor.id,
+          'tok-oidc-plat': platAdmin.id,
+          'tok-device': orgAdmin.id,
+          'tok-device-plat': platAdmin.id,
           'tok-plat': platAdmin.id,
         };
         const memberId = map[token];
         if (!memberId) return Promise.reject(new Error('invalid token'));
         return Promise.resolve({
+          ...(token === 'tok-oidc-plat'
+            ? { credentialKind: 'oidc' as const, scopes: ['openid', 'profile'] }
+            : token.startsWith('tok-device')
+              ? { credentialKind: 'device' as const, scopes: ['work.view'] }
+              : {}),
           principalId: memberId,
           memberId,
           orgId: memberId === platAuditor.id || memberId === platAdmin.id ? platAuditor.orgId : orgA.id,
@@ -254,6 +262,11 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     // =========================================================================
     // TC-SEC-012: Hierarchical budgets, downgrade, budget release todo, and personal_subscription exclusion
     // =========================================================================
+    const metrics = (token: string) =>
+      host.backend.server.inject({ url: '/metrics', headers: { authorization: 'Bearer ' + token } });
+    expect((await metrics('tok-oidc-plat')).statusCode).toBe(200);
+    expect((await metrics('tok-device-plat')).statusCode).toBe(403);
+    expect((await metrics('tok-admin')).statusCode).toBe(403);
     const orgBudgetRes = await host.backend.server.inject({
       method: 'POST',
       url: '/api/governance/v1/budgets',
@@ -1110,6 +1123,24 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     const limitedHeaders = {
       authorization: 'Bearer ' + limitedToken.json<{ plaintextToken: string }>().plaintextToken,
     };
+    const snapshotId = snapshots.json<{ items: { id: string }[] }>().items[0]!.id;
+    const taskId = tasks.json<{ items: { id: string }[] }>().items[0]!.id;
+    const protectedRoutes = async (headers: Record<string, string>) => {
+      for (const [method, path] of [
+        ['GET', 'async-tasks'],
+        ['POST', 'async-tasks/' + taskId + '/cancel'],
+        ['GET', 'config-bundles/snapshots'],
+        ['POST', 'config-bundles/snapshots/' + snapshotId + '/rollback'],
+        ['POST', 'config-bundles/export'],
+        ['POST', 'config-bundles/import-preview'],
+        ['POST', 'config-bundles/apply'],
+      ] as const) {
+        const result = await host.backend.server.inject({ method, url: '/api/governance/v1/' + path, headers });
+        expect(result.statusCode, path).toBe(403);
+      }
+    };
+    await protectedRoutes(limitedHeaders);
+    await protectedRoutes({ authorization: 'Bearer tok-device' });
     expect((await teamAudit(teamA.id, limitedHeaders)).statusCode).toBe(403);
     expect(
       (
@@ -1167,5 +1198,13 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect((await retry()).statusCode).toBe(409);
     const postExportAudit = await audit.list!(orgA.id, 500);
     expect(postExportAudit.some((e) => e.action === 'governance.audit.exported')).toBe(true);
+    await directoryRepo.deactivateMember(orgA.id, orgAdmin.id);
+    await protectedRoutes({ ...adminHeaders, 'x-fasrun-org-id': orgA.id });
+    // Without an explicit target, authentication rejects the revoked session first.
+    expect(
+      (await host.backend.server.inject({ url: '/api/governance/v1/async-tasks', headers: adminHeaders })).statusCode,
+    ).toBe(401);
+    await directoryRepo.deactivateMember(platAdmin.orgId, platAdmin.id);
+    expect((await metrics('tok-oidc-plat')).statusCode).toBe(403);
   }, 60_000);
 });

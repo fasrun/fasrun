@@ -18,21 +18,28 @@ it.each([true, false])(
       enabled: true,
       isCustomized: true,
     };
+    let current = item;
     const api = {
       listPermissionRules: vi.fn(() =>
         Promise.resolve({
           canAdmin,
-          items: [item, { ...item, ruleKey: 'locked', permission: 'platform.upgrade', locked: true }],
+          items: [current, { ...item, ruleKey: 'locked', permission: 'platform.upgrade', locked: true }],
         }),
       ),
-      updatePermissionRule: vi.fn(),
-      resetPermissionRule: vi.fn(),
+      updatePermissionRule: vi.fn((_key: string, body: Pick<PermissionRule, 'enabled' | 'grantedRoles'>) => {
+        current = { ...current, ...body };
+        return Promise.resolve();
+      }),
+      resetPermissionRule: vi.fn(() => {
+        current = { ...item, isCustomized: false };
+        return Promise.resolve();
+      }),
     };
     const el = document.createElement('div');
     document.body.append(el);
     const root = createRoot(el);
     await act(() => {
-      root.render(<RolePermissions api={api} describe={(key) => key} />);
+      root.render(<RolePermissions assignments={<div>成员</div>} api={api} describe={(key) => key} />);
       return Promise.resolve();
     });
     const [required, grant, locked] = el.querySelectorAll<HTMLInputElement>('.permission-grants input');
@@ -42,6 +49,15 @@ it.each([true, false])(
     expect(grant?.disabled).toBe(!canAdmin);
     const button = (name: string) =>
       Array.from(document.querySelectorAll('button')).find((x) => x.textContent?.trim() === name);
+    expect(el.textContent).not.toContain('已锁定 ·');
+    async function roundTrip() {
+      for (const name of ['分配组织角色', '返回权限矩阵'])
+        await act(() => {
+          button(name)!.click();
+          return Promise.resolve();
+        });
+      return el.querySelectorAll<HTMLInputElement>('.permission-grants input')[1]?.checked;
+    }
     if (canAdmin) {
       await act(() => {
         grant!.click();
@@ -55,6 +71,7 @@ it.each([true, false])(
         enabled: true,
         grantedRoles: ['org_admin', 'member'],
       });
+      expect(await roundTrip()).toBe(true);
       await act(() => {
         button('恢复默认')!.click();
         return Promise.resolve();
@@ -65,6 +82,7 @@ it.each([true, false])(
         return Promise.resolve();
       });
       expect(api.resetPermissionRule).toHaveBeenCalledWith('audit');
+      expect(await roundTrip()).toBe(false);
     } else expect(button('保存规则')).toBeUndefined();
     act(() => root.unmount());
     el.remove();

@@ -756,7 +756,7 @@ export function createConnectGatewayService(options: {
           deduplicatedCount,
         };
       } catch (error) {
-        await update('failed');
+        await update('failed').catch(() => undefined);
         throw error;
       }
     },

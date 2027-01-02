@@ -33,7 +33,7 @@ it('isolates owners, fences cancelled tasks and rolls back a bounded tenant snap
       req.fasrunPrincipal = { orgId: tenant, principalId: member, kind: 'member' };
       next();
     });
-    registerAsyncTasks(app, tasks, { record }, (_, id) => Promise.resolve(id === admin));
+    registerAsyncTasks(app, tasks, { record }, (p) => Promise.resolve(p.principalId === admin ? 'admin' : 'owner'));
     const save = vi.fn(),
       propose = vi.fn();
     const layout = { team: 'Dev', layout: [{ id: 'work', wide: true }] };
@@ -75,6 +75,7 @@ it('isolates owners, fences cancelled tasks and rolls back a bounded tenant snap
     expect((await app.inject(base + 'config-bundles/snapshots')).statusCode).toBe(403);
     member = admin;
     expect(await list()).toHaveLength(2);
+    expect((await post('async-tasks/invalid/cancel')).statusCode).toBe(422);
     expect((await post('async-tasks/' + id + '/cancel')).statusCode).toBe(200);
     expect(await tasks.update(orgId, id, 'succeeded')).toBe(false);
     tenant = PLATFORM_ORG_ID;
@@ -99,12 +100,25 @@ it('isolates owners, fences cancelled tasks and rolls back a bounded tenant snap
     expect(propose).toHaveBeenCalledOnce();
     const [row] = await snapshots.list(orgId);
     expect(await snapshots.get(other, row!.id)).toBeNull();
+    expect(
+      (
+        await post('config-bundles/apply', {
+          ...bundle,
+          strategy: { teamDashboardLayouts: 'only_add', securityPolicyTemplates: 'skip' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await snapshots.list(orgId)).toHaveLength(1);
     target.sections = bundle.sections;
     expect((await post('config-bundles/snapshots/' + row!.id + '/rollback')).statusCode).toBe(200);
     expect(propose).toHaveBeenLastCalledWith(rule);
     expect(save).toHaveBeenLastCalledWith(layout);
     expect(await list()).toContainEqual(
       expect.objectContaining({ kind: 'config_bundle_rollback', status: 'succeeded', progress: 100 }),
+    );
+    const broken = new AsyncTaskTracker({ ...tasks, update: () => Promise.reject(Error('tracking failed')) });
+    await expect(broken.track(actor, 'audit_export', () => Promise.reject(Error('original error')))).rejects.toThrow(
+      'original error',
     );
     for (let i = 0; i < 20; i++)
       await snapshots.save(actor, '基线', bundle, { added: [], skipped: [], updated: [], requiresDualApproval: [] });

@@ -1483,42 +1483,43 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     findProvider: async (orgId, id) => (await connectRepo.findIntegrationById(orgId, id))?.provider,
     recordIntegrationHealth: (orgId, id, status) => connectRepo.recordIntegrationHealth(orgId, id, status),
     async syncCollaborationIssues(request, repo, id) {
-      const { orgId, memberId } = request.fasrunPrincipal!;
-      return tracker.track(
-        {
-          orgId,
-          actorId: memberId ?? request.fasrunPrincipal!.principalId,
-          teamId: request.fasrunScope?.teamId ?? undefined,
-        },
-        'connector_reconcile',
-        async () => {
-          const link = await connectRepo.findIntegrationById(orgId, id);
-          if (link?.provider === 'feishu') {
-            // Rebuild only from addressed, owner-authorized events. Never read a chat history.
-            const teamId = (await knowledgeRepo.getRepoSetting(orgId, repo))?.teamId;
-            if (!teamId || !memberId || !ticketIntegration(link, repo, teamId))
-              throw new FasrunError(ErrorCodes.FORBIDDEN, '当前范围无权同步');
-            const tickets = await feishuTickets(assistantRepo, orgId, memberId, teamId, repo, [link]);
-            return { accepted: tickets.length, duplicates: 0, pending: 0 };
-          }
-          if (
-            link?.provider !== 'jira' ||
-            !connectStoreClient ||
-            link.disabledAt ||
-            link.healthStatus !== 'healthy' ||
-            typeof link.config.projectKey !== 'string' ||
-            !link.scope.includes(link.config.projectKey) ||
-            !/^[A-Z0-9_]{1,32}$/.test(link.config.projectKey)
-          )
-            throw new FasrunError(ErrorCodes.FORBIDDEN, '连接器未开放同步');
-          const result = await connectStoreClient
-            .reconcileRepository({ orgId, integrationId: id, repo: link.config.projectKey })
-            .catch(() => {
-              throw new FasrunError(ErrorCodes.CONFLICT, '工单同步失败，请检查连接器');
-            });
-          return { accepted: result.emittedCount, duplicates: result.deduplicatedCount, pending: 0 };
-        },
-      );
+      const { orgId, memberId, principalId } = request.fasrunPrincipal!;
+      const link = await connectRepo.findIntegrationById(orgId, id);
+      const teamId = (await knowledgeRepo.getRepoSetting(orgId, repo))?.teamId;
+      if (
+        !link ||
+        !teamId ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== teamId) ||
+        !ticketIntegration(link, repo, teamId)
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '当前范围无权同步');
+      const actor = { orgId, actorId: memberId ?? principalId, teamId };
+      if (link.provider === 'feishu') {
+        if (!memberId) throw new FasrunError(ErrorCodes.FORBIDDEN, '当前范围无权同步');
+        return tracker.track(actor, 'connector_reconcile', async () => {
+          // Rebuild only from addressed, owner-authorized events. Never read a chat history.
+          const tickets = await feishuTickets(assistantRepo, orgId, memberId, teamId, repo, [link]);
+          return { accepted: tickets.length, duplicates: 0, pending: 0 };
+        });
+      }
+      const projectKey = link.config.projectKey;
+      if (
+        link.provider !== 'jira' ||
+        !connectStoreClient ||
+        typeof projectKey !== 'string' ||
+        !link.scope.includes(projectKey) ||
+        !/^[A-Z0-9_]{1,32}$/.test(projectKey) ||
+        (link.config.policies as { reconciliation?: boolean } | undefined)?.reconciliation === false
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '连接器未开放同步');
+      return tracker.track(actor, 'connector_reconcile', async () => {
+        const result = await connectStoreClient
+          .reconcileRepository({ orgId, integrationId: id, repo: projectKey })
+          .catch(() => {
+            throw new FasrunError(ErrorCodes.CONFLICT, '工单同步失败，请检查连接器');
+          });
+        return { accepted: result.emittedCount, duplicates: result.deduplicatedCount, pending: 0 };
+      });
     },
     async authorizePull(request, repo, id) {
       const principal = request.fasrunPrincipal!;
@@ -3028,19 +3029,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const pluginGovernanceRepo = createPluginGovernanceRepository(governanceDb);
   const defaultRegistry = createCapabilityRegistry();
+  async function activeInteractiveMember(p: AuthenticatedPrincipal) {
+    if (
+      p.kind !== 'member' ||
+      p.serviceScope ||
+      p.agentIdentityId ||
+      isRestrictedCredential(p) ||
+      p.credentialKind === 'device'
+    )
+      return false;
+    const member = await identityDirectoryRepo.getMemberById(p.orgId, p.memberId ?? p.principalId);
+    return !!member && !member.deactivatedAt && !member.suspended;
+  }
   const countRun = registerMetrics(assembled.server, {
     token: env['FASRUN_METRICS_TOKEN'],
     pool,
     platform: async (token) => {
       const principal = await wrappedHostAuth?.authenticate(token);
-      if (
-        !principal ||
-        principal.orgId !== PLATFORM_ORG_ID ||
-        principal.kind !== 'member' ||
-        principal.serviceScope ||
-        principal.scopes ||
-        principal.agentIdentityId
-      )
+      if (!principal || principal.orgId !== PLATFORM_ORG_ID || !(await activeInteractiveMember(principal)))
         return false;
       return (
         await rbacRepo.listActiveRoleAssignments(PLATFORM_ORG_ID, principal.memberId ?? principal.principalId)
@@ -3057,7 +3063,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         dead = 0,
         open = 0;
       const seen = new Map<typeof defaultRegistry, Set<string>>();
-      for (const { orgId } of await platformAdminService.listOrganizations({ includeMetrics: false })) {
+      for (const { orgId, status } of await platformAdminService.listOrganizations({ includeMetrics: false })) {
+        if (status !== 'active') continue;
         const counts = await eventStore.counts(orgId);
         pending += counts.pending;
         dead += counts.dead;
@@ -8528,19 +8535,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     };
   }
-  registerAsyncTasks(assembled.server, tasks, audit, async (org, member) =>
-    (await rbacRepo.listActiveRoleAssignments(org, member)).some(
-      (r) => r.scopeType === 'organization' && r.scopeRefId === org && r.roleCode === 'org_admin' && !r.revokedAt,
-    ),
-  );
+  registerAsyncTasks(assembled.server, tasks, audit, async (p) => {
+    if (!(await activeInteractiveMember(p))) return null;
+    const roles = await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId);
+    return roles.some(
+      (r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId && r.roleCode === 'org_admin' && !r.revokedAt,
+    )
+      ? 'admin'
+      : 'owner';
+  });
   registerConfigBundles(assembled.server, {
     audit,
     target: bundleTarget,
     tracker,
     snapshots: snapshotStore(governanceDb),
     async allowed(req) {
-      if (req.fasrunScope?.teamId || !(await canManageAssistant(req))) return false;
-      const p = req.fasrunPrincipal!;
+      const p = req.fasrunPrincipal;
+      if (!p || req.fasrunScope?.teamId || !(await activeInteractiveMember(p)) || !(await canManageAssistant(req)))
+        return false;
       return !(await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId)).some(
         (r) => r.roleCode === 'platform_auditor',
       );

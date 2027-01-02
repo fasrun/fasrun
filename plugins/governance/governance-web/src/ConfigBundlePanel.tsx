@@ -23,6 +23,13 @@ interface BundleApi {
   exportBundle: () => Promise<object>;
   importBundle: (body: object, apply: boolean) => Promise<ConfigBundleDiff>;
 }
+const maxBytes = 1024 * 1024;
+function parseBundle(text: string) {
+  if (new TextEncoder().encode(text).byteLength > maxBytes) throw Error();
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error();
+  return parsed;
+}
 export function ConfigBundlePanel({ api }: { api: BundleApi }) {
   const [open, show] = useState(false),
     [busy, mark] = useState(false),
@@ -75,9 +82,9 @@ export function ConfigBundlePanel({ api }: { api: BundleApi }) {
     done(false);
     change('');
     try {
-      if (!file.name.toLowerCase().endsWith('.json') || file.size > 5 * 1024 * 1024) throw Error();
+      if (!file.name.toLowerCase().endsWith('.json') || file.size > maxBytes) throw Error();
       const raw = await file.text();
-      JSON.parse(raw);
+      parseBundle(raw);
       change(raw);
     } catch {
       fail(true);
@@ -99,7 +106,7 @@ export function ConfigBundlePanel({ api }: { api: BundleApi }) {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else {
-        set(await api.importBundle({ ...(JSON.parse(text) as object), strategy }, action === 'apply'));
+        set(await api.importBundle({ ...parseBundle(text), strategy }, action === 'apply'));
         if (action === 'apply') reload((n) => n + 1);
         done(action === 'apply');
       }
@@ -109,7 +116,9 @@ export function ConfigBundlePanel({ api }: { api: BundleApi }) {
       mark(false);
     }
   }
-  const warning = <Alert tone="danger">操作失败，请检查迁移包格式、目标组织权限和安全基线。</Alert>;
+  const warning = (
+    <Alert tone="danger">操作失败，请检查迁移包格式（1 MiB 以内的 JSON 对象）、目标组织权限和安全基线。</Alert>
+  );
   return (
     <section className="pa-panel">
       <h2>治理配置迁移包</h2>

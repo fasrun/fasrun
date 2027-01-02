@@ -20,7 +20,7 @@ export function unauthorized(): never {
     } catch {
       // Browser storage is optional.
     }
-    if (last && Date.now() - last < 15000) throw Error('未能恢复登录，请稍后重试。');
+    if (last && Date.now() - last < 15000) throw Object.assign(Error('未能恢复登录，请稍后重试。'), { status: 401 });
     redirectToLogin();
   }
   throw new LoginRedirect();

@@ -25,12 +25,14 @@ function group(key: string) {
   return /^(cost|budget|insight|observe)\./.test(key) ? 3 : 4;
 }
 function RuleRow({
+  onSaved,
   item,
   editable,
   api,
   name,
 }: {
   item: PermissionRule;
+  onSaved: (latest: PermissionRule) => void;
   editable: boolean;
   api: PermissionRulesApi;
   name: string;
@@ -57,6 +59,7 @@ function RuleRow({
       const latest = (await api.listPermissionRules()).items.find((row) => row.ruleKey === rule.ruleKey);
       if (!latest) throw Error();
       set(latest);
+      onSaved(latest);
       notice(reset ? '已恢复默认' : '已保存');
     } catch {
       notice('操作失败，请刷新核对权限。');
@@ -70,7 +73,9 @@ function RuleRow({
       <th scope="row">
         {name}
         <small>{rule.permission}</small>
-        {rule.locked && <span title={rule.lockReason ?? ''}>已锁定 · {rule.lockReason}</span>}
+        {rule.locked && (
+          <span title={rule.lockReason ?? ''}>已锁定{rule.lockReason ? ' · ' + rule.lockReason : ''}</span>
+        )}
         {rule.isCustomized && <Tag color="blue">已自定义</Tag>}
       </th>
       <td>
@@ -192,6 +197,15 @@ export function RolePermissions({
                         key={item.ruleKey}
                         name={describe(item.permission)}
                         item={item}
+                        onSaved={(latest) =>
+                          set(
+                            (previous) =>
+                              previous && {
+                                ...previous,
+                                items: previous.items.map((row) => (row.ruleKey === latest.ruleKey ? latest : row)),
+                              },
+                          )
+                        }
                         editable={data.canAdmin}
                         api={api}
                       />

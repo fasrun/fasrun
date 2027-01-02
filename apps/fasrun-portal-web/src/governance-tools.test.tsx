@@ -3,6 +3,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { it, vi, expect, afterEach } from 'vitest';
 import { ConfigBundlePanel } from '@fasrun/plugin-governance-web';
+import { LoginRedirect, ScopeChanged } from './web/api/login.js';
 import { TaskTray, type TaskRow } from './web/TaskTray.js';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const cleanup: Array<() => void> = [];
@@ -55,6 +56,39 @@ it('shows active task count, progress and refreshes after cancellation', async (
   expect(api.cancelTask).toHaveBeenCalledWith('atk_x');
   expect(document.body.textContent).toContain('已取消');
 });
+it.each([
+  Object.assign(Error(), { status: 403 }),
+  Object.assign(Error(), { status: 401 }),
+  new ScopeChanged(),
+  new LoginRedirect(),
+])('stops polling on lost access %#', async (error) => {
+  vi.useFakeTimers();
+  try {
+    const listTasks = vi.fn(() => Promise.reject(error));
+    await render(<TaskTray api={{ listTasks, cancelTask: vi.fn() }} />);
+    await click('任务进度');
+    await act(() => vi.advanceTimersByTimeAsync(65000).then(() => undefined));
+    expect(listTasks).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('skips polling while the document is hidden and resumes when visible', async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    const listTasks = vi.fn(() => Promise.resolve({ items: [] }));
+    await render(<TaskTray api={{ listTasks, cancelTask: vi.fn() }} />);
+    await act(() => vi.advanceTimersByTimeAsync(30000).then(() => undefined));
+    expect(listTasks).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    await act(() => vi.advanceTimersByTimeAsync(30000).then(() => undefined));
+    expect(listTasks).toHaveBeenCalledTimes(1);
+  } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
+  }
+});
 const diff = { added: ['a'], updated: [], skipped: [], requiresDualApproval: ['s'] };
 const api = {
   exportBundle: vi.fn(),
@@ -81,6 +115,41 @@ it('requires explicit rollback confirmation and displays review result', async (
   await click('确认回滚');
   expect(api.rollbackSnapshot).toHaveBeenCalledWith('cbs_x');
   expect(document.body.textContent).toContain('待复核项尚未生效');
+});
+it('accepts a 1 MiB bundle and rejects larger files before reading them', async () => {
+  await render(<ConfigBundlePanel api={api} />);
+  await click('导入预览');
+  const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+  const select = (file: File) =>
+    act(() => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return Promise.resolve();
+    });
+  const json = '{}'.padEnd(1024 * 1024);
+  await select(new File([json], 'bundle.json'));
+  const textarea = document.querySelector('textarea')!;
+  expect(textarea.value.length).toBe(json.length);
+  const oversized = new File([json, ' '], 'large.json');
+  const read = vi.spyOn(oversized, 'text');
+  await select(oversized);
+  expect(read).not.toHaveBeenCalled();
+  expect(textarea.value).toBe('');
+  expect(document.body.textContent).toContain('1 MiB');
+});
+it.each(['[]', 'null', '1', '"text"'])('rejects non-object migration input %s', async (value) => {
+  api.importBundle.mockClear();
+  await render(<ConfigBundlePanel api={api} />);
+  await click('导入预览');
+  const textarea = document.querySelector('textarea')!;
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    return Promise.resolve();
+  });
+  await click('预览差异');
+  expect(api.importBundle).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('1 MiB');
 });
 it('previews with section strategies and discards stale previews', async () => {
   await render(<ConfigBundlePanel api={api} />);

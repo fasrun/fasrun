@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 
 type Counts = { pending: number; dead: number; open: number };
@@ -11,13 +11,16 @@ export function registerMetrics(
     collect: () => Promise<Counts>;
   },
 ) {
-  const http = { '2xx': 0, '4xx': 0, '5xx': 0 };
+  const digest = (token: string) => createHash('sha256').update(token).digest();
+  const expected = options.token ? digest(options.token) : undefined;
+  const http = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0 };
   const runs = { resolved: 0, failed: 0, aborted: 0 };
   app.addHook('onResponse', (_req, reply, next) => {
     const s = reply.statusCode;
     if (s >= 500) http['5xx']++;
     else if (s >= 400) http['4xx']++;
-    else if (s >= 200 && s < 300) http['2xx']++;
+    else if (s >= 300) http['3xx']++;
+    else if (s >= 200) http['2xx']++;
     next();
   });
   let snapshot: Promise<Counts> | undefined;
@@ -36,9 +39,7 @@ export function registerMetrics(
     async (req, reply) => {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!token) return reply.code(401).send();
-      const expected = Buffer.from(options.token ?? '');
-      const received = Buffer.from(token);
-      const matches = expected.length > 0 && expected.length === received.length && timingSafeEqual(expected, received);
+      const matches = expected !== undefined && timingSafeEqual(expected, digest(token));
       if (!matches && !(await options.platform(token).catch(() => false))) return reply.code(403).send();
       if (!snapshot || Date.now() > expires) {
         expires = Date.now() + 15000;
@@ -52,7 +53,7 @@ export function registerMetrics(
       const lines: string[] = [];
       function metric(name: string, value: number | Record<string, number>, label?: string) {
         const key = 'fasrun_' + name;
-        lines.push('# TYPE ' + key + ' ' + (name.endsWith('s_total') ? 'counter' : 'gauge'));
+        lines.push('# TYPE ' + key + ' ' + (name.endsWith('_total') ? 'counter' : 'gauge'));
         if (typeof value === 'number') lines.push(key + ' ' + value);
         else for (const [state, n] of Object.entries(value)) lines.push(key + '{' + label + '="' + state + '"} ' + n);
       }
@@ -62,7 +63,7 @@ export function registerMetrics(
       metric('workflow_runs_total', runs, 'status');
       metric('domain_event_outbox_pending', counts.pending);
       metric('domain_event_outbox_dead', counts.dead);
-      metric('plugin_circuit_open_total', counts.open);
+      metric('plugin_circuit_open', counts.open);
       metric(
         'db_pool_connections',
         { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },

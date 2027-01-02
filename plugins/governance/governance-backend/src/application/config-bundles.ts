@@ -156,13 +156,17 @@ export function registerConfigBundles(server: FastifyInstance, options: Options)
             permission: 'authenticated',
             redactPolicies: ['secret_material'],
             scopeMode: 'organization',
-            risk: { readOnly: op !== 'apply' && op !== 'rollback', destructive: false, idempotent: op !== 'export' },
+            risk: {
+              readOnly: op !== 'apply' && op !== 'rollback',
+              destructive: op === 'rollback',
+              idempotent: op !== 'export',
+            },
           },
         },
       },
       async (req, reply) => {
         const p = req.fasrunPrincipal;
-        if (!p || p.orgId === PLATFORM_ORG_ID || p.serviceScope || !(await options.allowed(req)))
+        if (!p || p.kind !== 'member' || p.orgId === PLATFORM_ORG_ID || p.serviceScope || !(await options.allowed(req)))
           return reply.code(403).send();
         const actor = { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id };
         if (op === 'export') {
@@ -182,12 +186,14 @@ export function registerConfigBundles(server: FastifyInstance, options: Options)
             const bundle = input ?? (await snapshots.get(actor.orgId, (req.params as { id: string }).id));
             if (!bundle) throw new FasrunError(ErrorCodes.NOT_FOUND, '迁移快照不存在');
             const plan = planBundle(target, bundle.sections, input?.strategy);
-            await snapshots.save(
-              actor,
-              rollback ? '回滚前基线' : '迁移前基线',
-              exportBundle(actor.orgId, target.sections),
-              plan.diff,
-            );
+            const { added, updated, requiresDualApproval } = plan.diff;
+            if (added.length || updated.length || requiresDualApproval.length)
+              await snapshots.save(
+                actor,
+                rollback ? '回滚前基线' : '迁移前基线',
+                exportBundle(actor.orgId, target.sections),
+                plan.diff,
+              );
             await plan.apply(progress);
             return plan.diff;
           });

@@ -275,5 +275,5 @@
   color: var(--fasrun-text-primary);
 }
 .bundle-diff > div:last-child strong {
-  color: var(--fasrun-color-warning);
+  color: var(--fasrun-color-warning-text);
 }

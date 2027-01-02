@@ -541,7 +541,31 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     });
     expect(JSON.stringify(writes)).not.toMatch(/内部标题|内部说明|hidden-value/);
     expect((await submitSource({ kind: 'ticket', id: items[0]!.id }, 'ticket-quiet')).statusCode).toBe(201);
+    const blockedLink = await store.createIntegrationWithEnvelopes({
+      orgId,
+      createdBy: memberId,
+      name: 'restricted',
+      provider: 'jira',
+      scope: ['OTHER'],
+      healthStatus: 'healthy',
+      config: { projectKey: 'LOCKED', siteUrl: 'https://tenant.atlassian.net' },
+      envelopes: [encryptSecretEnvelope(keyring, 'access_token', 'test-credential')],
+    });
+    const taskIds = async () =>
+      (await server.inject({ url: '/api/governance/v1/async-tasks', headers }))
+        .json<{ items: { id: string }[] }>()
+        .items.map((row) => row.id);
+    const beforeSync = await taskIds();
+    const rejectedSync = await server.inject({
+      url: '/api/connect/v1/integrations/' + blockedLink.id + '/sync-issues',
+      headers,
+      method: 'POST',
+      payload: { repo },
+    });
+    expect(rejectedSync.statusCode).toBe(403);
+    expect(await taskIds()).toEqual(beforeSync);
     const sync = await post('connect/v1/integrations/' + items[1]!.integrationId + '/sync-issues', { repo });
+    expect(await taskIds()).toHaveLength(beforeSync.length + 1);
     expect(sync).toMatchObject({ accepted: 1 });
     failWrite = true;
     const byJira = await submitSource({ ...linkedItem, id: items[1]!.id }, 'jira');

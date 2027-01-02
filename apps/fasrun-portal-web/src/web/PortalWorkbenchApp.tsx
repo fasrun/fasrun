@@ -3021,7 +3021,10 @@ function Workspace({
       window.removeEventListener('fasrun:mail-preference', refresh);
     };
   }, [timed, pageSession, live]);
-  const taskTray = pageSession && !platformAdmin ? <ScopedTaskTray session={pageSession} admin={admin} /> : null;
+  const taskTray =
+    pageSession && !platformAdmin && (!admin || (center.valid && !center.chooseTeam)) ? (
+      <ScopedTaskTray session={pageSession} admin={admin} />
+    ) : null;
   const configContent = admin ? (
     <ConfigCenterLayout
       taskTray={taskTray}
