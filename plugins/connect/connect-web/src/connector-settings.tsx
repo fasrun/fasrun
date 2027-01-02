@@ -1,3 +1,19 @@
+import {
+  DataTable,
+  Textarea,
+  Checkbox,
+  Input,
+  Button,
+  Alert,
+  Descriptions,
+  ArrowRight,
+  Layers,
+  ShieldCheck,
+  PenLine,
+  SlidersHorizontal,
+  Select,
+  useFasrunLocale,
+} from '@fasrun/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   defaultMappings,
@@ -12,19 +28,6 @@ import {
   type IntegrationProvider,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import {
-  Input,
-  Button,
-  Alert,
-  Descriptions,
-  ArrowRight,
-  Layers,
-  ShieldCheck,
-  PenLine,
-  SlidersHorizontal,
-  Select,
-  useFasrunLocale,
-} from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -473,14 +476,21 @@ export function MappingEditor({
               <p>{msg('定义 Fasrun 统一工单模型与外部平台字段的同步方向')}</p>
             </div>
             {edit && (
-              <button className="btn btn-secondary btn-sm" type="button" disabled={disabled} onClick={edit}>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-secondary btn-sm"
+                type="button"
+                disabled={disabled}
+                onClick={edit}
+              >
                 <PenLine size={12} />
                 {msg('编辑映射')}
-              </button>
+              </Button>
             )}
           </div>
           <div className="cx-fields">
-            <table aria-label={msg('统一工单模型 · 字段映射')}>
+            <DataTable aria-label={msg('统一工单模型 · 字段映射')}>
               <thead>
                 <tr>
                   <th scope="col">{msg('Fasrun 字段')}</th>
@@ -504,7 +514,7 @@ export function MappingEditor({
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         </section>
         <section className="cx-section">
@@ -674,7 +684,8 @@ export function RotationForm({
         <label className="form-group">
           {msg('新凭据')}
           {secretKind === 'private_key' ? (
-            <textarea
+            <Textarea
+              embedded
               className="field-input private-key"
               name="secret"
               required
@@ -689,12 +700,12 @@ export function RotationForm({
         {error && <p role="alert">{error}</p>}
       </fieldset>
       <footer>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
+        <Button variant="rimless" embedded type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
           {msg('取消')}
-        </button>
-        <button className="btn btn-primary" disabled={busy}>
+        </Button>
+        <Button variant="primary" embedded type="submit" className="btn btn-primary" disabled={busy}>
           {msg('确认轮换')}
-        </button>
+        </Button>
       </footer>
     </form>
   );
@@ -730,14 +741,15 @@ export function PolicyFields({
         <div className="cx-policies">
           {(signed !== undefined || provider === 'jira') && (provider === 'github' || provider === 'jira') && (
             <label>
-              <input type="checkbox" checked={signed ?? true} disabled />
+              <Checkbox labelled checked={signed ?? true} disabled />
               {msg('Webhook 签名校验')}
             </label>
           )}
           {(provider === 'github' || provider === 'jira') && (
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
+                labelled
+
                 checked={value.reconciliation}
                 onChange={(e) => change({ ...value, reconciliation: e.target.checked })}
               />
@@ -746,13 +758,14 @@ export function PolicyFields({
           )}
           {provider === 'feishu' && (
             <label>
-              <input type="checkbox" checked disabled />
+              <Checkbox labelled checked disabled />
               {msg('群聊权限交集过滤')}
             </label>
           )}
           <label>
-            <input
-              type="checkbox"
+            <Checkbox
+              labelled
+
               data-policy="readOnly"
               checked={value.readOnly}
               onChange={(e) => change({ ...value, readOnly: e.target.checked })}
@@ -791,11 +804,18 @@ export function ConnectorTabs({
   return (
     <div className="cx-tabs">
       {tabs.map((tab, index) => (
-        <button key={tab} type="button" aria-pressed={tab === value} onClick={() => change(tab)}>
+        <Button
+          variant="rimless"
+          embedded
+          key={tab}
+          type="button"
+          aria-pressed={tab === value}
+          onClick={() => change(tab)}
+        >
           {numbered && tabs.length > 1 && index + 1 + '. '}
           {msg(tab === '工单映射' ? '工单与状态映射' : tab)}
           {tab === '事件与验证日志' && ' (' + logCount + ')'}
-        </button>
+        </Button>
       ))}
     </div>
   );

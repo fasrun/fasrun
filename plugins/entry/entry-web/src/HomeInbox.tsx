@@ -1,8 +1,8 @@
-import { ExecutionSpinner, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
-import { messages } from './messages.js';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { TodoDecisionOption, TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
 import {
+  Textarea,
+  ExecutionSpinner,
+  overflowTooltip,
+  useFasrunLocale,
   Button,
   ConfirmDialog,
   SlideOverDrawer,
@@ -15,6 +15,9 @@ import {
   CheckCircle2,
   ChevronDown,
 } from '@fasrun/ui';
+import { messages } from './messages.js';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { TodoDecisionOption, TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
 import type { WorkbenchHomePageProps } from './WorkbenchHomePage.js';
 
 const filters = ['全部', '等待输入', '待评审', '待验收', '需人处理'] as const;
@@ -247,7 +250,9 @@ function Decision({
   const options = (
     <div className="hb-options">
       {card.options.map((o, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           key={o.id}
           disabled={busy || done}
@@ -260,7 +265,7 @@ function Decision({
           <b>{letter(i)}</b>
           {o.label}
           {o === recommended && <span className="hb-end">{msg('● 推荐')}</span>}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -299,9 +304,16 @@ function Decision({
               </small>
             )}
           </div>
-          <button type="button" className="hb-card-title" ref={overflowTooltip} onClick={open}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="hb-card-title"
+            ref={overflowTooltip}
+            onClick={open}
+          >
             {msg(title)}
-          </button>
+          </Button>
           {stamp && (
             <time dateTime={todo.createdAt}>
               {stamp.toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
@@ -324,7 +336,9 @@ function Decision({
             </small>
           )}
           {hasMenu && recommended && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="hb-recommendation"
               onClick={toggle}
@@ -337,7 +351,7 @@ function Decision({
                 {recommended.label}
               </strong>
               <span>· {msg('另有 {count} 项').replace('{count}', String(card.options.length - 1))}</span>
-            </button>
+            </Button>
           )}
           {canChoose && (
             <span className="hb-key-hint">
@@ -349,7 +363,9 @@ function Decision({
           {canChoose && (
             <div className="hb-split">
               {recommended && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   disabled={busy}
                   className="hb-submit"
@@ -358,10 +374,12 @@ function Decision({
                 >
                   {busy ? msg('提交中…') : msg('采用推荐')}
                   <span className="hb-option-letter"> {recommendedKey}</span>
-                </button>
+                </Button>
               )}
               {hasMenu && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   ref={trigger}
                   className="hb-toggle"
@@ -373,13 +391,13 @@ function Decision({
                 >
                   {!recommended && msg('可选做法')}
                   <ChevronDown size={13} />
-                </button>
+                </Button>
               )}
             </div>
           )}
-          <button type="button" className="hb-end hb-link" onClick={open}>
+          <Button variant="rimless" embedded type="button" className="hb-end hb-link" onClick={open}>
             {card.allowFreeTextAnswer && !done && actions.resolveTodo ? msg('回复与详情') : msg('查看详情')}
-          </button>
+          </Button>
         </div>
         {menuOpen && (
           <div
@@ -404,7 +422,9 @@ function Decision({
                 const description =
                   optionDescription(todo, option, msg) || (option === recommended && card.recommendationReason);
                 return (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     key={option.id}
                     disabled={busy}
@@ -419,15 +439,15 @@ function Decision({
                       </span>
                       {description && <small>{description}</small>}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
-            <button type="button" className="hb-panel-footer" onClick={open}>
+            <Button variant="rimless" embedded type="button" className="hb-panel-footer" onClick={open}>
               {card.allowFreeTextAnswer || card.options.some((o) => o.requireNote)
                 ? msg('在工作快览中补充意见…')
                 : msg('查看详情')}
-            </button>
+            </Button>
           </div>
         )}
       </article>
@@ -487,7 +507,8 @@ function Decision({
               {!done && (card.allowFreeTextAnswer || selected?.requireNote) && actions.resolveTodo && (
                 <label className="field-group">
                   <span className="field-label">{msg('补充回复')}</span>
-                  <textarea
+                  <Textarea
+                    embedded
                     className="field-input"
                     rows={4}
                     value={answer}
@@ -599,9 +620,16 @@ export function HomeInbox({
         </strong>
         <div className="hb-row hb-filters">
           {filters.map((f) => (
-            <button type="button" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              key={f}
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+            >
               {msg(f)} <span>{pending.filter((t) => matches(t, f)).length}</span>
-            </button>
+            </Button>
           ))}
         </div>
         <div className="hb-row hb-end">
@@ -609,41 +637,47 @@ export function HomeInbox({
             <small>{msg('固定区域，不可移除')}</small>
           ) : (
             <>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="hb-running-toggle"
                 aria-pressed={includeRunning}
                 onClick={() => setIncludeRunning(!includeRunning)}
               >
                 {msg('含在跑列')} {running.length}
-              </button>
+              </Button>
               <div className="hb-density hb-view">
                 {[msg('列表'), msg('看板')].map((label, i) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={label}
                     type="button"
                     aria-pressed={board === Boolean(i)}
                     onClick={() => setBoard(Boolean(i))}
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div className="hb-density">
                 {[msg('展开'), msg('紧凑')].map((label, i) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     key={label}
                     aria-pressed={compact === Boolean(i)}
                     onClick={() => setCompact(Boolean(i))}
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
-              <button type="button" className="hb-link" onClick={() => onNavigate('/todos')}>
+              <Button variant="rimless" embedded type="button" className="hb-link" onClick={() => onNavigate('/todos')}>
                 {msg('查看全部待办')} <ArrowRight size={13} />
-              </button>
+              </Button>
             </>
           )}
         </div>

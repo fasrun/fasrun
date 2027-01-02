@@ -1,23 +1,6 @@
 // C7 Audit Logs Page: Separate organization and platform chains, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
-import { TabBar } from '@fasrun/ui';
-import { DomainEvents, type EventRequest } from './DomainEvents.js';
-import { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
-  auditActionLabel,
-  AUDIT_CATEGORY_LABELS,
-  AUDIT_RESOURCE_LABELS,
-  AUDIT_CATEGORIES,
-  classifyAuditEvent,
-  formatAuditHeadline,
-  type AuditCategory,
-  type AuditResource,
-  type AuditSummary,
-  sanitizeAuditExportDetails,
-  type AuditChainVerificationSummary,
-  type AuditExportFormat,
-  type AuditCondition,
-} from '@fasrun/plugin-governance-common';
-import {
+  TabBar,
   ConfigSkeleton,
   ChevronsDown,
   Button,
@@ -37,6 +20,23 @@ import {
   Input,
   Select,
 } from '@fasrun/ui';
+import { DomainEvents, type EventRequest } from './DomainEvents.js';
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  auditActionLabel,
+  AUDIT_CATEGORY_LABELS,
+  AUDIT_RESOURCE_LABELS,
+  AUDIT_CATEGORIES,
+  classifyAuditEvent,
+  formatAuditHeadline,
+  type AuditCategory,
+  type AuditResource,
+  type AuditSummary,
+  sanitizeAuditExportDetails,
+  type AuditChainVerificationSummary,
+  type AuditExportFormat,
+  type AuditCondition,
+} from '@fasrun/plugin-governance-common';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
@@ -630,7 +630,9 @@ function AuditChainPage({
                 ? '租户管理 / 配置与插件'
                 : AUDIT_CATEGORY_LABELS[key];
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={key}
               data-kind={key}
               aria-pressed={key === 'total' ? !category : category === key}
@@ -644,7 +646,7 @@ function AuditChainPage({
               <small>
                 {period} · {scope}
               </small>
-            </button>
+            </Button>
           );
         })}
       </section>
@@ -652,13 +654,13 @@ function AuditChainPage({
       <section className="audit-filters" aria-label="快捷筛选">
         <div>
           <div className="audit-chips" role="group" aria-label="类型筛选">
-            <button aria-pressed={!category} onClick={() => setCategory(undefined)}>
+            <Button variant="rimless" embedded aria-pressed={!category} onClick={() => setCategory(undefined)}>
               全部类型
-            </button>
+            </Button>
             {(platformOnly ? platformCategories : AUDIT_CATEGORIES).map((k) => (
-              <button key={k} aria-pressed={category === k} onClick={() => setCategory(k)}>
+              <Button variant="rimless" embedded key={k} aria-pressed={category === k} onClick={() => setCategory(k)}>
                 {AUDIT_CATEGORY_LABELS[k]}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="audit-search">
@@ -693,19 +695,26 @@ function AuditChainPage({
         </div>
         <div>
           <div className="audit-chips" role="group" aria-label="资源筛选">
-            <button aria-pressed={!resource} onClick={() => setResource(undefined)}>
+            <Button variant="rimless" embedded aria-pressed={!resource} onClick={() => setResource(undefined)}>
               全部资源
-            </button>
+            </Button>
             {resources.map((k) => (
-              <button key={k} aria-pressed={resource === k} onClick={() => setResource(k)}>
+              <Button variant="rimless" embedded key={k} aria-pressed={resource === k} onClick={() => setResource(k)}>
                 {kindLabel(k)}
-              </button>
+              </Button>
             ))}
           </div>
-          <button className="audit-toggle" type="button" aria-expanded={filter} onClick={() => expand(!filter)}>
+          <Button
+            variant="rimless"
+            embedded
+            className="audit-toggle"
+            type="button"
+            aria-expanded={filter}
+            onClick={() => expand(!filter)}
+          >
             高级条件{!filter && active.length > 0 ? ' (' + active.length + ')' : ''}
             <ChevronsDown size={15} />
-          </button>
+          </Button>
         </div>
       </section>
       {filter && (
@@ -765,7 +774,9 @@ function AuditChainPage({
               ].filter(Boolean);
               return (
                 <article key={row.id} data-testid={'c7-audit-row-' + row.seq} data-kind={cat}>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="audit-line"
                     aria-expanded={open}
                     onClick={() => inspect(open ? undefined : row.id)}
@@ -784,7 +795,7 @@ function AuditChainPage({
                       {open ? '收起' : '详情'}
                       <ChevronRight size={15} />
                     </span>
-                  </button>
+                  </Button>
                   {open && (
                     <section className="audit-detail" aria-label="操作详情">
                       <dl className="audit-meta">

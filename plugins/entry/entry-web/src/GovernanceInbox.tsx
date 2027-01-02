@@ -1,4 +1,4 @@
-import { Button } from '@fasrun/ui';
+import { Textarea, Button } from '@fasrun/ui';
 import { useState } from 'react';
 
 export interface GovernanceProposal {
@@ -89,9 +89,9 @@ export function ProposalDetail({
         </b>
         {navigate && (
           <div className="ib-buttons">
-            <button type="button" onClick={() => navigate(item.targetPath)}>
+            <Button variant="rimless" embedded type="button" onClick={() => navigate(item.targetPath)}>
               {item.plugin ? '前往扩展插件 ↗' : policy ? '前往安全策略 ↗' : '前往知识与工作流 ↗'}
-            </button>
+            </Button>
           </div>
         )}
       </header>
@@ -104,9 +104,7 @@ export function ProposalDetail({
           </div>
           <div className="ib-block">
             <strong>{item.plugin ? '插件清单' : policy ? '规则内容' : '变更摘要'}</strong>
-            <p className="ib-block-reason" style={{ whiteSpace: 'pre-wrap' }}>
-              {item.summary}
-            </p>
+            <p className="ib-block-reason">{item.summary}</p>
           </div>
           {item.plugin && (
             <section className="ib-block">
@@ -144,7 +142,8 @@ export function ProposalDetail({
             <>
               <label className="field-group" data-fasrun-form="">
                 {policy ? '审批说明（可选）' : '评审说明（可选）'}
-                <textarea
+                <Textarea
+                  embedded
                   className="field-input"
                   rows={3}
                   maxLength={policy ? 500 : 1000}

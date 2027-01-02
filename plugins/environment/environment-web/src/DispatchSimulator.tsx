@@ -1,5 +1,5 @@
+import { Button, Checkbox, Input, Dialog, Select } from '@fasrun/ui';
 import { useState } from 'react';
-import { Input, Dialog, Select } from '@fasrun/ui';
 import {
   EXECUTOR_KEYS,
   DEFAULT_CONCURRENCY_LIMITS,
@@ -187,9 +187,9 @@ export function DispatchSimulator({
       title="调度匹配预检"
       onClose={close}
       footer={
-        <button className="btn btn-secondary" onClick={close}>
+        <Button variant="rimless" embedded className="btn btn-secondary" onClick={close}>
           关闭
-        </button>
+        </Button>
       }
     >
       <div className="drawer-body dispatch-preview">
@@ -219,8 +219,9 @@ export function DispatchSimulator({
             ['2', '第 2 次重试升档'],
           ])}
           <label>
-            <input
-              type="checkbox"
+            <Checkbox
+              labelled
+
               checked={fallback}
               disabled={mode === 'api_only'}
               onChange={(e) => setFallback(e.target.checked)}
@@ -228,7 +229,7 @@ export function DispatchSimulator({
             冷却允许降级
           </label>
           <label>
-            <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> 模拟预算挂起
+            <Checkbox labelled checked={hold} onChange={(e) => setHold(e.target.checked)} /> 模拟预算挂起
           </label>
         </div>
         <label>

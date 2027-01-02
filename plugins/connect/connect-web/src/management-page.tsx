@@ -1,8 +1,17 @@
-import { Input, isSearchShortcut } from '@fasrun/ui';
+import {
+  Button,
+  Input,
+  isSearchShortcut,
+  Copy,
+  KeyRound,
+  ToastStack,
+  X,
+  Search,
+  useFasrunLocale,
+  type ShellToast,
+} from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
-import { Copy, KeyRound, ToastStack, X, Search, useFasrunLocale, type ShellToast } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
-import { connectorStyles } from './connector-styles.js';
 export interface PageProps {
   orgId?: string;
   busy?: boolean;
@@ -113,11 +122,18 @@ export function useManagementPage<Overlay>(
   function copy(value: string, fingerprint = false) {
     if (!value || value === '—') return '—';
     return (
-      <button type="button" className="fingerprint-pill" title={value} onClick={() => void copyText(value)}>
+      <Button
+        variant="rimless"
+        embedded
+        type="button"
+        className="fingerprint-pill"
+        title={value}
+        onClick={() => void copyText(value)}
+      >
         {fingerprint && <KeyRound size={13} />}
         <span>{value}</span>
         <Copy size={12} />
-      </button>
+      </Button>
     );
   }
   async function save(task: () => void | Promise<void>, message: string, returnTo?: Overlay) {
@@ -147,7 +163,6 @@ export function useManagementPage<Overlay>(
 
   const chrome = (
     <>
-      <style>{connectorStyles}</style>{' '}
       <ToastStack items={toast ? [toast] : []} onDismiss={(id) => setToast((t) => (t?.id === id ? undefined : t))} />
     </>
   );
@@ -172,7 +187,9 @@ export function useManagementPage<Overlay>(
             </kbd>
           )}
           {query && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="search-clear"
               aria-label={msg('清除搜索')}
@@ -182,12 +199,14 @@ export function useManagementPage<Overlay>(
               }}
             >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </div>
         <div className="filter-pills">
           {options.map((key) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={key}
               type="button"
               className={'filter-pill' + (key === status ? ' active' : '')}
@@ -196,7 +215,7 @@ export function useManagementPage<Overlay>(
             >
               {msg(statusLabels[key])}
               {counts && <span className="tab-count">{counts[key] ?? 0}</span>}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

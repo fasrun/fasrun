@@ -1,5 +1,6 @@
+import styles from './Inbox.module.css';
+import { Textarea, Button, Inline } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button } from '@fasrun/ui';
 export interface InboxRelease {
   id: string;
   teamName: string;
@@ -38,7 +39,7 @@ export function BudgetDecision({
     }
   }
   return (
-    <article style={{ padding: 24, display: 'grid', gap: 16, alignContent: 'start', overflow: 'auto' }}>
+    <article className={styles['budgetDecision']}>
       <h2>
         {item.workKey} · {item.workTitle}
       </h2>
@@ -57,7 +58,8 @@ export function BudgetDecision({
       {state === 'error' && <p role="alert">审批失败，请刷新后重试。</p>}
       {item.canDecide && decide && (
         <>
-          <textarea
+          <Textarea
+            embedded
             aria-label="审批意见"
             placeholder="审批意见（选填）"
             rows={3}
@@ -66,14 +68,14 @@ export function BudgetDecision({
             value={note}
             onChange={(e) => edit(e.target.value)}
           />
-          <div style={{ display: 'flex', gap: 10 }}>
+          <Inline gap="3" wrap>
             <Button variant="primary" disabled={busy} onClick={() => void submit('approved')}>
               批准放行
             </Button>
             <Button disabled={busy} onClick={() => void submit('rejected')}>
               拒绝
             </Button>
-          </div>
+          </Inline>
         </>
       )}
     </article>

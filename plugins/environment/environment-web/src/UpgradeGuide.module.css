@@ -1,0 +1,17 @@
+@layer fasrun.page {
+  .stack {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .code {
+    overflow-wrap: anywhere;
+  }
+}

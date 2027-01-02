@@ -1,7 +1,6 @@
-// B18 Command Palette (⌘K) and Full Search Results Page (SF-7 T008, D-5, D-8, R-entry-005, 1.6 Figma 搜索).
-import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
-import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
+import searchCss from './Search.module.css';
 import {
+  Button,
   Input,
   Dialog,
   overflowTooltip,
@@ -13,7 +12,9 @@ import {
   WORK_STATUS_META,
   EXECUTION_STATUS_META,
 } from '@fasrun/ui';
-import { searchStyles, recentSearchStyles } from './search-styles.js';
+// B18 Command Palette (⌘K) and Full Search Results Page (SF-7 T008, D-5, D-8, R-entry-005, 1.6 Figma 搜索).
+import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
+import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
 function useSearch(state: WorkbenchStateSnapshot, q: string) {
@@ -136,8 +137,7 @@ function RecentSearchTags({
   if (!terms.length) return null;
   const label = '最近搜索（仅本人可见）';
   return (
-    <div className="fr-recent-search" role="group" aria-label={label}>
-      <style>{recentSearchStyles}</style>
+    <div className={['fr-recent-search', searchCss['recent']].join(' ')} role="group" aria-label={label}>
       <div className="fr-command-title" aria-hidden="true">
         {label}
       </div>
@@ -145,7 +145,9 @@ function RecentSearchTags({
         {terms.map((term, n) => {
           const index = (palette?.start ?? 0) + n;
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={term}
               type="button"
               {...(palette && {
@@ -159,7 +161,7 @@ function RecentSearchTags({
               onClick={() => select(term)}
             >
               <span ref={overflowTooltip}>{term}</span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -316,9 +318,16 @@ function Palette({
             value={query}
             onChange={(e) => update(e.target.value)}
           />
-          <button type="button" className="kbd-cap" aria-label="ESC 关闭命令面板" onClick={onClose}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="kbd-cap"
+            aria-label="ESC 关闭命令面板"
+            onClick={onClose}
+          >
             ESC
-          </button>
+          </Button>
         </header>
         <div id={id} ref={list} role="listbox" aria-label="命令与结果">
           {rows.map((row, i) => (
@@ -328,7 +337,9 @@ function Palette({
                   {row.section ?? '切换团队与快捷操作'}
                 </div>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 tabIndex={-1}
                 role="option"
@@ -342,7 +353,7 @@ function Palette({
                 {row.icon ?? <Search size={16} />}
                 <span>{row.label}</span>
                 <small>{row.hint}</small>
-              </button>
+              </Button>
             </div>
           ))}
           <RecentSearchTags
@@ -425,7 +436,9 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
           : 0
         : (groups.find((g) => g.entityType === type)?.items.length ?? 0);
     return (
-      <button
+      <Button
+        variant="rimless"
+        embedded
         key={type}
         type="button"
         data-testid={'search-filter-' + type}
@@ -434,17 +447,27 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
       >
         {type === 'all' ? '全部类型' : SEARCH_TYPE_LABELS[type]}
         <span>{loading || failed ? '—' : count}</span>
-      </button>
+      </Button>
     );
   }
   return (
-    <section className="fr-advanced-search" data-testid="page-search-results" aria-label="高级搜索">
-      <style>{searchStyles}</style>
+    <section
+      className={['fr-advanced-search', searchCss['page']].join(' ')}
+      data-testid="page-search-results"
+      aria-label="高级搜索"
+    >
       <header>
         <h1>
-          <button className="as-back" type="button" aria-label="返回上一页" onClick={onBack ?? (() => onNavigate('/'))}>
+          <Button
+            variant="rimless"
+            embedded
+            className="as-back"
+            type="button"
+            aria-label="返回上一页"
+            onClick={onBack ?? (() => onNavigate('/'))}
+          >
             <ArrowLeft size={16} strokeWidth={2.5} />
-          </button>
+          </Button>
           高级搜索
         </h1>
         <form
@@ -469,12 +492,14 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
               onChange={(e) => update(e.target.value)}
             />
             {query && (
-              <button type="button" aria-label="清空搜索" onClick={clear}>
+              <Button variant="rimless" embedded type="button" aria-label="清空搜索" onClick={clear}>
                 <XCircle size={16} />
-              </button>
+              </Button>
             )}
           </div>
-          <button type="submit">搜索</button>
+          <Button variant="primary" embedded type="submit">
+            搜索
+          </Button>
         </form>
       </header>
       <div className="as-body">
@@ -497,9 +522,9 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
                 <>
                   <strong>搜索失败</strong>
                   <p>请检查网络连接后重试。</p>
-                  <button type="button" onClick={retry}>
+                  <Button variant="rimless" embedded type="button" onClick={retry}>
                     重新搜索
-                  </button>
+                  </Button>
                 </>
               ) : !effectiveQuery ? (
                 <>
@@ -511,17 +536,17 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
                 <>
                   <strong>当前分类没有匹配结果</strong>
                   <p>其他分类中有 {rows.length} 条匹配结果。</p>
-                  <button type="button" onClick={() => setSelectedType('all')}>
+                  <Button variant="rimless" embedded type="button" onClick={() => setSelectedType('all')}>
                     查看全部结果
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <>
                   <strong>未找到匹配结果</strong>
                   <p>请检查关键词，或尝试更短的编号或名称。</p>
-                  <button type="button" onClick={clear}>
+                  <Button variant="rimless" embedded type="button" onClick={clear}>
                     清空关键词
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -534,7 +559,9 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
               >
                 {group.items.map((item) => (
                   <li key={item.entityId}>
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       type="button"
                       onClick={() => {
                         actions.recordEntityVisit(item.entityType, item.entityId, item.code + ' ' + item.title);
@@ -561,7 +588,7 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
                           </>
                         )}
                       </small>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>

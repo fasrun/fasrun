@@ -1,5 +1,5 @@
+import { Checkbox, Input, Select } from '@fasrun/ui';
 import { useState, type ReactNode } from 'react';
-import { Input, Select } from '@fasrun/ui';
 import {
   matchWorkflowTemplate,
   PROCESS_RULES,
@@ -93,7 +93,7 @@ export function WorkflowMatchSimulator({
         <div className="k-row">
           {(Object.keys(flags) as (keyof typeof flags)[]).map((k) => (
             <label key={k} className="chapter-chip">
-              <input type="checkbox" checked={flags[k]} onChange={(e) => toggle({ ...flags, [k]: e.target.checked })} />
+              <Checkbox labelled checked={flags[k]} onChange={(e) => toggle({ ...flags, [k]: e.target.checked })} />
               {
                 {
                   scan: '代码扫描告警',

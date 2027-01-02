@@ -1,12 +1,13 @@
-import { Input, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
-import { useFasrunLocale, ProviderLogo } from '@fasrun/ui';
-import { repositoryMessages } from './repository-messages.js';
-import { platforms, platformName } from './repository-address.js';
-import { RepositoryIllustration } from './RepositoryIllustration.js';
-import { Select } from '@fasrun/ui';
-// B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
-import { useState, useEffect, useRef } from 'react';
+import repositoriesCss from './Repositories.module.css';
 import {
+  DataTable,
+  Input,
+  ListPageHeader,
+  PageCreateAction,
+  WorkNavigation,
+  useFasrunLocale,
+  ProviderLogo,
+  Select,
   TablePagination,
   usePagedRows,
   Search,
@@ -19,6 +20,11 @@ import {
   ConfirmDialog,
   ArrowRight,
 } from '@fasrun/ui';
+import { repositoryMessages } from './repository-messages.js';
+import { platforms, platformName } from './repository-address.js';
+import { RepositoryIllustration } from './RepositoryIllustration.js';
+// B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
+import { useState, useEffect, useRef } from 'react';
 import type {
   KnowledgeWebActions,
   KnowledgeWebStateSnapshot,
@@ -30,7 +36,6 @@ import type {
 import { compareAutonomyLevels } from '@fasrun/plugin-knowledge-common';
 import { RepositoryDialog, connectionLabel, mainline, hasFasfile } from './RepositoryHealth.js';
 import { RepositoryEditor } from './RepositoryEditor.js';
-import { repositoryStyles } from './repository-styles.js';
 export interface RepositoriesPageProps {
   readonly teamFilter?: React.ReactNode;
   readonly onOpenWork?: (workId: string) => void;
@@ -46,7 +51,6 @@ export interface RepositoriesPageProps {
   readonly canEditRepoSettings?: boolean;
 }
 
-const rowActionStyle = { height: 28, padding: '0 10px', borderRadius: 6, fontSize: 12, gap: 6 };
 const filters = {
   all: '全部仓库',
   legacy: '存量待接入',
@@ -153,12 +157,7 @@ function RepositoryContent({
   const connect = (label: string) =>
     management &&
     canEdit && (
-      <Button
-        variant="primary"
-        style={{ height: 38, padding: '0 16px', fontSize: 13.5, gap: 7 }}
-        disabled={management.busy}
-        onClick={addRepo}
-      >
+      <Button variant="primary" className={repositoriesCss['create']} disabled={management.busy} onClick={addRepo}>
         <Plus size={16} />
         {label}
       </Button>
@@ -240,8 +239,7 @@ function RepositoryContent({
     management.sync(repo, () => setSyncing(''));
   };
   return (
-    <div className="repo-page fr-list-page" data-testid="page-repositories">
-      <style>{repositoryStyles}</style>
+    <div className={['repo-page fr-list-page', repositoriesCss['page']].join(' ')} data-testid="page-repositories">
       <ListPageHeader
         className="repo-heading"
         caption={
@@ -272,7 +270,9 @@ function RepositoryContent({
         tabs={
           <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
             {(['all', 'legacy', 'issues', 'l3', 'active'] as const).map((k) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={k}
                 type="button"
                 data-scope={k}
@@ -286,7 +286,7 @@ function RepositoryContent({
                 <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
                   {k === 'active' ? activeTotal : counts[k]}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -410,7 +410,9 @@ function RepositoryContent({
               </kbd>
             )}
             {query && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 aria-label={msg('清除搜索')}
                 onClick={(e) => {
@@ -420,7 +422,7 @@ function RepositoryContent({
                 }}
               >
                 <X size={14} />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -497,14 +499,16 @@ function RepositoryContent({
               {msg('当前支持接入 ')}
               <strong>{platforms.map((p) => platformName(p, msg)).join(locale === 'en' ? ', ' : '、')}</strong>
               {msg(' 仓库。请先在配置中心')}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="repo-guide"
                 aria-label={credentials ? msg('前往系统集成') : msg('查看「系统集成」凭据说明')}
                 onClick={credentials ?? (() => setExplain(true))}
               >
                 {msg('「系统集成」')}
-              </button>
+              </Button>
               {msg('中配置仓库授权范围和凭据。接入后，Fasrun 将从默认分支同步 ')}
               <code>Fasfile</code>
               {msg(' 与现行规格，并按配置的工作流、环境及自主等级推进工作。')}
@@ -521,7 +525,7 @@ function RepositoryContent({
         ) : (
           <>
             <div className="repo-scroll" role="region" aria-label={msg('仓库参数')} tabIndex={0}>
-              <table className="repo-table" aria-label={msg('仓库列表')}>
+              <DataTable className="repo-table" aria-label={msg('仓库列表')}>
                 <thead>
                   <tr>
                     {[
@@ -563,7 +567,9 @@ function RepositoryContent({
                         }}
                       >
                         <td>
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             type="button"
                             className="repo-name"
                             aria-haspopup="dialog"
@@ -611,7 +617,7 @@ function RepositoryContent({
                                 )}
                               </span>
                             </span>
-                          </button>
+                          </Button>
                         </td>
                         <td>
                           <span className="repo-tag">{r.teamName}</span>
@@ -651,7 +657,7 @@ function RepositoryContent({
                             {!hasFasfile(file) && operations?.onboard && (
                               <Button
                                 size="sm"
-                                style={rowActionStyle}
+                                className={repositoriesCss['rowAction']}
                                 variant="primary"
                                 onClick={() => setDialog({ repo: r.repo, kind: 'onboard' })}
                               >
@@ -663,7 +669,7 @@ function RepositoryContent({
                                 {(hasFasfile(file) || !operations?.onboard) && management && (
                                   <Button
                                     size="sm"
-                                    style={rowActionStyle}
+                                    className={repositoriesCss['rowAction']}
                                     variant="ghost"
                                     aria-label={msg('同步 Fasfile 与规格 ') + r.repo}
                                     disabled={!management || management.busy || !!syncing}
@@ -675,7 +681,7 @@ function RepositoryContent({
                                 )}
                                 <Button
                                   size="sm"
-                                  style={rowActionStyle}
+                                  className={repositoriesCss['rowAction']}
                                   aria-haspopup="dialog"
                                   data-testid={'repo-edit-btn-' + r.repo}
                                   disabled={management?.busy}
@@ -686,7 +692,7 @@ function RepositoryContent({
                                 {operations?.unbind && (
                                   <Button
                                     size="sm"
-                                    style={rowActionStyle}
+                                    className={repositoriesCss['rowAction']}
                                     variant="ghost"
                                     onClick={() => setDialog({ repo: r.repo, kind: 'unbind' })}
                                   >
@@ -697,7 +703,7 @@ function RepositoryContent({
                             ) : (
                               <Button
                                 size="sm"
-                                style={rowActionStyle}
+                                className={repositoriesCss['rowAction']}
                                 aria-haspopup="dialog"
                                 onClick={() => inspect(r.repo)}
                               >
@@ -710,7 +716,7 @@ function RepositoryContent({
                     );
                   })}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
             <footer className="repo-foot">
               <span aria-live="polite">

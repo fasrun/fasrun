@@ -1,9 +1,21 @@
+import {
+  Button,
+  Input,
+  SlideOverDrawer,
+  Copy,
+  FileText,
+  Check,
+  Plus,
+  Eye,
+  ArrowRight,
+  X,
+  AlertTriangle,
+} from '@fasrun/ui';
 import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
 import { Archive, WorkLink, fieldText, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
 import { useEffect, useState } from 'react';
-import { Input, SlideOverDrawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
 import type { SpecWebActions, SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
 
 export type InspectorTab = 'source' | 'tests' | 'drifts' | 'changes';
@@ -72,10 +84,17 @@ function CopyButton({ text }: { text: string }) {
   const label = message === '已复制' ? message : '复制预览';
   return (
     <>
-      <button className="btn btn-outline btn-sm" title={label} aria-label={label} onClick={() => void copy()}>
+      <Button
+        variant="rimless"
+        embedded
+        className="btn btn-outline btn-sm"
+        title={label}
+        aria-label={label}
+        onClick={() => void copy()}
+      >
         <Copy size={13} />
         {label}
-      </button>
+      </Button>
       <span role="status" className="copy-status">
         {message}
       </span>
@@ -154,16 +173,16 @@ export function SpecInspector({
   }
   const change = active.find((c) => c.layers.some((l) => l.prUrl));
   const changeLink = change && (
-    <button className="btn btn-xs btn-secondary" onClick={() => setTab('changes')}>
+    <Button variant="rimless" embedded className="btn btn-xs btn-secondary" onClick={() => setTab('changes')}>
       查看 {change.workKey ?? '—'} 变更 PR
-    </button>
+    </Button>
   );
   const bindingLink = (id: string) =>
     submit &&
     cases.some((c) => c.sc.id === id) && (
-      <button className="btn btn-xs btn-primary" onClick={() => trace(id)}>
+      <Button variant="primary" embedded className="btn btn-xs btn-primary" onClick={() => trace(id)}>
         前往绑定 TC-* 用例
-      </button>
+      </Button>
     );
   const failed = report?.results.filter((r) => !r.passed && spec.scenarios.some((sc) => sc.id === r.scenarioId)) ?? [];
   const open = drifts.filter((d) => d.status === 'open');
@@ -243,14 +262,16 @@ export function SpecInspector({
     >
       <div className="drawer-tabs">
         {(Object.keys(tabs) as InspectorTab[]).map((k) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={k}
             className={'drawer-tab ' + (k === tab ? 'active' : '')}
             aria-pressed={k === tab}
             onClick={() => setTab(k)}
           >
             {tabs[k]}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="drawer-body" key={tab}>
@@ -264,14 +285,16 @@ export function SpecInspector({
               <div className="source-bar-actions">
                 <div className="segmented">
                   {['渲染视图', 'Markdown 源码'].map((name, i) => (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       key={name}
                       className={'segmented-btn ' + (source === !!i ? 'active' : '')}
                       aria-pressed={source === !!i}
                       onClick={() => setSource(!!i)}
                     >
                       {i ? <CodeIcon /> : <Eye size={13} />} {name}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <CopyButton text={markdown} />
@@ -295,9 +318,14 @@ export function SpecInspector({
                         <AlertTriangle size={14} />{' '}
                         {failed.length ? '主干测试失败' : (open[0]?.title ?? '场景追溯异常')}
                       </strong>
-                      <button className="btn btn-outline btn-xs" onClick={() => setTab('drifts')}>
+                      <Button
+                        variant="rimless"
+                        embedded
+                        className="btn btn-outline btn-xs"
+                        onClick={() => setTab('drifts')}
+                      >
                         查看完整诊断日志 →
-                      </button>
+                      </Button>
                     </div>
                     {failed[0]?.diagnostic ?? open[0]?.summary ?? gaps[0]?.id}
                   </section>
@@ -336,7 +364,7 @@ export function SpecInspector({
                         ? '仓库 ' + workflow + ' · 尚无逐场景报告'
                         : '暂无主干测试报告'}
                   </span>
-                  <button className="btn btn-xs btn-ghost" onClick={() => setTab('tests')}>
+                  <Button variant="rimless" embedded className="btn btn-xs btn-ghost" onClick={() => setTab('tests')}>
                     <svg
                       width="14"
                       height="14"
@@ -349,7 +377,7 @@ export function SpecInspector({
                       <path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2" />
                     </svg>
                     管理用例追溯 ({ratio}) <ArrowRight size={13} />
-                  </button>
+                  </Button>
                 </div>
                 {cases.map(({ sc, files, mapped, result }) => (
                   <article
@@ -371,18 +399,26 @@ export function SpecInspector({
                       </strong>
                       <div className="case-tags">
                         {!checked || !sc.tracedTestIds.length ? (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className={'tc-pill ' + (!checked ? 'unchecked' : missing.includes(sc) ? 'missing' : '')}
                             onClick={() => trace(sc.id)}
                           >
                             {!checked ? '未核对（—）' : missing.includes(sc) ? '缺失用例追溯 →' : '已追溯'}
-                          </button>
+                          </Button>
                         ) : (
                           sc.tracedTestIds.map((tc) => (
-                            <button className="tc-pill mono" key={tc} onClick={() => trace(sc.id)}>
+                            <Button
+                              variant="rimless"
+                              embedded
+                              className="tc-pill mono"
+                              key={tc}
+                              onClick={() => trace(sc.id)}
+                            >
                               <Check size={12} />
                               {tc}
-                            </button>
+                            </Button>
                           ))
                         )}
                       </div>
@@ -483,7 +519,9 @@ export function SpecInspector({
                           <div className="trace-caption">{run}</div>
                         </div>
                         {submit && /^TC-[A-Z]+-\d{3}$/.test(tc) && (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className="btn btn-icon btn-ghost btn-xs"
                             aria-label={'解绑 ' + tc}
                             title="解绑用例"
@@ -502,7 +540,7 @@ export function SpecInspector({
                             >
                               <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
                             </svg>
-                          </button>
+                          </Button>
                         )}
                       </div>
                     );
@@ -545,9 +583,9 @@ export function SpecInspector({
                         aria-label="测试函数"
                         placeholder="测试函数（如 TestLimit）"
                       />
-                      <button className="btn btn-primary btn-sm">
+                      <Button variant="primary" embedded type="submit" className="btn btn-primary btn-sm">
                         <Plus size={14} /> 绑定
-                      </button>
+                      </Button>
                     </form>
                   )}
                 </section>
@@ -599,10 +637,10 @@ export function SpecInspector({
             {open.map((d) => (
               <FindingCard key={d.id} finding={d} branch={branch}>
                 {confirmFix && (
-                  <button className="btn btn-xs btn-primary" onClick={() => confirmFix(d)}>
+                  <Button variant="primary" embedded className="btn btn-xs btn-primary" onClick={() => confirmFix(d)}>
                     <Plus size={13} />
                     发起工作修正
-                  </button>
+                  </Button>
                 )}
                 {d.sourceKind === 'missing_test_trace' && d.scenarioId && bindingLink(d.scenarioId)}
                 {changeLink}
@@ -623,9 +661,9 @@ export function SpecInspector({
       <footer className="drawer-footer">
         <div>
           {open[0] ? (
-            <button className="btn btn-outline" onClick={() => fix(open[0]!)}>
+            <Button variant="rimless" embedded className="btn btn-outline" onClick={() => fix(open[0]!)}>
               查看漂移
-            </button>
+            </Button>
           ) : (
             <span className="trace-caption">
               仓库 <span className="mono">{spec.repo}</span>
@@ -633,13 +671,13 @@ export function SpecInspector({
           )}
         </div>
         <div className="row-actions-cell">
-          <button className="btn btn-outline" onClick={close}>
+          <Button variant="rimless" embedded className="btn btn-outline" onClick={close}>
             关闭
-          </button>
+          </Button>
           {submit && (
-            <button className="btn btn-primary" onClick={edit}>
+            <Button variant="primary" embedded className="btn btn-primary" onClick={edit}>
               编辑规格
-            </button>
+            </Button>
           )}
         </div>
       </footer>

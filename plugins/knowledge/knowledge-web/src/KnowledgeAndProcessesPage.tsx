@@ -1,9 +1,19 @@
-import { ListPageHeader, Select, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
+import knowledgeCss from './Knowledge.module.css';
+import {
+  Button,
+  Textarea,
+  ListPageHeader,
+  Select,
+  PageCreateAction,
+  WorkDetailLink,
+  WorkNavigation,
+  Workflow,
+  Plus,
+  ChevronDown,
+} from '@fasrun/ui';
 import { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Workflow, Plus, ChevronDown } from '@fasrun/ui';
 import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-knowledge-common';
 import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateView as Flow } from './types.js';
-import { knowledgeStyles } from './knowledge-styles.js';
 import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
 import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { Chain, FlowDetail, FlowEditor, Processes, processGroups } from './Processes.js';
@@ -170,7 +180,9 @@ function Proposals({
           <span>知识变更提案 {pending.length} 条</span>
           <span className="proposal-strip-note">来自复盘 · 工作流的提案在这里确认；Fasfile 的提案以 PR 提交</span>
         </span>
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className="btn btn-ghost btn-xs"
           aria-expanded={expanded}
           onClick={(e) => {
@@ -180,16 +192,16 @@ function Proposals({
         >
           {expanded ? '收起' : '展开'}
           <ChevronDown size={12} />
-        </button>
+        </Button>
       </div>
       {expanded && (
         <div className="proposal-strip-body">
           {pending.map((p) => (
             <div className="proposal-row" key={p.id}>
               <div className="proposal-left">
-                <button className="proposal-title" onClick={() => open({ item: p })}>
+                <Button variant="rimless" embedded className="proposal-title" onClick={() => open({ item: p })}>
                   {p.title}
-                </button>
+                </Button>
                 <div className="proposal-meta">
                   {p.targetRef} · {p.workId?.startsWith('WRK-') ? p.workId : '复盘'} · {p.createdAt.slice(0, 10)} ·
                   提出人 {p.createdBy}
@@ -198,12 +210,22 @@ function Proposals({
               <div className="proposal-actions">
                 {review ? (
                   <>
-                    <button className="btn btn-ghost btn-xs" onClick={() => open({ item: p, decision: 'reject' })}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      className="btn btn-ghost btn-xs"
+                      onClick={() => open({ item: p, decision: 'reject' })}
+                    >
                       驳回
-                    </button>
-                    <button className="btn btn-primary btn-xs" onClick={() => open({ item: p, decision: 'approve' })}>
+                    </Button>
+                    <Button
+                      variant="primary"
+                      embedded
+                      className="btn btn-primary btn-xs"
+                      onClick={() => open({ item: p, decision: 'approve' })}
+                    >
                       确认
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <span className="pill pill-blue">待确认</span>
@@ -216,7 +238,13 @@ function Proposals({
             <details open={!pending.length}>
               <summary>已处理 {history.length} 条</summary>
               {history.map((p) => (
-                <button key={p.id} className="proposal-history" onClick={() => open({ item: p })}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  key={p.id}
+                  className="proposal-history"
+                  onClick={() => open({ item: p })}
+                >
                   <span>{p.title}</span>
                   <span className="pill pill-neutral">
                     {p.status === 'rejected'
@@ -225,7 +253,7 @@ function Proposals({
                         ? '待提交 PR 草案'
                         : '已确认'}
                   </span>
-                </button>
+                </Button>
               ))}
             </details>
           )}
@@ -270,7 +298,8 @@ function Proposals({
           {decision && (
             <label className="form-field">
               评审意见{decision === 'reject' && '（必填，至少 6 字）'}
-              <textarea
+              <Textarea
+                embedded
                 className="textarea field-input"
                 maxLength={1000}
                 required={decision === 'reject'}
@@ -428,8 +457,11 @@ export function KnowledgeAndProcessesPage({
   ].filter((t) => !section || (section === 'workflow') === (t.id === 'processes'));
   const current = tabs.find((t) => t.id === active) ?? tabs[0]!;
   return (
-    <div className="knowledge-page fr-list-page k-list" data-testid="page-knowledge-processes" ref={root}>
-      <style>{knowledgeStyles}</style>
+    <div
+      className={['knowledge-page fr-list-page k-list', knowledgeCss['page']].join(' ')}
+      data-testid="page-knowledge-processes"
+      ref={root}
+    >
       <ListPageHeader
         caption={
           <div className="page-header-left">
@@ -451,7 +483,9 @@ export function KnowledgeAndProcessesPage({
             aria-label={section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}
           >
             {tabs.map(({ id, name, count }, i) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={id}
                 className={'page-tab-btn' + (active === id ? ' active' : '')}
                 role="tab"
@@ -473,17 +507,24 @@ export function KnowledgeAndProcessesPage({
               >
                 {name}
                 <span>{count}</span>
-              </button>
+              </Button>
             ))}
           </div>
         }
         actions={
           section !== 'library' && (
             <>
-              <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-secondary simulate-route"
+                onClick={() => simulate(true)}
+              >
                 路由试运行
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary proposal-trigger"
                 data-pending={pending > 0}
                 aria-expanded={expanded}
@@ -491,7 +532,7 @@ export function KnowledgeAndProcessesPage({
               >
                 <ProposalIcon />
                 变更提案 {pending} 条
-              </button>
+              </Button>
             </>
           )
         }
@@ -499,13 +540,15 @@ export function KnowledgeAndProcessesPage({
           create && (
             <>
               <PageCreateAction {...create} />
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className={'btn btn-primary' + (active === 'spec_templates' ? ' chapter-add' : '')}
                 onClick={create.onClick}
               >
                 <Plus size={15} />
                 {create.label}
-              </button>
+              </Button>
             </>
           )
         }

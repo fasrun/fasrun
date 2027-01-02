@@ -1,8 +1,8 @@
+import { Button, DataTable, Input, ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
 import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
-import { Input, ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
 import type { CatalogSource, RepositorySpecsProps, SpecWebStateSnapshot } from './types.js';
 import type { CurrentSpecsPageProps } from './CurrentSpecsPage.js';
 
@@ -93,7 +93,9 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
         }
       }}
     >
-      <button
+      <Button
+        variant="rimless"
+        embedded
         className="btn btn-outline"
         ref={anchor}
         aria-label={'切换仓库 · ' + (active || '全部仓库概览')}
@@ -101,7 +103,7 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
         onClick={() => (open ? close() : setOpen(true))}
       >
         {active || '全部仓库概览'} <ChevronDown size={14} />
-      </button>
+      </Button>
       {open && (
         <div className="repo-picker">
           <div className="spec-search field-frame field-search">
@@ -118,18 +120,22 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
             />
           </div>
           <div className="repo-options">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               onClick={() => {
                 pick('');
                 close();
               }}
             >
               全部仓库概览
-            </button>
+            </Button>
             {rows
               .filter((r) => r.repo.toLowerCase().includes(filter.trim().toLowerCase()))
               .map((r) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={r.repo}
                   aria-pressed={active === r.repo}
                   onClick={() => {
@@ -138,7 +144,7 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
                   }}
                 >
                   {r.repo}
-                </button>
+                </Button>
               ))}
           </div>
         </div>
@@ -218,7 +224,9 @@ function Overview({
         tabs={
           <div className="page-tabs-nav">
             {checks.map((name, index) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={name}
                 className={'df-pill' + (filter === index ? ' active' : '')}
                 aria-pressed={filter === index}
@@ -228,7 +236,7 @@ function Overview({
                 }}
               >
                 {name}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -330,7 +338,7 @@ function Overview({
           role="region"
           aria-label="仓库摘要"
         >
-          <table>
+          <DataTable>
             <thead>
               <tr>
                 {['仓库', '所属团队', '能力域', '需求 / 场景', '追溯覆盖率', '待处理漂移', '最近同步'].map((label) => (
@@ -342,7 +350,9 @@ function Overview({
               {filtered.slice(start, start + size).map((r) => (
                 <tr key={r.repo} onClick={() => pick(r.repo)}>
                   <td>
-                    <button className="locate-link">{r.repo}</button>
+                    <Button variant="rimless" embedded className="locate-link">
+                      {r.repo}
+                    </Button>
                   </td>
                   <td>{r.teamId ? (teams.get(r.teamId) ?? r.teamId) : '未绑定团队'}</td>
                   <td>{r.capabilityCount}</td>
@@ -356,7 +366,9 @@ function Overview({
                       <span className="muted" title="进入仓库执行漂移核对，采集测试追溯">
                         尚未核对
                         {onOpenRepo && (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className="locate-link"
                             onClick={(event) => {
                               event.stopPropagation();
@@ -364,7 +376,7 @@ function Overview({
                             }}
                           >
                             前往仓库同步 ↗
-                          </button>
+                          </Button>
                         )}
                       </span>
                     )}
@@ -378,7 +390,7 @@ function Overview({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
           {!filtered.length && <div className="empty">没有匹配的仓库</div>}
         </div>
         <SpecPager {...pagination} total={filtered.length} unit="个仓库" />
@@ -418,7 +430,9 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
       </div>
       <div className="spec-results">
         {result.items.map((hit) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="spec-hit"
             key={JSON.stringify([hit.repo, hit.specPath, hit.requirementId])}
             onClick={() => pick(hit.repo, hit)}
@@ -430,7 +444,7 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
             <div>
               {hit.capability} · {hit.snippet}
             </div>
-          </button>
+          </Button>
         ))}
       </div>
       <SpecPager
@@ -540,7 +554,9 @@ export function RepositoryExplorer({
       {rows.length > 1 && (
         <div className="seg-density">
           {['当前仓库', '全部仓库'].map((label, index) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={label}
               className={'seg-d-btn' + (all === !!index ? ' active' : '')}
               aria-pressed={all === !!index}
@@ -548,7 +564,7 @@ export function RepositoryExplorer({
               onClick={() => setAll(!!index)}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -600,15 +616,17 @@ export function RepositoryExplorer({
             <>
               尚未采集完整测试追溯，请重新同步仓库后再核对。
               {onOpenRepo && (
-                <button className="locate-link" onClick={() => onOpenRepo(repo)}>
+                <Button variant="rimless" embedded className="locate-link" onClick={() => onOpenRepo(repo)}>
                   前往仓库同步 ↗
-                </button>
+                </Button>
               )}
             </>
           ) : (
             error
           )}{' '}
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="btn btn-outline"
             onClick={() => {
               setError('');
@@ -616,7 +634,7 @@ export function RepositoryExplorer({
             }}
           >
             重新加载
-          </button>
+          </Button>
         </div>
       )}
       {notice && <div role="status">{notice}</div>}

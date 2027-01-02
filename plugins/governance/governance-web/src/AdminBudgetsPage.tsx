@@ -1,7 +1,18 @@
+import sheet from './AdminBudgetsPage.module.css';
+import {
+  DataTable,
+  AlertTriangle,
+  Button,
+  FormLabel,
+  CheckCircle2,
+  Alert,
+  Input,
+  Select,
+  SlideOverDrawer,
+} from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
-import { AlertTriangle, Button, FormLabel, CheckCircle2, Alert, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
@@ -166,26 +177,19 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
   };
 
   return (
-    <div data-testid="page-admin-budgets" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>{team ? '团队预算策略' : '组织预算策略'}</h1>
+    <div data-testid="page-admin-budgets" className={sheet['page-admin-budgets']}>
+      <header className={sheet['header']}>
+        <h1 className={sheet['title']}>{team ? '团队预算策略' : '组织预算策略'}</h1>
         {!canManageBudgets && (
           <span
             data-testid="c6-readonly-badge"
             title={readOnlyReason ?? '修改限额需预算管理员权限'}
-            style={{
-              padding: '2px 6px',
-              borderRadius: 'var(--fasrun-radius, 3px)',
-              backgroundColor: 'var(--fasrun-color-warning-bg)',
-              color: 'var(--fasrun-color-warning)',
-              fontSize: '12px',
-              whiteSpace: 'nowrap',
-            }}
+            className={sheet['readonly-badge']}
           >
             仅查看
           </span>
         )}
-        <div style={{ marginLeft: 'auto' }}>{createButton()}</div>
+        <div className={sheet['create']}>{createButton()}</div>
       </header>
       {creating && canManageBudgets && onCreatePolicy && (
         <BudgetCreateDrawer
@@ -206,49 +210,21 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
         </div>
       )}
       {savedMessage ? (
-        <div
-          role="status"
-          data-testid="c6-saved-message"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-success-bg)',
-            color: 'var(--fasrun-color-success)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
+        <div role="status" data-testid="c6-saved-message" className={sheet['saved-message']}>
           <CheckCircle2 size={15} aria-hidden="true" />
           <span>{savedMessage}</span>
         </div>
       ) : null}
 
       {validationError ? (
-        <div
-          role="alert"
-          data-testid="c6-validation-error"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
+        <div role="alert" data-testid="c6-validation-error" className={sheet['validation-error']}>
           <AlertTriangle size={15} aria-hidden="true" />
           <span>{validationError}</span>
         </div>
       ) : null}
 
       <div className="config-data-list">
-        <table aria-label="分层预算策略">
+        <DataTable aria-label="分层预算策略">
           <thead>
             <tr>
               {['范围', '配额对象', '月度上限', '预警阈值', '超限模式', '操作'].map((label) => (
@@ -292,16 +268,9 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
                         noValidate
                         onSubmit={(e) => void handleSaveEdit(e, policy)}
                         data-testid={`c6-edit-form-${policy.id}`}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'end',
-                          flexWrap: 'wrap',
-                          gap: '10px',
-                          paddingTop: '8px',
-                          borderTop: '1px solid var(--fasrun-color-border)',
-                        }}
+                        className={sheet['form']}
                       >
-                        <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                        <label className={sheet['field']}>
                           <span>月度上限（USD）</span>
                           <Input
                             type="number"
@@ -313,7 +282,7 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
                             onChange={(e) => setLimitDraft(e.target.value)}
                           />
                         </label>
-                        <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                        <label className={sheet['field']}>
                           <span>预警阈值（%）</span>
                           <Input
                             type="number"
@@ -324,14 +293,14 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
                             onChange={(e) => setWarning(e.target.value)}
                           />
                         </label>
-                        <label style={{ display: 'grid', gap: 4 }}>
+                        <label className={sheet['limitField']}>
                           <span>超限模式</span>
                           <Select
                             aria-label={`${policy.scopeLabel} 超限模式`}
                             data-testid={`c6-mode-select-${policy.id}`}
                             value={modeDraft}
                             onValueChange={(selectedValue) => setModeDraft(selectedValue as BudgetMode)}
-                            style={inputStyle}
+                            className={sheet['input']}
                           >
                             <option value="warn_only">仅告警（warn_only）</option>
                             <option value="hard_limit">强制上限（hard_limit）</option>
@@ -355,19 +324,11 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
               </Fragment>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </div>
     </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  padding: '6px 10px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-};
 
 function BudgetCreateDrawer({
   team,
@@ -596,11 +557,11 @@ function BudgetCreateDrawer({
               warning !== '80' ||
               (!parent && scope !== 'organization') ||
               duplicate))) && (
-          <div role="alert" style={{ color: 'var(--fasrun-color-danger)' }}>
+          <div role="alert" className={sheet['error']}>
             {error || invalid}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <div className={sheet['actions']}>
           <Button type="button" disabled={saving} onClick={close}>
             取消
           </Button>

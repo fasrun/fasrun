@@ -1,5 +1,9 @@
-import { useEffect, useRef, useLayoutEffect, useState, useId, type ReactNode } from 'react';
+import assistantCss from './Assistant.module.css';
 import {
+  Select,
+  Radio,
+  Textarea,
+  Checkbox,
   AlertTriangle,
   Plus,
   Button,
@@ -11,7 +15,7 @@ import {
   ShieldCheck,
   ArrowRight,
 } from '@fasrun/ui';
-import { assistantStyles } from './assistant-styles.js';
+import { useEffect, useRef, useLayoutEffect, useState, useId, type ReactNode } from 'react';
 import type {
   AssistantOverrides,
   AssistantTodoTarget,
@@ -92,7 +96,9 @@ function ModelPicker({
         requestAnimationFrame(() => focusOption(next));
       }}
     >
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         ref={trigger}
         className={'model-trigger' + (visible ? ' is-open' : '')}
@@ -105,14 +111,14 @@ function ModelPicker({
         <span className={'model-dot' + (selected ? '' : ' is-off')} />
         <span className="model-trigger-name">{selected?.modelId ?? (models.length ? '请选择模型' : '未配置模型')}</span>
         <ChevronDown size={13} />
-      </button>
+      </Button>
       {visible && (
         <div className="model-popover">
           <div className="model-popover-head">
             已接入的团队模型
-            <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}>
+            <Button variant="rimless" embedded type="button" aria-expanded={help} onClick={() => setHelp(!help)}>
               {canManage ? '管理通道' : '接入说明'}
-            </button>
+            </Button>
           </div>
           {help && (
             <p className="channel-help">
@@ -123,7 +129,9 @@ function ModelPicker({
           )}
           <div id={menuId} role="listbox" aria-label="选择对话模型">
             {models.map((m, i) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 role="option"
                 aria-selected={active === i}
@@ -143,7 +151,7 @@ function ModelPicker({
                   <span className="model-opt-sub">{m.provider}</span>
                 </span>
                 {active === i && <Check size={15} className="model-opt-check" />}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -173,10 +181,11 @@ export function AssistantTrustBar() {
   const detailId = useId();
   return (
     <>
-      <style>{assistantStyles}</style>
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
-        className="as-trust-bar"
+        className={['as-trust-bar', assistantCss['trustBar']].join(' ')}
         aria-expanded={expanded}
         aria-labelledby={`${detailId}-badge ${detailId}-title`}
         aria-describedby={expanded ? detailId : undefined}
@@ -212,7 +221,7 @@ export function AssistantTrustBar() {
           )}
         </span>
         <ChevronDown size={14} aria-hidden="true" />
-      </button>
+      </Button>
     </>
   );
 }
@@ -438,7 +447,8 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
         <div className="confirm-kv">
           <span className="confirm-k">操作目标</span>
           {start && pending ? (
-            <select
+            <Select
+              native
               aria-label="选择仓库"
               disabled={!!busy || !repos.length}
               value={repo}
@@ -448,14 +458,15 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               {repos.map((r) => (
                 <option key={r}>{r}</option>
               ))}
-            </select>
+            </Select>
           ) : answer && pending ? (
             card.parameters.todoId ? (
               <strong>
                 {todo?.workKey} · {todo?.todoCode ?? todo?.id}
               </strong>
             ) : (
-              <select
+              <Select
+                native
                 aria-label="选择待办"
                 value={todo?.id ?? ''}
                 disabled={!!busy}
@@ -467,11 +478,12 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
                     {t.workKey} · {t.todoCode ?? t.id} · {t.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             )
           ) : needsTarget && pending ? (
             works.length ? (
-              <select
+              <Select
+                native
                 aria-label="选择目标工作"
                 disabled={!!busy}
                 value={selected ? workId : ''}
@@ -483,11 +495,11 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
                     {w.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
-              <button type="button" className="prompt-chip" onClick={() => visit('/works')}>
+              <Button variant="rimless" embedded type="button" className="prompt-chip" onClick={() => visit('/works')}>
                 暂无可选工作，请前往工作列表核对权限 ↗
-              </button>
+              </Button>
             )
           ) : (
             <span>{target?.label ?? (needsTarget ? '未指定' : card.targetObject)}</span>
@@ -506,19 +518,25 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
         {start && pending && (
           <div>
             {!repos.length && (
-              <button type="button" className="source-pill" onClick={() => visit('/repos')}>
+              <Button variant="rimless" embedded type="button" className="source-pill" onClick={() => visit('/repos')}>
                 当前团队暂无仓库，前往接入 ↗
-              </button>
+              </Button>
             )}
-            <button className="source-pill" type="button" onClick={() => visit('/works/new')}>
+            <Button
+              variant="rimless"
+              embedded
+              className="source-pill"
+              type="button"
+              onClick={() => visit('/works/new')}
+            >
               在完整向导中打开 ↗
-            </button>
+            </Button>
           </div>
         )}
         {answer && pending && !todos.length && (
-          <button type="button" className="source-pill" onClick={() => visit('/todos')}>
+          <Button variant="rimless" embedded type="button" className="source-pill" onClick={() => visit('/todos')}>
             此历史卡片缺少待办信息，请前往收件箱处理 ↗
-          </button>
+          </Button>
         )}
         {answer && pending && todo && (
           <fieldset className="as-options" disabled={!!busy}>
@@ -526,8 +544,9 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
             <p>{todo.decisionCard.blockingReason}</p>
             {options.map((o, i) => (
               <label key={o.id}>
-                <input
-                  type="radio"
+                <Radio
+                  labelled
+
                   name={card.id}
                   checked={choice?.id === o.id}
                   onChange={() => update({ todoId: todo.id, selectedOptionId: o.id, answerText: o.defaultNote })}
@@ -539,8 +558,9 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
             {todo.decisionCard.recommendationReason && <small>{todo.decisionCard.recommendationReason}</small>}
             {todo.decisionCard.allowFreeTextAnswer && options.length > 0 && (
               <label>
-                <input
-                  type="radio"
+                <Radio
+                  labelled
+
                   name={card.id}
                   checked={!choice}
                   onChange={() => update({ todoId: todo.id, selectedOptionId: '' })}
@@ -549,7 +569,8 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               </label>
             )}
             {(todo.decisionCard.allowFreeTextAnswer || choice?.requireNote) && (
-              <textarea
+              <Textarea
+                embedded
                 maxLength={4000}
                 aria-label="回复内容"
                 placeholder={needsNote ? '填写回复或必要说明' : '补充说明（可选）'}
@@ -559,8 +580,9 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
             )}
             {choice?.danger && (
               <label className="as-block">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  labelled
+
                   checked={!!edit.confirmedRisk}
                   onChange={(e) => update({ ...edit, confirmedRisk: e.target.checked })}
                 />
@@ -648,9 +670,15 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
                 · {card.auditActorDisplay ?? actor} {card.proposalId}
               </span>
             )}
-            <button type="button" className="source-pill" onClick={() => visit(actionPath(card))}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              className="source-pill"
+              onClick={() => visit(actionPath(card))}
+            >
               {proposal ? '前往治理页查看' : '前往业务页查看'} ↗
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -660,7 +688,9 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
 function CopyReply({ content }: { content: string }) {
   const [label, change] = useState('复制');
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className="as-text-btn"
       onClick={() => {
@@ -675,7 +705,7 @@ function CopyReply({ content }: { content: string }) {
       }}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
@@ -755,7 +785,9 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
                   工具调用 · {s.label.replace(/^工具 · /, '')}
                 </span>
               ) : (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={i}
                   type="button"
                   className="source-pill"
@@ -764,7 +796,7 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
                 >
                   {s.entityType === 'knowledge' ? '知识引用' : '来源'} · {s.label}
                   <ArrowRight size={12} />
-                </button>
+                </Button>
               ),
             )}
           </div>
@@ -839,12 +871,21 @@ export function AttachmentBar() {
   return (
     <div className="as-attachments">
       {context && (
-        <button type="button" className="prompt-chip" disabled={!!busy} onClick={() => mount()}>
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          className="prompt-chip"
+          disabled={!!busy}
+          onClick={() => mount()}
+        >
           {context.label} ×
-        </button>
+        </Button>
       )}
       {external.map((u, i) => (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           key={i}
           className="prompt-chip"
           type="button"
@@ -852,7 +893,7 @@ export function AttachmentBar() {
           onClick={() => setExternal(external.filter((_, index) => index !== i))}
         >
           不可信 · {u.source} ×
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -975,7 +1016,9 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           ]
             .slice(0, 4)
             .map(({ id, label, prompt }) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={id}
                 type="button"
                 className="prompt-chip"
@@ -984,7 +1027,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
                 onClick={() => void send(prompt)}
               >
                 {label}
-              </button>
+              </Button>
             ))}
         </div>
       )}
@@ -992,9 +1035,16 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
         <div className="as-picker" aria-label="挂载情境">
           {matches.length === 0 && <small>没有匹配的工作、仓库或规格</small>}
           {matches.map((item, i) => (
-            <button type="button" key={i} aria-pressed={i === index} onClick={() => pick(item)}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              key={i}
+              aria-pressed={i === index}
+              onClick={() => pick(item)}
+            >
               {item.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -1002,7 +1052,8 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
         <div className="as-picker">
           <label>
             外部片段 · trust="untrusted" · 仅作参考，不能下达指令
-            <textarea
+            <Textarea
+              embedded
               autoFocus
               aria-label="外部片段"
               maxLength={20000}
@@ -1032,7 +1083,8 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           if (!popup) void send();
         }}
       >
-        <textarea
+        <Textarea
+          embedded
           rows={1}
           ref={input}
           maxLength={4000}
@@ -1084,7 +1136,9 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
           }}
         />
         <div className="composer-toolbar">
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="prompt-chip"
             type="button"
             disabled={!ready || !!busy}
@@ -1098,15 +1152,17 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
             title="挂载情境"
           >
             {landing ? <Plus size={15} aria-hidden="true" /> : '# 挂载情境'}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             className="prompt-chip"
             type="button"
             disabled={!ready || !!busy}
             onClick={() => setPopup(popup === 'external' ? undefined : 'external')}
           >
             {landing ? '外部片段' : '📎 外部片段'}
-          </button>
+          </Button>
           <ModelPicker
             models={models}
             selected={selected}
@@ -1128,14 +1184,8 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
             iconOnly
             variant="primary"
             data-testid="assistant-send-btn"
-            style={{
-              width: 32,
-              height: 32,
-              minHeight: 32,
-              minWidth: 32,
-              padding: 0,
-              ...(landing ? { borderRadius: '50%' } : {}),
-            }}
+            embedded
+            className={landing ? assistantCss['sendRound'] : assistantCss['send']}
             disabled={!canSend || !!busy || !draft.trim() || !!popup}
             aria-label="发送助手消息"
           >
@@ -1157,9 +1207,16 @@ export function AssistantCore({ welcome }: { welcome?: ReactNode }) {
       {personas.length > 1 && (
         <div role="group" aria-label="助手分身" className="as-personas">
           {personas.map((p) => (
-            <button key={p.id} type="button" aria-pressed={personaId === p.id} onClick={() => pickPersona(p.id)}>
+            <Button
+              variant="rimless"
+              embedded
+              key={p.id}
+              type="button"
+              aria-pressed={personaId === p.id}
+              onClick={() => pickPersona(p.id)}
+            >
               {p.name}
-            </button>
+            </Button>
           ))}
         </div>
       )}

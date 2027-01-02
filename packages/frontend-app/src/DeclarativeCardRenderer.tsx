@@ -1,3 +1,4 @@
+import declarativeCardCss from './DeclarativeCard.module.css';
 import { useContext, useEffect, useState, useRef } from 'react';
 import { PluginBoundary, Button, Empty, Alert, Skeleton, Tag } from '@fasrun/ui';
 import { DeclarativeCardSchema, type DeclarativeCard, type CardAction } from '@fasrun/frontend-plugin-api';
@@ -94,12 +95,7 @@ function Card({ pluginId, card: raw, read, invoke, embedded }: DeclarativeCardRe
     ? [...(data?.sections ?? []), ...card.sections.filter((s) => s.type === 'actions')]
     : card.sections;
   return (
-    <section className="fr-live-card" aria-label={card.title}>
-      <style>
-        {
-          '.fr-live-card{display:grid;gap:var(--fasrun-space-3);color:var(--fasrun-text-primary)}.fr-live-card ul{padding:0;margin:0;list-style:none}.fr-live-card li,.fr-live-card header,.fr-live-card footer{display:flex;flex-wrap:wrap;gap:var(--fasrun-space-2);align-items:center;justify-content:space-between}.fr-live-card footer{justify-content:flex-start}'
-        }
-      </style>
+    <section className={['fr-live-card', declarativeCardCss['card']].join(' ')} aria-label={card.title}>
       <header>
         {!embedded && <strong>{card.title}</strong>}
         {endpoint && !missing && <Button onClick={refresh}>刷新</Button>}

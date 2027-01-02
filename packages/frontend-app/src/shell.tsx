@@ -1,8 +1,6 @@
-// Portal application shell hosting the personal workbench, role-gated navigation, and responsive drawer (SF-7 T001, D-1, R-platform-019).
-import { useState } from 'react';
-import type { FrontendRuntimeContext } from '@fasrun/frontend-plugin-api';
-import { groupShellNav } from './shell-nav.js';
+import sheet from './shell.module.css';
 import {
+  Inline,
   SlideOverDrawer,
   FASRUN_EDITION,
   FasrunBrandMark,
@@ -15,6 +13,10 @@ import {
   X,
   type ResolvedTheme,
 } from '@fasrun/ui';
+// Portal application shell hosting the personal workbench, role-gated navigation, and responsive drawer (SF-7 T001, D-1, R-platform-019).
+import { useState } from 'react';
+import type { FrontendRuntimeContext } from '@fasrun/frontend-plugin-api';
+import { groupShellNav } from './shell-nav.js';
 import type { FrontendAppRegistry } from './registry.js';
 
 export interface FasrunPortalShellProps {
@@ -77,35 +79,21 @@ export function FasrunPortalShell({
     const active = currentPath === item.path;
     return (
       <li key={item.id}>
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           data-nav-item-id={item.id}
           aria-label={mini ? label : undefined}
           title={mini && badge !== undefined ? label + ' (' + badge + ')' : label}
           aria-current={active ? 'page' : undefined}
           onClick={() => ctx.navigate(item.path)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            height: 40,
-            gap: 14,
-            alignItems: 'center',
-            boxShadow: active ? 'inset 3px 0 var(--fasrun-brand-600)' : undefined,
-            padding: '0 15px 0 19px',
-            boxSizing: 'border-box',
-            border: 'none',
-            borderRadius: 0,
-            backgroundColor: active ? 'var(--fasrun-brand-50)' : 'transparent',
-            color: 'var(--fasrun-color-text-primary)',
-            fontWeight: active ? 500 : 400,
-            cursor: 'pointer',
-            textAlign: 'left',
-          }}
+          className={[sheet['navButton'], active && sheet['active']].filter(Boolean).join(' ')}
         >
           <Icon size={16} strokeWidth={1.75} />
-          {!mini && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
+          {!mini && <span className={sheet['navLabel']}>{label}</span>}
           {!mini && badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
-        </button>
+        </Button>
       </li>
     );
   };
@@ -114,7 +102,7 @@ export function FasrunPortalShell({
     <div role="navigation">
       {groups.map(({ group, testId, links }) => (
         <div key={group} data-testid={testId}>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{links.map(renderNavItem)}</ul>
+          <ul className={sheet['list']}>{links.map(renderNavItem)}</ul>
         </div>
       ))}
     </div>
@@ -126,21 +114,10 @@ export function FasrunPortalShell({
         data-testid="fasrun-portal-shell"
         data-surface="workbench"
         data-mobile={String(mobileViewport)}
-        style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}
+        className={sheet['fasrun-portal-shell']}
       >
-        <header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: 'var(--fasrun-topbar-h)',
-            boxSizing: 'border-box',
-            paddingRight: 12,
-            borderBottom: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-3)' }}>
+        <header className={sheet['header']}>
+          <Inline gap="3" align="center">
             {mobileViewport ? (
               <Button
                 variant="ghost"
@@ -151,35 +128,17 @@ export function FasrunPortalShell({
                 {drawerOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
               </Button>
             ) : null}
-            <div
-              style={{
-                width: mobileViewport ? 'auto' : width,
-                transition: 'width .22s var(--fasrun-ease)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-              }}
-            >
+            <div className={sheet['brand']} style={{ width: mobileViewport ? 'auto' : width }}>
               <FasrunBrandMark />
               {!mini && !mobileViewport && (
                 <>
                   <strong>Fasrun 帆驭</strong>
-                  <small
-                    style={{
-                      color: 'var(--fasrun-brand-600)',
-                      background: 'var(--fasrun-brand-50)',
-                      padding: '2px 6px',
-                      borderRadius: 12,
-                    }}
-                  >
-                    {FASRUN_EDITION}
-                  </small>
+                  <small className={sheet['edition']}>{FASRUN_EDITION}</small>
                 </>
               )}
             </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-2)' }}>
+          </Inline>
+          <Inline gap="2" align="center">
             {showCreateWork ? (
               <Button variant="primary" data-testid="topbar-create-work" onClick={onCreateWork}>
                 发起工作
@@ -192,28 +151,17 @@ export function FasrunPortalShell({
             >
               {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
             </Button>
-            <span style={{ fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>{memberDisplayName}</span>
-          </div>
+            <span className={sheet['memberName']}>{memberDisplayName}</span>
+          </Inline>
         </header>
 
-        <div style={{ display: 'flex', flex: 1 }}>
+        <div className={sheet['workspace']}>
           {!mobileViewport ? (
-            <aside
-              data-testid="desktop-sidebar"
-              style={{
-                width,
-                flexShrink: 0,
-                boxSizing: 'border-box',
-                transition: 'width .22s var(--fasrun-ease)',
-                paddingBlock: 'var(--fasrun-space-4)',
-                borderRight: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-              }}
-            >
+            <aside data-testid="desktop-sidebar" className={sheet['desktop-sidebar']} style={{ width }}>
               <Button
                 variant="ghost"
                 iconOnly
-                style={{ marginInlineStart: 9 }}
+                className={sheet['collapse']}
                 aria-label={mini ? '展开侧栏' : '收起侧栏'}
                 onClick={() => setCollapsed(!collapsed)}
               >
@@ -232,7 +180,7 @@ export function FasrunPortalShell({
             </SlideOverDrawer>
           ) : null}
 
-          <main style={{ flex: 1, padding: 'var(--fasrun-space-5)' }}>
+          <main className={sheet['main']}>
             {resolution.status === 'ok' ? (
               resolution.page.render(ctx)
             ) : resolution.status === 'forbidden' ? (

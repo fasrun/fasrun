@@ -1,7 +1,19 @@
+import envTemplatesCss from './EnvTemplates.module.css';
+import {
+  Select,
+  Textarea,
+  PageHeader,
+  Input,
+  Button,
+  Card,
+  CostDisplay,
+  Alert,
+  ShieldCheck,
+  TabularNumber,
+  Terminal,
+} from '@fasrun/ui';
 // C11 Execution Environments & Templates Admin Page (SF-8 T011, D-9, R-entry-009, TC-UI-006).
 import { useState } from 'react';
-import { PageHeader, Input, Button, Card, CostDisplay, Alert, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
-import { pageStyles } from './env-template-styles.js';
 
 type ModelConfig = {
   executorChain: { executor: string; maxAttempts: number; model?: string; reasoningEffort?: string }[];
@@ -19,7 +31,7 @@ function TemplateModels({
   const [status, setStatus] = useState('');
   return (
     <form
-      className="env-template-form"
+      className={['env-template-form', envTemplatesCss['form']].join(' ')}
       onSubmit={(e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
@@ -50,10 +62,10 @@ function TemplateModels({
     >
       <label>
         模型路由{' '}
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+        <Select native value={mode} onChange={(e) => setMode(e.target.value)}>
           <option value="auto">按复杂度自动选择</option>
           <option value="fixed">固定模型</option>
-        </select>
+        </Select>
       </label>
       {config.executorChain.map((entry, index) => (
         <label key={index}>
@@ -65,7 +77,8 @@ function TemplateModels({
             name={'model' + index}
             defaultValue={entry.model}
           />
-          <select
+          <Select
+            native
             aria-label={entry.executor + ' 推理强度'}
             name={'effort' + index}
             defaultValue={entry.reasoningEffort ?? ''}
@@ -75,7 +88,7 @@ function TemplateModels({
             <option value="medium">中</option>
             <option value="high">高</option>
             <option value="xhigh">超高</option>
-          </select>
+          </Select>
         </label>
       ))}
       <label>
@@ -88,14 +101,17 @@ function TemplateModels({
           按档位和执行器填写，例如{' '}
           {JSON.stringify({ fast: { codex: { model: 'gpt-5-codex-mini', reasoningEffort: 'low' } } })}
         </small>
-        <textarea
+        <Textarea
+          embedded
           name="tiers"
           className="env-template-submit"
           rows={5}
           defaultValue={JSON.stringify(config.modelRouting.tiers ?? {}, null, 2)}
         />
       </details>
-      <button disabled={!save || status === '保存中'}>保存模型策略</button>
+      <Button variant="rimless" embedded type="submit" disabled={!save || status === '保存中'}>
+        保存模型策略
+      </Button>
       <span role="status">{status}</span>
     </form>
   );
@@ -172,8 +188,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
   const selected = templates.find((t) => t.id === selectedId) ?? templates[0];
 
   return (
-    <div data-testid="page-admin-env-templates" className="env-template-page">
-      <style>{pageStyles}</style>
+    <div data-testid="page-admin-env-templates" className={['env-template-page', envTemplatesCss['page']].join(' ')}>
       <PageHeader
         title="执行环境与模板"
         badge={
@@ -199,7 +214,9 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
               const active = tpl.id === selected?.id;
               return (
                 <li key={tpl.id}>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     data-testid={`env-template-select-${tpl.id}`}
                     aria-pressed={active}
@@ -218,7 +235,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                     <span className="env-template-refs">
                       引用仓库 {tpl.referencedRepos.length} 个 · {tpl.executorChain.join(' → ')}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               );
             })}

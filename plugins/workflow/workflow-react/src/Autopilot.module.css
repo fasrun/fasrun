@@ -1,0 +1,246 @@
+@layer fasrun.page {
+  .explorer {
+    font: var(--fasrun-type-body);
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    color: var(--fasrun-color-text-primary);
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+  }
+  :global(.ar-box),
+  :global(.ar-aside) {
+    padding: var(--fasrun-space-4);
+    border-radius: var(--fasrun-radius-md);
+    border: 1px solid var(--fasrun-border-default);
+    background: var(--fasrun-bg-surface);
+    min-width: 0;
+  }
+  :global(.ar-aside) {
+    background: var(--fasrun-bg-subtle);
+    align-self: start;
+  }
+  :global(.ar-line),
+  :global(.ar-kpis) {
+    display: flex;
+    align-items: center;
+    gap: var(--fasrun-space-2);
+    flex-wrap: wrap;
+  }
+  :global(.ar-head) {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    padding-bottom: var(--fasrun-space-3);
+  }
+  :global(.ar-stack) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fasrun-space-3);
+  }
+  :global(.ar-fields),
+  :global(.ar-columns),
+  :global(.ar-entry) {
+    display: grid;
+    gap: var(--fasrun-space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  }
+  :global(.ar-fields) > label {
+    display: grid;
+    gap: var(--fasrun-space-1);
+    min-width: 0;
+  }
+  :global(.ar-columns) {
+    grid-template-columns: minmax(0, 1.8fr) minmax(250px, 1fr);
+  }
+  :global(.ar-entry) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  @container (max-width:750px) {
+    :global(.ar-columns) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .explorer small,
+  :global(.ar-legend),
+  .explorer code,
+  .explorer summary {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-secondary);
+  }
+  .explorer summary {
+    cursor: pointer;
+  }
+  .explorer code {
+    font-family: var(--fasrun-font-mono);
+    padding: var(--fasrun-space-1) var(--fasrun-space-2);
+    background: var(--fasrun-bg-subtle);
+    border-radius: var(--fasrun-radius);
+  }
+  :global(.ar-kpis) {
+    margin-block: var(--fasrun-space-4);
+    gap: var(--fasrun-space-5);
+    align-items: start;
+  }
+  :global(.ar-kpis) > div {
+    display: grid;
+    gap: var(--fasrun-space-1);
+  }
+  :global(.ar-kpis) > div:first-child {
+    padding-right: var(--fasrun-space-5);
+    border-right: 1px solid var(--fasrun-border-subtle);
+  }
+  :global(.ar-kpis) strong {
+    font-size: var(--fasrun-font-size-xl);
+  }
+  :global(.ar-kpis) > div:first-child strong {
+    color: var(--fasrun-color-primary-text);
+    font-size: var(--fasrun-font-size-2xl);
+  }
+  .explorer progress {
+    flex: 1;
+    accent-color: var(--fasrun-color-primary);
+  }
+  .explorer [data-result] {
+    --ar-ink: var(--fasrun-color-primary-text);
+    --ar-wash: var(--fasrun-color-primary-weak);
+    color: var(--ar-ink);
+  }
+  .explorer [data-result='kept'] {
+    --ar-ink: var(--fasrun-color-success-text);
+    --ar-wash: var(--fasrun-color-success-bg);
+  }
+  .explorer [data-result='discarded'] {
+    --ar-ink: var(--fasrun-color-warning-text);
+    --ar-wash: var(--fasrun-color-warning-bg);
+  }
+  .explorer [data-result='failed'],
+  .explorer [data-result='crashed'] {
+    --ar-ink: var(--fasrun-color-danger-text);
+    --ar-wash: var(--fasrun-color-danger-bg);
+  }
+  :global(.ar-plot) {
+    min-width: 0;
+  }
+  :global(.ar-pills),
+  :global(.ar-heat) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fasrun-space-1);
+    margin-block: var(--fasrun-space-3);
+  }
+  :global(.ar-pills) {
+    max-height: 132px;
+    overflow: auto;
+    padding: var(--fasrun-space-1);
+  }
+  :global(.ar-pills) button,
+  :global(.ar-heat) button,
+  :global(.ar-history) button {
+    cursor: pointer;
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius);
+    background: var(--ar-wash, var(--fasrun-bg-surface));
+    font: inherit;
+    min-height: var(--fasrun-control-height);
+    padding-inline: var(--fasrun-space-2);
+  }
+  :global(.ar-heat) {
+    display: grid;
+    grid-template-columns: repeat(21, minmax(0, 1fr));
+  }
+  :global(.ar-heat) button {
+    aspect-ratio: 1;
+    padding: 0;
+    min-height: 0;
+    background: var(--ar-ink);
+  }
+  :global(.ar-plot) button:is(:hover, :focus-visible, [aria-pressed='true']) {
+    outline: 2px solid var(--fasrun-border-focus);
+    outline-offset: 1px;
+  }
+  :global(.ar-history) {
+    max-height: 280px;
+    overflow: auto;
+  }
+  :global(.ar-history) button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    color: inherit;
+  }
+  :global(.ar-history) button:is(:hover, [aria-pressed='true']) {
+    background: var(--fasrun-color-primary-weak);
+    color: var(--fasrun-color-primary-text);
+  }
+  :global(.ar-plot) svg {
+    width: 100%;
+    display: block;
+  }
+  :global(.ar-plot) text {
+    fill: var(--fasrun-color-text-secondary);
+    font: var(--fasrun-type-label);
+  }
+  :global(.ar-plot) circle {
+    cursor: pointer;
+    fill: currentColor;
+    stroke: var(--fasrun-bg-surface);
+    stroke-width: 1.5;
+  }
+  :global(.ar-plot) circle:is([aria-pressed='true'], :focus-visible) {
+    stroke: var(--fasrun-border-focus);
+    stroke-width: 3;
+  }
+  :global(.ar-gridline) {
+    stroke: var(--fasrun-border-subtle);
+  }
+  :global(.ar-stair) {
+    stroke: var(--fasrun-color-success);
+    stroke-width: 2.5;
+    fill: none;
+  }
+  :global(.ar-target) {
+    stroke: var(--fasrun-color-warning);
+    stroke-dasharray: 5 4;
+  }
+  :global(.ar-fill) {
+    stop-color: var(--fasrun-color-success);
+  }
+  :global(.ar-bar) {
+    fill: var(--fasrun-color-success);
+  }
+  :global(.ar-marker) {
+    fill: var(--fasrun-color-primary);
+  }
+  :global(.ar-pulse) {
+    width: var(--fasrun-space-2);
+    height: var(--fasrun-space-2);
+    background: var(--fasrun-color-primary);
+    border-radius: var(--fasrun-radius-full);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.ar-pulse) {
+      animation: ar-pulse 1.2s infinite alternate;
+    }
+    @keyframes ar-pulse {
+      to {
+        box-shadow: var(--fasrun-focus-ring);
+        opacity: var(--fasrun-opacity-loading);
+      }
+    }
+  }
+  :global(.ar-evidence) pre {
+    white-space: pre-wrap;
+    font-family: var(--fasrun-font-mono);
+    background: var(--fasrun-bg-subtle);
+    padding: var(--fasrun-space-3);
+  }
+  :global(.ar-evidence) [data-mark='+'] {
+    color: var(--fasrun-color-success-text);
+  }
+  :global(.ar-evidence) [data-mark='-'] {
+    color: var(--fasrun-color-danger-text);
+  }
+  :global(.ar-evidence) [data-mark='@@'] {
+    color: var(--fasrun-color-primary-text);
+  }
+}

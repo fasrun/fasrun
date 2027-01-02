@@ -1,5 +1,5 @@
+import { DataTable, Input, Button, RefreshCw } from '@fasrun/ui';
 import { useEffect, useMemo, useState } from 'react';
-import { Input, Button, RefreshCw } from '@fasrun/ui';
 import { parse } from 'yaml';
 import type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
 import type { FasfileCacheView, RepositoryTools } from './types.js';
@@ -98,9 +98,9 @@ export function RepositoryMap({
           {hasFasfile(file) && (
             <div className="rp-switch">
               {['结构化解析', '原始 YAML'].map((title, i) => (
-                <button key={title} aria-pressed={raw === !!i} onClick={() => setRaw(!!i)}>
+                <Button variant="rimless" embedded key={title} aria-pressed={raw === !!i} onClick={() => setRaw(!!i)}>
                   {title}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -182,7 +182,7 @@ export function RepositoryMap({
               value={term}
               onChange={(e) => setTerm(e.target.value)}
             />
-            <table className="rp-modules">
+            <DataTable className="rp-modules">
               <thead>
                 <tr>
                   <th>模块路径</th>
@@ -201,7 +201,7 @@ export function RepositoryMap({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
             {!rows?.length && <p>未找到匹配的模块</p>}
           </>
         ) : (

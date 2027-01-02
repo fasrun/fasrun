@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, EllipsisVertical, Settings, useFasrunLocale } from '@fasrun/ui';
+import styles from './ConnectorWorkspace.module.css';
+import { Checkbox, Button, Copy, EllipsisVertical, Settings, useFasrunLocale } from '@fasrun/ui';
+import { useId, useEffect, useRef, useState, type ReactNode } from 'react';
 import { defaultMappings } from '@fasrun/plugin-connect-common';
 import { PlatformIcon } from './PlatformIcon.js';
 import {
@@ -42,6 +43,7 @@ export function ConnectorRow({
   copy: (s: string) => void;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
+  const fingerprintId = useId();
   const [menu, setMenu] = useState<{ left: number; top: number }>();
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -85,8 +87,9 @@ export function ConnectorRow({
       }}
     >
       {select && (
-        <input
-          type="checkbox"
+        <Checkbox
+          labelled
+
           aria-label={msg('选择') + ' ' + i.name}
           checked={selected}
           disabled={busy}
@@ -96,21 +99,34 @@ export function ConnectorRow({
       <div className="cx-identity">
         <PlatformIcon provider={isAlertWebhook(i) ? 'alert' : i.provider} />
         <div className="cx-stack">
-          <button type="button" className="connector-name" title={name} onClick={() => inspect()}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="connector-name"
+            title={name}
+            onClick={() => inspect()}
+          >
             {name}
-          </button>
+          </Button>
           <div className="cx-sha">
             <code title={i.id}>{i.connectorCode}</code> <strong>{providerLabel}</strong> ·
-            <button
+            <Button
+              variant="rimless"
+              embedded
               disabled={!canCopy}
+              id={fingerprintId}
+              aria-labelledby={fingerprintId + ' ' + fingerprintId + '-value'}
               aria-label={msg('复制指纹') + ' ' + i.name}
               title={sha}
               className="mono"
               onClick={() => copy(sha)}
             >
-              <span>{sha.length > 22 ? sha.slice(0, 15) + '…' + sha.slice(-4) : sha}</span>
+              <span id={fingerprintId + '-value'}>
+                {sha.length > 22 ? sha.slice(0, 15) + '…' + sha.slice(-4) : sha}
+              </span>
               {canCopy && <Copy size={11} aria-hidden="true" />}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -122,9 +138,9 @@ export function ConnectorRow({
       </div>
       <div className="cx-tags">
         {mapping && (
-          <button onClick={() => inspect('工单映射')}>
+          <Button variant="rimless" embedded onClick={() => inspect('工单映射')}>
             {fields.length} {msg('字段')} · {i.policies?.readOnly ? 0 : writes} {msg('回写')}
-          </button>
+          </Button>
         )}
         <span>{msg(capabilityLabel(i))}</span>
         {i.policies?.readOnly && <span>{msg('只读')}</span>}
@@ -135,16 +151,20 @@ export function ConnectorRow({
       <div className="cx-status">
         <ConnectionStatus item={i} />
       </div>
-      <button
+      <Button
+        variant="rimless"
+        embedded
         className="cx-stack cx-health"
         aria-label={msg('事件与验证日志') + ' ' + i.name}
         onClick={() => inspect('事件与验证日志')}
       >
         <HealthBars item={i} stamp={stamp} />
-      </button>
+      </Button>
       <div className="cx-actions">
         {verify}
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className="btn btn-secondary btn-sm"
           disabled={!edit || busy}
           onClick={edit}
@@ -152,7 +172,7 @@ export function ConnectorRow({
           title={msg('编辑连接器')}
         >
           <Settings size={15} />
-        </button>
+        </Button>
         <div
           className="cx-menu"
           ref={menuRef}
@@ -166,7 +186,9 @@ export function ConnectorRow({
             }
           }}
         >
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="btn btn-secondary btn-sm"
             aria-label={msg('更多操作')}
@@ -185,7 +207,7 @@ export function ConnectorRow({
             }}
           >
             <EllipsisVertical size={15} />
-          </button>
+          </Button>
           {menu && (
             <div
               style={menu}
@@ -194,27 +216,39 @@ export function ConnectorRow({
                 setMenu(undefined);
               }}
             >
-              <button onClick={() => inspect()}>{msg('查看详情')}</button>
-              {mapping && <button onClick={() => inspect('工单映射')}>{msg('查看工单映射')}</button>}
-              <button onClick={() => inspect('事件与验证日志')}>{msg('事件与验证日志')}</button>
-              <button disabled={!canCopy} onClick={() => copy(sha)}>
+              <Button variant="rimless" embedded onClick={() => inspect()}>
+                {msg('查看详情')}
+              </Button>
+              {mapping && (
+                <Button variant="rimless" embedded onClick={() => inspect('工单映射')}>
+                  {msg('查看工单映射')}
+                </Button>
+              )}
+              <Button variant="rimless" embedded onClick={() => inspect('事件与验证日志')}>
+                {msg('事件与验证日志')}
+              </Button>
+              <Button variant="rimless" embedded disabled={!canCopy} onClick={() => copy(sha)}>
                 {msg('复制指纹')}
-              </button>
-              <button disabled={!rotate || busy} onClick={rotate}>
+              </Button>
+              <Button variant="rimless" embedded disabled={!rotate || busy} onClick={rotate}>
                 {msg('轮换凭据')}
-              </button>
-              <button
-                style={disabled ? undefined : { color: 'var(--fasrun-color-danger)' }}
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
+                className={disabled ? undefined : styles['disableAction']}
                 disabled={!toggle || busy}
                 onClick={toggle}
               >
                 {msg(disabled ? '启用' : '停用')}
-              </button>
+              </Button>
             </div>
           )}
         </div>
         <span aria-hidden="true" className="cx-divider" />
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="cx-switch"
           role="switch"
@@ -225,7 +259,7 @@ export function ConnectorRow({
           onClick={toggle}
         >
           <span />
-        </button>
+        </Button>
       </div>
     </article>
   );

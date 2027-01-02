@@ -1,9 +1,24 @@
+import styles from './Knowledge.module.css';
+import {
+  DataTable,
+  Button,
+  Textarea,
+  Checkbox,
+  Radio,
+  Input,
+  Select,
+  Workflow,
+  Plus,
+  Check,
+  ChevronRight,
+  Info,
+  PenLine,
+} from '@fasrun/ui';
 import { stringify } from 'yaml';
 import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { CreateProcessTemplateInputSchema } from '@fasrun/plugin-knowledge-common';
 import { processMajor, processVersion } from './process-version.js';
 import { useState, Fragment } from 'react';
-import { Input, Select, Workflow, Plus, Check, ChevronRight, Info, PenLine } from '@fasrun/ui';
 import {
   KNOWLEDGE_WORK_TYPES,
   PROCESS_SPEC_LEVELS,
@@ -235,7 +250,7 @@ export function Processes({
   return (
     <section className="main-card" data-testid="knowledge-processes-panel">
       <div className="table-scroll">
-        <table className="data-table">
+        <DataTable className="data-table">
           <thead>
             <tr>
               {['工作流与版本', '适用条件', '前段可信控制流', '近 30 天使用', '操作'].map((h, i) => (
@@ -272,7 +287,7 @@ export function Processes({
                   <Chain flow={f} mini />
                   <div className="wf-sub">
                     阶段分工{' '}
-                    <span className="pill pill-neutral" style={{ whiteSpace: 'normal' }}>
+                    <span className={['pill pill-neutral', styles['wrappingPill']].join(' ')}>
                       {workflowSummary(f.frontPhaseDefinition?.['stepExecutors'])}
                     </span>
                   </div>
@@ -283,7 +298,9 @@ export function Processes({
                 <td>
                   <div className="row-actions-cell">
                     {edit && (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="text-action-btn"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -291,9 +308,11 @@ export function Processes({
                         }}
                       >
                         编辑
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className="btn btn-secondary btn-xs"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -301,9 +320,11 @@ export function Processes({
                       }}
                     >
                       详情
-                    </button>
+                    </Button>
                     {clone && (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="btn btn-secondary btn-xs clone-flow"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -311,14 +332,14 @@ export function Processes({
                         }}
                       >
                         克隆
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {!shown.length && <p className="k-empty">{hasFlows ? '没有匹配的工作流' : '暂无工作流'}</p>}
       </div>
       {pager.footer}
@@ -373,10 +394,10 @@ export function FlowDetail({
       actions={
         edit &&
         current && (
-          <button className="btn btn-primary btn-sm" onClick={edit}>
+          <Button variant="primary" embedded className="btn btn-primary btn-sm" onClick={edit}>
             <PenLine size={13} />
             编辑工作流
-          </button>
+          </Button>
         )
       }
     >
@@ -415,7 +436,7 @@ export function FlowDetail({
           </section>
           <section className="d-card">
             <h3 className="d-card-title">默认参数</h3>
-            <table className="param-table">
+            <DataTable className="param-table">
               <tbody>
                 {defaults.map(([key, title, value]) => (
                   <tr key={key}>
@@ -424,7 +445,7 @@ export function FlowDetail({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </section>
         </>
       )}
@@ -432,7 +453,9 @@ export function FlowDetail({
         <h3 className="d-card-title">版本历史</h3>
         <div className="process-versions">
           {versions.map((v) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               key={v.id}
               className="ver-row"
@@ -452,7 +475,7 @@ export function FlowDetail({
               <span>{v.maintainer ?? (v.isBuiltinDefault ? '系统' : (v.createdBy ?? '—'))}</span>
               <span className="process-version-name">{setting(v, 'changeNote', v.name)}</span>
               <span className="pill pill-neutral">{!v.activeCount ? '—' : '进行中 ' + v.activeCount + ' 项'}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </section>
@@ -485,16 +508,20 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
         {list.map((s, i) => (
           <Fragment key={i}>
             {i > 0 && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="insert-step"
                 type="button"
                 aria-label={'在步骤 ' + i + ' 后插入'}
                 onClick={() => insert(i, 'agent.draft_spec')}
               >
                 <Plus size={13} />
-              </button>
+              </Button>
             )}
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className={'step-node ' + stepKind(s.key)}
               aria-pressed={i === index}
@@ -505,7 +532,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
               </small>
               {s.name || '未命名'}
               <small>{s.actor}</small>
-            </button>
+            </Button>
           </Fragment>
         ))}
       </div>
@@ -514,7 +541,9 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
           <div className="k-between">
             <strong>编辑步骤 {index + 1}</strong>
             <div className="k-row">
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary btn-xs"
                 type="button"
                 aria-label="左移步骤"
@@ -522,8 +551,10 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
                 onClick={() => move(-1)}
               >
                 ←
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary btn-xs"
                 type="button"
                 aria-label="右移步骤"
@@ -531,7 +562,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
                 onClick={() => move(1)}
               >
                 →
-              </button>
+              </Button>
               <RemoveRow
                 label={'移除步骤 ' + (index + 1)}
                 disabled={list.length === 1}
@@ -582,7 +613,9 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
         <strong>
           预置步骤组件库 <small className="wf-sub">点击追加到末尾</small>
         </strong>
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="btn btn-secondary btn-xs"
           onClick={() => {
@@ -591,7 +624,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
           }}
         >
           + 添加自定义步骤
-        </button>
+        </Button>
       </div>
       {Object.entries(kinds).map(([kind, title]) => (
         <div className={'step-library ' + kind} key={kind}>
@@ -604,7 +637,9 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
             })
               .filter(([key]) => stepKind(key) === kind)
               .map(([key, name]) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={key}
                   type="button"
                   className="btn btn-xs"
@@ -612,7 +647,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
                   onClick={() => insert(list.length, key)}
                 >
                   + {name}
-                </button>
+                </Button>
               ))}
           </div>
         </div>
@@ -766,7 +801,9 @@ export function FlowEditor({
         tabs={
           <div className="drawer-tabs">
             {['可视化编排', 'YAML 源码预览'].map((title, i) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={title}
                 type="button"
                 className={'drawer-tab' + (source === !!i ? ' active' : '')}
@@ -774,7 +811,7 @@ export function FlowEditor({
                 onClick={() => preview(!!i)}
               >
                 {title}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -848,7 +885,8 @@ export function FlowEditor({
             )}
             <label className="form-field">
               工作流说明
-              <textarea
+              <Textarea
+                embedded
                 className="textarea field-input"
                 maxLength={500}
                 value={description}
@@ -866,12 +904,12 @@ export function FlowEditor({
             </label>
 
             <label className="flow-policy">
-              <input type="checkbox" checked={specFirst} onChange={(e) => setSpecFirst(e.target.checked)} />
+              <Checkbox labelled checked={specFirst} onChange={(e) => setSpecFirst(e.target.checked)} />
               规格优先（先合入规格 PR，再进入编码）
             </label>
             <div data-testid="process-spec-levels">
               <strong>允许规格层级</strong>
-              <table className="param-table level-options">
+              <DataTable className="param-table level-options">
                 <thead>
                   <tr>
                     <th>可选层级</th>
@@ -886,8 +924,9 @@ export function FlowEditor({
                       <tr key={l}>
                         <td>
                           <label className="k-row">
-                            <input
-                              type="checkbox"
+                            <Checkbox
+                              labelled
+
                               checked={enabled}
                               disabled={enabled && levels.allowed.length === 1}
                               onChange={(e) => toggleLevel(l, e.target.checked)}
@@ -897,9 +936,10 @@ export function FlowEditor({
                         </td>
                         <td>{levelHelp[l]}</td>
                         <td>
-                          <input
+                          <Radio
+                            labelled
                             aria-label={'默认层级 · ' + levelNames[l]}
-                            type="radio"
+
                             name="process-default-level"
                             disabled={!enabled}
                             checked={l === levels.defaultLevel}
@@ -913,7 +953,7 @@ export function FlowEditor({
                     );
                   })}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           </section>
           <section className="d-card">
@@ -922,8 +962,9 @@ export function FlowEditor({
             <div className="k-row">
               {KNOWLEDGE_WORK_TYPES.map((t) => (
                 <label key={t} className="chapter-chip">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    labelled
+
                     checked={types.includes(t)}
                     onChange={(e) => setTypes(e.target.checked ? [...types, t] : types.filter((v) => v !== t))}
                   />

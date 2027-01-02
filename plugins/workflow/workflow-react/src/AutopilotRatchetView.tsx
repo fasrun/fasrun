@@ -1,3 +1,4 @@
+import autopilotCss from './Autopilot.module.css';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Dialog, Input, SlideOverDrawer, Tag, Textarea } from '@fasrun/ui';
 import { LockKeyhole, GitBranch, ShieldCheck } from 'lucide-react';
@@ -10,7 +11,6 @@ import {
   type AttemptDetail,
   type ExperimentViewRun,
 } from './ratchet-chart.js';
-import { autopilotStyles } from './autopilot-styles.js';
 
 export interface AutopilotRatchetViewProps {
   run: ExperimentViewRun;
@@ -52,7 +52,7 @@ function review(a: ExperimentAttemptSummary) {
 }
 function Evidence({ item }: { item: AttemptDetail }) {
   return (
-    <div className="ar ar-evidence">
+    <div className={['ar ar-evidence', autopilotCss['explorer']].join(' ')}>
       <strong>{item.gitArchiveRef}</strong>
       <p>
         冻结校验 · {item.frozenChecksumOk ? '通过' : '拦截'} · 独立审查 · {review(item)}
@@ -190,8 +190,7 @@ function Ratchet({
   };
   const money = typeof run.accumulatedCostUsd === 'number';
   return (
-    <section className="ar ar-stack" aria-label="自动探索">
-      <style>{autopilotStyles}</style>
+    <section className={['ar ar-stack', autopilotCss['explorer']].join(' ')} aria-label="自动探索">
       <div className="ar-box">
         <div className="ar-line ar-head">
           <div className="ar-line">
@@ -385,9 +384,16 @@ function Ratchet({
           </div>
           <div className="ar-history">
             {(kept ? saved : lost).map((a) => (
-              <button type="button" key={a.id} aria-pressed={item?.id === a.id} onClick={() => choose(a.attemptNo)}>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                key={a.id}
+                aria-pressed={item?.id === a.id}
+                onClick={() => choose(a.attemptNo)}
+              >
                 #{a.attemptNo} · {a.hypothesis} · {metric(a.metricValue, unit)}
-              </button>
+              </Button>
             ))}
             {!(kept ? saved : lost).length && <small>暂无记录</small>}
           </div>

@@ -1,5 +1,6 @@
-import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 import {
+  Radio,
+  Checkbox,
   Input,
   AlertTriangle,
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   useFasrunLocale,
   ProviderLogo,
 } from '@fasrun/ui';
+import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 import { RepositoryDetails } from './RepositoryDetails.js';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, repositoryAddress, platformName, type RepositoryProvider } from './repository-address.js';
@@ -288,7 +290,9 @@ export function RepositoryEditor({
         {item && (
           <div className="drawer-tabs" role="tablist" aria-label={msg('仓库详情')}>
             {tabs.map(({ id, label }, index) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 key={id}
                 id={fieldId + '-' + id}
@@ -314,7 +318,7 @@ export function RepositoryEditor({
               >
                 {label}
                 {id === 'config' && dirty && <i aria-label={msg('未保存')} title={msg('未保存')} />}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -362,7 +366,9 @@ export function RepositoryEditor({
                       aria-required="true"
                     >
                       {platforms.map((platform) => (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           key={platform}
                           type="button"
                           role="radio"
@@ -387,7 +393,7 @@ export function RepositoryEditor({
                             {platformName(platform, msg)}
                             <small>{hints[platform]}</small>
                           </span>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </section>
@@ -408,9 +414,14 @@ export function RepositoryEditor({
                           <label className="field-label" htmlFor={fieldId + '-credential'}>
                             {msg('连接器')} <b aria-hidden="true">*</b>
                           </label>
-                          <button type="button" onClick={credentials ? () => requestLeave('connectors') : explain}>
+                          <Button
+                            variant="rimless"
+                            embedded
+                            type="button"
+                            onClick={credentials ? () => requestLeave('connectors') : explain}
+                          >
                             {credentials ? msg('前往「系统集成」管理') + ' ↗' : msg('查看凭据说明')}
-                          </button>
+                          </Button>
                         </div>
                         <Select
                           id={fieldId + '-credential'}
@@ -519,9 +530,14 @@ export function RepositoryEditor({
                             ) : (
                               <>
                                 当前连接器授权范围未覆盖此仓库。{' '}
-                                <button type="button" onClick={() => requestLeave('connectors')}>
+                                <Button
+                                  variant="rimless"
+                                  embedded
+                                  type="button"
+                                  onClick={() => requestLeave('connectors')}
+                                >
                                   前往系统集成扩展范围 ↗
-                                </button>
+                                </Button>
                               </>
                             )}
                           </>
@@ -629,9 +645,10 @@ export function RepositoryEditor({
                   >
                     {KNOWLEDGE_AUTONOMY_LEVELS.map((l) => (
                       <label key={l} className="repo-choice" data-level={l}>
-                        <input
+                        <Radio
+                          labelled
                           name="autonomyLevel"
-                          type="radio"
+
                           checked={level === l}
                           disabled={blocked(l)}
                           onChange={() => setLevel(l)}
@@ -655,8 +672,9 @@ export function RepositoryEditor({
                   </div>
                   {provider === 'github' && (
                     <label className="repo-choice">
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         name="autoMergeOnExternalApproval"
                         checked={autoMerge}
                         onChange={(e) => setAutoMerge(e.target.checked)}
@@ -677,9 +695,15 @@ export function RepositoryEditor({
                         ? msg('调整上限须由另一位安全管理员确认。')
                         : restricted && msg('如需提升请联系组织管理员。')}
                       {onPolicy && (
-                        <button type="button" className="repo-policy-link" onClick={() => requestLeave('policy')}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="repo-policy-link"
+                          onClick={() => requestLeave('policy')}
+                        >
                           {msg('调整上限')}
-                        </button>
+                        </Button>
                       )}
                     </span>
                   </p>

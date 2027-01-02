@@ -1,7 +1,7 @@
+import { Select, Input, Checkbox, Button, Textarea, Loading, SlideOverDrawer } from '@fasrun/ui';
 import { PluginSync, syncPlugin } from './PluginSync.js';
 import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
-import { Button, Textarea, Loading, SlideOverDrawer } from '@fasrun/ui';
 import type {
   PluginConfigRecord,
   PluginInstallationRecord,
@@ -201,7 +201,8 @@ export function PluginConfigDrawer({
         ))}
         <label>
           配置层级
-          <select
+          <Select
+            native
             disabled={busy || !!teamScope}
             value={scope}
             onChange={(e) => setScope(e.target.value as typeof scope)}
@@ -209,24 +210,24 @@ export function PluginConfigDrawer({
             <option value="organization">组织级默认</option>
             <option value="team">团队级覆盖</option>
             {!sections.length && <option value="project">项目级覆盖</option>}
-          </select>
+          </Select>
         </label>
         {scope !== 'organization' && (
           <label>
             团队
-            <select disabled={busy || !!teamScope} value={team} onChange={(e) => setTeam(e.target.value)}>
+            <Select native disabled={busy || !!teamScope} value={team} onChange={(e) => setTeam(e.target.value)}>
               {teams.map((t) => (
                 <option key={t.teamId} value={t.teamId}>
                   {t.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {scope === 'project' && (
           <label>
             项目 ID
-            <input disabled={busy} value={project} onChange={(e) => setProject(e.target.value)} />
+            <Input disabled={busy} value={project} onChange={(e) => setProject(e.target.value)} />
           </label>
         )}
         {warning && <small>{warning}</small>}
@@ -270,18 +271,19 @@ export function PluginConfigDrawer({
                     <label>
                       {f.description ?? f.key} · {f.key}
                       {f.type === 'boolean' ? (
-                        <input
+                        <Checkbox
+                          labelled
                           {...props}
-                          type="checkbox"
+
                           checked={value === true}
                           onChange={(e) => update(e.target.checked)}
                         />
                       ) : f.enumValues ? (
-                        <select {...props} value={valueText} onChange={(e) => update(e.target.value)}>
+                        <Select native {...props} value={valueText} onChange={(e) => update(e.target.value)}>
                           {f.enumValues.map((v) => (
                             <option key={v}>{v}</option>
                           ))}
-                        </select>
+                        </Select>
                       ) : f.key === 'quickLinks' || f.type === 'string_array' ? (
                         <Textarea
                           clearable
@@ -293,7 +295,7 @@ export function PluginConfigDrawer({
                           }
                         />
                       ) : (
-                        <input
+                        <Input
                           {...props}
                           type={secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
                           autoComplete="off"
@@ -328,9 +330,15 @@ export function PluginConfigDrawer({
                     {secret && (
                       <small>
                         仅填接入网关凭据引用名（secretRef），插件侧零明文。
-                        <button type="button" className="ext-link" onClick={() => onNavigate?.('/admin/integrations')}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="ext-link"
+                          onClick={() => onNavigate?.('/admin/integrations')}
+                        >
                           前往系统集成管理网关凭据 ↗
-                        </button>
+                        </Button>
                       </small>
                     )}
                     {scope === 'team' && (
@@ -353,7 +361,9 @@ export function PluginConfigDrawer({
                       <small>
                         {Object.hasOwn(draft, f.key) ? (
                           editable ? (
-                            <button
+                            <Button
+                              variant="rimless"
+                              embedded
                               className="ext-link"
                               onClick={() => {
                                 const next = { ...draft };
@@ -362,7 +372,7 @@ export function PluginConfigDrawer({
                               }}
                             >
                               {scope === 'team' ? '恢复继承组织默认' : '恢复继承'}
-                            </button>
+                            </Button>
                           ) : (
                             '本级覆盖'
                           )

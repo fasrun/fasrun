@@ -1,5 +1,5 @@
+import { Select, Input, Button } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button } from '@fasrun/ui';
 
 export type GatewayRef = { secretRef: string; label: string; allowedDomains: string[] };
 export type SecretActions = {
@@ -41,7 +41,8 @@ export function PluginSecretField({
           : 1;
   return (
     <>
-      <select
+      <Select
+        native
         aria-label={name + ' 已登记凭据'}
         disabled={disabled || saving}
         value={refs.some((r) => r.secretRef === value) ? value : ''}
@@ -56,16 +57,30 @@ export function PluginSecretField({
               {priority(r) === 3 ? '（域名匹配 · 推荐复用）' : priority(r) === 2 ? '（域名匹配）' : ''}
             </option>
           ))}
-      </select>
+      </Select>
       {value && (
-        <button className="ext-link" type="button" disabled={disabled || saving} onClick={() => onSelect('')}>
+        <Button
+          variant="rimless"
+          embedded
+          className="ext-link"
+          type="button"
+          disabled={disabled || saving}
+          onClick={() => onSelect('')}
+        >
           清空
-        </button>
+        </Button>
       )}
       {register && !open && (
-        <button className="ext-link" type="button" disabled={disabled} onClick={() => setOpen(true)}>
+        <Button
+          variant="rimless"
+          embedded
+          className="ext-link"
+          type="button"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        >
           + 登记网关凭据
-        </button>
+        </Button>
       )}
       {register && open && (
         <form
@@ -96,21 +111,21 @@ export function PluginSecretField({
           <small>同名登记会轮换已有凭据。允许域名 {domains.join('、') || '以插件清单为准'}</small>
           <label>
             引用名
-            <input required name="secretRef" maxLength={128} autoComplete="off" />
+            <Input required name="secretRef" maxLength={128} autoComplete="off" />
           </label>
           <label>
             备注
-            <input required name="label" maxLength={120} />
+            <Input required name="label" maxLength={120} />
           </label>
           <label>
             密钥值
-            <input required name="secretValue" type="password" autoComplete="new-password" maxLength={8192} />
+            <Input required name="secretValue" type="password" autoComplete="new-password" maxLength={8192} />
           </label>
           {error && <span role="alert">{error}</span>}
           <div>
-            <button type="submit" disabled={saving || disabled}>
+            <Button variant="rimless" embedded type="submit" disabled={saving || disabled}>
               保存凭据
-            </button>
+            </Button>
             <Button disabled={saving} type="button" onClick={() => setOpen(false)}>
               取消
             </Button>

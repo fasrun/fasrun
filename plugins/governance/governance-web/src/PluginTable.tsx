@@ -292,20 +292,34 @@ export function PluginTable({
           </Select>
         </div>
         <div className="ext-views fr-segmented">
-          <button type="button" aria-label="列表视图" aria-pressed={!grid} onClick={() => setGrid(false)}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            aria-label="列表视图"
+            aria-pressed={!grid}
+            onClick={() => setGrid(false)}
+          >
             <List size={16} />
-          </button>
-          <button type="button" aria-label="网格视图" aria-pressed={grid} onClick={() => setGrid(true)}>
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            aria-label="网格视图"
+            aria-pressed={grid}
+            onClick={() => setGrid(true)}
+          >
             <GridIcon />
-          </button>
+          </Button>
         </div>
       </div>
       {failed && (
         <p role="alert">
           部分插件配置读取失败，无法确认启动条件。
-          <button className="ext-link" onClick={() => reload((n) => n + 1)}>
+          <Button variant="rimless" embedded className="ext-link" onClick={() => reload((n) => n + 1)}>
             重试
-          </button>
+          </Button>
         </p>
       )}
       <div className={grid ? 'ext-rows ext-grid' : 'ext-rows'}>
@@ -319,7 +333,9 @@ export function PluginTable({
               <>
                 <Search size={20} />
                 <strong>未找到匹配的已安装插件</strong>尝试调整筛选条件，或前往插件目录发现更多扩展能力
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="ext-link"
                   onClick={() => {
                     query('');
@@ -328,7 +344,7 @@ export function PluginTable({
                   }}
                 >
                   重置筛选
-                </button>
+                </Button>
               </>
             )}
           </div>

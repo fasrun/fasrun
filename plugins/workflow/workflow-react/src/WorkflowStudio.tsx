@@ -1,3 +1,4 @@
+import studioCss from './Studio.module.css';
 import { useEffect, useState, useRef } from 'react';
 import { Alert, Button, Dialog, Empty, Input, SlideOverDrawer, TabBar, Tag, Textarea } from '@fasrun/ui';
 import {
@@ -12,7 +13,6 @@ import {
 import { nodeTypes, WorkflowGraphViewer, WorkflowRunInspector } from './viewer.js';
 import { Choice, NodeProperties, stepFields } from './NodeProperties.js';
 import { RunHistory, TriggerPanel } from './studio-operations.js';
-import { studioStyles } from './studio-styles.js';
 import type { WorkflowStudioApi, StudioDefinition, CatalogStep, StudioTeam } from './studio-api.js';
 
 const tabs = [
@@ -231,8 +231,7 @@ export function WorkflowStudio({ api, teams, teamId, onDirtyChange }: WorkflowSt
   }
   const alert = error && <Alert tone="danger">{error}</Alert>;
   return (
-    <section className="wfs" ref={editor} aria-label="工作流中心">
-      <style>{studioStyles}</style>
+    <section className={['wfs', studioCss['studio']].join(' ')} ref={editor} aria-label="工作流中心">
       <TabBar
         label="工作流中心视图"
         tabs={tabs}

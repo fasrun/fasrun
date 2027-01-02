@@ -1,15 +1,13 @@
-import { ConfirmDialog, Input, ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
-import { DispatchSimulator } from './DispatchSimulator.js';
-import { Capacity, Executors, Slots, useMachineTime } from './MachinePresentation.js';
-import type {
-  CliManifest,
-  InstalledExecutor,
-  ActiveConcurrencySnapshot,
-  ConcurrencyLimits,
-} from '@fasrun/plugin-environment-common';
-import { VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
-import { useEffect, useState, useRef } from 'react';
+import machinesCss from './Machines.module.css';
 import {
+  Button,
+  DataTable,
+  ConfirmDialog,
+  Input,
+  ExecutionSpinner,
+  ListPageHeader,
+  PageCreateAction,
+  WorkNavigation,
   Select,
   Server,
   Plus,
@@ -23,8 +21,17 @@ import {
   TablePagination,
   usePagedRows,
 } from '@fasrun/ui';
+import { DispatchSimulator } from './DispatchSimulator.js';
+import { Capacity, Executors, Slots, useMachineTime } from './MachinePresentation.js';
+import type {
+  CliManifest,
+  InstalledExecutor,
+  ActiveConcurrencySnapshot,
+  ConcurrencyLimits,
+} from '@fasrun/plugin-environment-common';
+import { VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
+import { useEffect, useState, useRef } from 'react';
 import { MachineIcon, systemName, machineStatus, Heartbeat, HeartbeatClock } from './MachinePresentation.js';
-import { machineStyles } from './machine-styles.js';
 import { MachineDrawer, Join, type Selection } from './MachineDrawer.js';
 export interface MachineRun {
   branch?: string;
@@ -375,9 +382,7 @@ function MachinePool(props: MemberMachinesPageProps) {
   const startJoin = () => open('join');
   const canEdit = (n: MemberMachineItem) => n.owned !== false && !!(props.onSave || props.onUpdateMachine);
   return (
-    <div className="machines-page fr-list-page" data-testid="page-member-machines">
-      <style>{machineStyles}</style>
-
+    <div className={['machines-page fr-list-page', machinesCss['page']].join(' ')} data-testid="page-member-machines">
       <ListPageHeader
         caption={
           <>
@@ -407,7 +412,9 @@ function MachinePool(props: MemberMachinesPageProps) {
         tabs={
           <div className="page-tabs-nav">
             {names.map((name, i) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={name}
                 aria-pressed={group === i}
                 className={'page-tab-btn' + (group === i ? ' active' : '')}
@@ -415,37 +422,49 @@ function MachinePool(props: MemberMachinesPageProps) {
               >
                 {name}
                 <span>{groups[i]!.length}</span>
-              </button>
+              </Button>
             ))}
           </div>
         }
         actions={
           <>
             {props.onOpenNodeGovernance && (
-              <button type="button" className="btn btn-secondary" onClick={props.onOpenNodeGovernance}>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                className="btn btn-secondary"
+                onClick={props.onOpenNodeGovernance}
+              >
                 节点准入与版本策略 ↗
-              </button>
+              </Button>
             )}
             {props.canSimulate !== false && (
-              <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
+              <Button variant="rimless" embedded className="btn btn-secondary" onClick={() => setSimulate(true)}>
                 调度匹配预检
-              </button>
+              </Button>
             )}
             {alertsList.length > 0 && (
-              <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-secondary"
+                aria-expanded={alerts}
+                onClick={() => toggle(!alerts)}
+              >
                 <ShieldAlert size={14} />
                 版本到期提醒 {alertsList.length} 条
-              </button>
+              </Button>
             )}
           </>
         }
         create={
           <>
             {props.onIssueToken && <PageCreateAction label="接入节点" onClick={startJoin} />}
-            <button className="btn btn-primary" onClick={startJoin}>
+            <Button variant="primary" embedded className="btn btn-primary" onClick={startJoin}>
               <Plus size={14} />
               接入节点
-            </button>
+            </Button>
           </>
         }
         total={<>共 {visible.length} 台</>}
@@ -524,10 +543,16 @@ function MachinePool(props: MemberMachinesPageProps) {
               节点版本到期提醒 {alertsList.length} 条
             </strong>
             <span className="alert-strip-note">旧版本节点到期后将不再接收新的执行任务，请及时在本机升级节点版本</span>
-            <button className="btn btn-ghost btn-xs" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
+            <Button
+              variant="rimless"
+              embedded
+              className="btn btn-ghost btn-xs"
+              aria-expanded={alerts}
+              onClick={() => toggle(!alerts)}
+            >
               {alerts ? '收起' : '展开'}
               <ChevronDown size={12} style={{ transform: alerts ? 'rotate(180deg)' : undefined }} />
-            </button>
+            </Button>
           </div>
           {alerts && (
             <div className="alert-strip-body">
@@ -544,9 +569,14 @@ function MachinePool(props: MemberMachinesPageProps) {
                     </span>
                   </div>
                   <div className="upgrade-actions">
-                    <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      className="btn btn-xs btn-secondary"
+                      onClick={() => open({ node: n, tab: 2 })}
+                    >
                       查看升级指引
-                    </button>
+                    </Button>
                     <VerifyUpgrade node={n} options={props} />
                   </div>
                 </div>
@@ -562,7 +592,9 @@ function MachinePool(props: MemberMachinesPageProps) {
             <span className="tree-total">{nodes.length} 台机器</span>
           </div>
           <div className="tree-pane-body">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className={'tree-nav-btn top-level' + (group === 0 ? ' active' : '')}
               aria-pressed={group === 0}
               onClick={() => select(0)}
@@ -572,33 +604,37 @@ function MachinePool(props: MemberMachinesPageProps) {
                 全部执行机器
               </span>
               {nodes.length}
-            </button>
+            </Button>
             {[1, 2].map((i) => {
               const groupRows = groups[i]!;
               return (
                 <div className="tree-group" key={i}>
-                  <button className="tree-group-head" onClick={() => select(i)}>
+                  <Button variant="rimless" embedded className="tree-group-head" onClick={() => select(i)}>
                     <span className="tree-group-left">
                       {i === 1 ? <User size={13} /> : <Users size={13} />}
                       {names[i]}
                       {i === 1 ? '（' + props.memberDisplayName + '）' : <span className="tag-readonly">只读</span>}
                     </span>
                     <span className="tree-count">{groupRows.length}</span>
-                  </button>
+                  </Button>
                   {i === 1 && (
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className={'tree-nav-btn' + (group === i && !team ? ' active' : '')}
                       aria-pressed={group === i && !team}
                       onClick={() => select(i)}
                     >
                       全部<span>{groupRows.length}</span>
-                    </button>
+                    </Button>
                   )}
                   {teamList.map((t) => {
                     const count = groupRows.filter((n) => inTeam(n, t.teamId)).length;
                     const active = group === i && team === t.teamId;
                     return count > 0 ? (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className={'tree-nav-btn' + (active ? ' active' : '')}
                         key={t.teamId}
                         aria-pressed={active}
@@ -606,7 +642,7 @@ function MachinePool(props: MemberMachinesPageProps) {
                       >
                         <span className="tree-nav-left truncate">{t.name}</span>
                         <span>{count}</span>
-                      </button>
+                      </Button>
                     ) : null;
                   })}
                 </div>
@@ -619,7 +655,8 @@ function MachinePool(props: MemberMachinesPageProps) {
           <div className="table-toolbar fr-list-filter-row">
             {props.teamFilter}
             {props.teamFilter && (
-              <select
+              <Select
+                native
                 aria-label="节点归属"
                 value={group}
                 onChange={(e) => {
@@ -631,12 +668,14 @@ function MachinePool(props: MemberMachinesPageProps) {
                 <option value={0}>全部</option>
                 <option value={1}>我的</option>
                 <option value={2}>团队共享</option>
-              </select>
+              </Select>
             )}
             <div className="fr-list-filter-tabs" role="group" aria-label="执行节点状态筛选">
               {['全部', '在线', '执行中', '离线', '已暂停排空', '已吊销证书'].map((v, i) =>
                 i === 5 && !props.canAuditNodes ? null : (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={v}
                     type="button"
                     aria-pressed={i === filter}
@@ -647,14 +686,14 @@ function MachinePool(props: MemberMachinesPageProps) {
                   >
                     {v}
                     {(i !== 5 || history) && <span>{filters[i]!.length}</span>}
-                  </button>
+                  </Button>
                 ),
               )}
             </div>
           </div>
           <div className="table-scroll">
             {history ? (
-              <table className="node-table" aria-label="已吊销证书">
+              <DataTable className="node-table" aria-label="已吊销证书">
                 <thead>
                   <tr>
                     <th>节点</th>
@@ -679,9 +718,9 @@ function MachinePool(props: MemberMachinesPageProps) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             ) : (
-              <table className="node-table">
+              <DataTable className="node-table">
                 <thead>
                   <tr>
                     {['节点与归属', '服务的团队', '版本与心跳', '状态', '调用方式与当前负载', '操作'].map((name, i) => (
@@ -796,9 +835,11 @@ function MachinePool(props: MemberMachinesPageProps) {
                         </div>
                       </td>
                       <td>
-                        <div className="row-actions-cell" style={{ flexWrap: 'wrap' }}>
+                        <div className="row-actions-cell">
                           {n.canDrain && props.onAdminAction && (
-                            <button
+                            <Button
+                              variant="rimless"
+                              embedded
                               className="text-action-btn"
                               disabled={pendingAction}
                               onClick={(e) => {
@@ -807,10 +848,12 @@ function MachinePool(props: MemberMachinesPageProps) {
                               }}
                             >
                               {n.paused ? '恢复派单' : '排空'}
-                            </button>
+                            </Button>
                           )}
                           {n.canRevoke && props.onAdminAction && (
-                            <button
+                            <Button
+                              variant="rimless"
+                              embedded
                               className="text-action-btn"
                               disabled={pendingAction}
                               onClick={(e) => {
@@ -820,10 +863,12 @@ function MachinePool(props: MemberMachinesPageProps) {
                               }}
                             >
                               强制吊销证书
-                            </button>
+                            </Button>
                           )}
                           {canEdit(n) && (
-                            <button
+                            <Button
+                              variant="rimless"
+                              embedded
                               className="text-action-btn"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -831,9 +876,11 @@ function MachinePool(props: MemberMachinesPageProps) {
                               }}
                             >
                               配置
-                            </button>
+                            </Button>
                           )}
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className="btn btn-xs btn-secondary"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -841,13 +888,13 @@ function MachinePool(props: MemberMachinesPageProps) {
                             }}
                           >
                             详情
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             )}
             {!visible.length && (
               <p className="k-empty" data-testid="member-machines-empty">

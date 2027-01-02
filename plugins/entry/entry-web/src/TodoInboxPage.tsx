@@ -1,25 +1,11 @@
+import inboxCss from './Inbox.module.css';
 import {
-  ProposalDetail,
-  ownSecurityProposal,
-  proposalKey,
-  proposalLabel,
-  type GovernanceProposal,
-  type DecideGovernanceProposal,
-} from './GovernanceInbox.js';
-import { PullRequestLink } from '@fasrun/ui';
-import {
-  DecisionEvidence,
-  externalLink,
-  relatedPr,
-  useInboxContext,
-  WorkActivity,
-  type LoadWorkContext,
-} from './DecisionEvidence.js';
-import { messages } from './messages.js';
-import { Input, TicketBadge, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
-import { useEffect, useRef, useState } from 'react';
-import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
-import {
+  Radio,
+  PullRequestLink,
+  Input,
+  TicketBadge,
+  overflowTooltip,
+  useFasrunLocale,
   ArrowDownUp,
   House,
   MessageSquare,
@@ -40,9 +26,27 @@ import {
   Sparkles,
   X,
 } from '@fasrun/ui';
+import {
+  ProposalDetail,
+  ownSecurityProposal,
+  proposalKey,
+  proposalLabel,
+  type GovernanceProposal,
+  type DecideGovernanceProposal,
+} from './GovernanceInbox.js';
+import {
+  DecisionEvidence,
+  externalLink,
+  relatedPr,
+  useInboxContext,
+  WorkActivity,
+  type LoadWorkContext,
+} from './DecisionEvidence.js';
+import { messages } from './messages.js';
+import { useEffect, useRef, useState } from 'react';
+import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
 import type { WorkbenchActions, WorkbenchStateSnapshot, WorkbenchWorkSummary } from './types.js';
 import { InboxSplitter } from './InboxSplitter.js';
-import { todoInboxStyles } from './todo-inbox-styles.js';
 
 type TodoWork = Pick<WorkbenchWorkSummary, 'id' | 'key' | 'teamName' | 'repository' | 'triggerMemberName'> & {
   title?: string;
@@ -108,7 +112,7 @@ export interface TodoInboxPageProps {
 const sorts = { urgency: '按紧急', updated: '按最新', wait: '等待最久' } as const;
 const soonWindow = 3 * 60 * 60 * 1000;
 const week = 7 * 24 * 60 * 60 * 1000;
-const emptyActionStyle = { height: 30, padding: '0 11px', fontSize: 12, borderRadius: 7 };
+
 function resolvedTime(todo: TodoItem) {
   return Date.parse(todo.resolvedAt ?? todo.updatedAt);
 }
@@ -715,7 +719,9 @@ export function TodoInboxPage({
         {visible.map((t, n) => {
           const w = works.get(t.workId);
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="ib-row"
               data-kind={t.kind}
               data-testid={'todo-row-' + t.id}
@@ -742,7 +748,7 @@ export function TodoInboxPage({
                 {(drafts[t.id]?.option || drafts[t.id]?.note) && <small className="ib-draft">草稿</small>}
                 <Timing todo={t} now={now} brief />
               </span>
-            </button>
+            </Button>
           );
         })}
         {!visible.length && (
@@ -753,7 +759,9 @@ export function TodoInboxPage({
       </div>
       <InboxSplitter orientation="horizontal" />
       <div className="ib-history">
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="ib-history-toggle"
           aria-expanded={historyOpen}
@@ -767,7 +775,7 @@ export function TodoInboxPage({
             已处理（最近 7 天）<b>{recent.length}</b>
           </span>
           <small>系统自动完成</small>
-        </button>
+        </Button>
         {historyOpen && (
           <>
             {visibleHistory.map((record, n) => {
@@ -788,7 +796,9 @@ export function TodoInboxPage({
                   (channel ? ' 在 ' + channel + ' 中' : '') +
                   '处理';
               return (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={record.id}
                   className="ib-history-row"
@@ -800,11 +810,13 @@ export function TodoInboxPage({
                     {summary}
                   </span>
                   <time dateTime={record.resolvedAt ?? record.updatedAt}>{historyTime(record, now)}</time>
-                </button>
+                </Button>
               );
             })}
             {history.length > recent.length && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="ib-older"
                 aria-expanded={olderOpen}
@@ -814,7 +826,7 @@ export function TodoInboxPage({
                 }}
               >
                 {olderOpen ? '收起更早记录' : '查看更早记录'}
-              </button>
+              </Button>
             )}
           </>
         )}
@@ -822,8 +834,7 @@ export function TodoInboxPage({
     </div>
   );
   return (
-    <div className="todo-inbox" data-detail={detail} data-testid="page-todo-inbox">
-      <style>{todoInboxStyles}</style>
+    <div className={['todo-inbox', inboxCss['page']].join(' ')} data-detail={detail} data-testid="page-todo-inbox">
       <aside aria-label="收件箱">
         <div className="ib-tools">
           {teamFilter}
@@ -843,7 +854,9 @@ export function TodoInboxPage({
                 }}
               />
               {query ? (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   aria-label="清除搜索"
                   onClick={() => {
                     setQuery('');
@@ -851,13 +864,15 @@ export function TodoInboxPage({
                   }}
                 >
                   <X size={12} />
-                </button>
+                </Button>
               ) : (
                 <kbd>/</kbd>
               )}
             </label>
             {!separate && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="ib-sort"
                 type="button"
                 aria-label={'待办排序，' + sorts[sort]}
@@ -865,12 +880,14 @@ export function TodoInboxPage({
               >
                 <ArrowDownUp size={12} />
                 {sorts[sort]}
-              </button>
+              </Button>
             )}
           </div>
           <div className="ib-filters" data-fasrun-page-tabs="">
             {types.map((type) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={type}
                 aria-pressed={type === filter}
                 onClick={() => {
@@ -893,11 +910,13 @@ export function TodoInboxPage({
                         ? proactiveObservations.length
                         : pending.filter((t) => type === '全部' || labels[t.kind] === type).length}
                 </small>
-              </button>
+              </Button>
             ))}
           </div>
           {!separate && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="ib-urgent"
               aria-pressed={urgentOnly}
               onClick={() => {
@@ -906,7 +925,7 @@ export function TodoInboxPage({
               }}
             >
               仅看超时 / 升级 <b>{urgentCount}</b>
-            </button>
+            </Button>
           )}
         </div>
         {budgeting ? (
@@ -914,7 +933,9 @@ export function TodoInboxPage({
             <div className="ib-pending">
               {!approvals.length && <p className="ib-empty">暂无待审批的超预算放行</p>}
               {approvals.map((b) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={b.id}
                   className="ib-row"
@@ -932,7 +953,7 @@ export function TodoInboxPage({
                   <span>
                     {b.teamName} · {b.triggerName ?? b.requestedByName}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -940,7 +961,9 @@ export function TodoInboxPage({
           <div className="ib-list">
             <div className="ib-pending">
               {proposals.map((item) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={proposalKey(item)}
                   className="ib-row"
@@ -958,7 +981,7 @@ export function TodoInboxPage({
                   <span className="ib-clip">
                     {item.scopeLabel} · {item.proposedBy}
                   </span>
-                </button>
+                </Button>
               ))}
               {!proposals.length && (
                 <p role="status" className="ib-empty-list">
@@ -971,7 +994,9 @@ export function TodoInboxPage({
           <div className="ib-list">
             <div className="ib-pending">
               {discoveries.map((o) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={o.id}
                   className="ib-row"
@@ -988,7 +1013,7 @@ export function TodoInboxPage({
                   <span className="ib-clip">
                     {o.ruleName} · {o.confidence}置信度
                   </span>
-                </button>
+                </Button>
               ))}
               {!discoveries.length && (
                 <p role="status" className="ib-empty-list">
@@ -1012,24 +1037,24 @@ export function TodoInboxPage({
                   : '待办在对应事项处理后自动完成'}
           </span>
           {onNotifications && (
-            <button type="button" onClick={onNotifications}>
+            <Button variant="rimless" embedded type="button" onClick={onNotifications}>
               {msg('通知偏好设置')} ↗
-            </button>
+            </Button>
           )}
         </div>
       </aside>
       <InboxSplitter orientation="vertical" />
       <div className="ib-main">
-        <button className="ib-back" onClick={() => setDetail(false)}>
+        <Button variant="rimless" embedded className="ib-back" onClick={() => setDetail(false)}>
           ← 返回
-        </button>
+        </Button>
         {!separate && lastReceipt && (
           <div className="ib-notice" role="status">
             <strong>{lastReceipt.label} 已处理</strong>
             <SyncReceipts items={lastReceipt.items} />
-            <button aria-label="关闭回执" onClick={() => setLastReceipt(undefined)}>
+            <Button variant="rimless" embedded aria-label="关闭回执" onClick={() => setLastReceipt(undefined)}>
               <X size={13} />
-            </button>
+            </Button>
           </div>
         )}
         {!separate && feedback && (
@@ -1050,7 +1075,7 @@ export function TodoInboxPage({
               <div className="ib-blank-actions">
                 <Button
                   size="sm"
-                  style={emptyActionStyle}
+                  className={inboxCss['emptyAction']}
                   onClick={() => {
                     setQuery('');
                     resetSelection();
@@ -1144,10 +1169,10 @@ export function TodoInboxPage({
                 <TicketBadge ticket={work?.externalTicketKey ? work : todo} />
               </span>
               <div className="ib-buttons">
-                <button onClick={() => setContext(true)} title="工作上下文">
+                <Button variant="rimless" embedded onClick={() => setContext(true)} title="工作上下文">
                   <House size={12} />
                   工作上下文
-                </button>
+                </Button>
                 {pr?.url && <PullRequestLink href={pr.url}>PR {pr.number ? '#' + pr.number : ''} ↗</PullRequestLink>}
                 {feishuUrl ? (
                   <a href={feishuUrl} target="_blank" rel="noreferrer">
@@ -1155,10 +1180,10 @@ export function TodoInboxPage({
                   </a>
                 ) : (
                   chat && (
-                    <button onClick={() => setContext(true)} title="查看关联的飞书渠道">
+                    <Button variant="rimless" embedded onClick={() => setContext(true)} title="查看关联的飞书渠道">
                       <MessageSquare size={12} />
                       飞书
-                    </button>
+                    </Button>
                   )
                 )}
                 {ticketLink ? (
@@ -1168,23 +1193,31 @@ export function TodoInboxPage({
                   </a>
                 ) : (
                   ticket && (
-                    <button onClick={() => setContext(true)} title="查看关联工单">
+                    <Button variant="rimless" embedded onClick={() => setContext(true)} title="查看关联工单">
                       <GitBranch size={12} />
                       {ticketLabel}
-                    </button>
+                    </Button>
                   )
                 )}
                 <span className="ib-nav">
-                  <button aria-label="上一项" disabled={busy || !!conflict || !index} onClick={() => choose(index - 1)}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    aria-label="上一项"
+                    disabled={busy || !!conflict || !index}
+                    onClick={() => choose(index - 1)}
+                  >
                     <ChevronDown size={14} style={{ transform: 'rotate(180deg)' }} />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="rimless"
+                    embedded
                     aria-label="下一项"
                     disabled={busy || !!conflict || index === activeList.length - 1}
                     onClick={() => choose(index + 1)}
                   >
                     <ChevronDown size={14} />
-                  </button>
+                  </Button>
                 </span>
               </div>
             </header>
@@ -1195,14 +1228,16 @@ export function TodoInboxPage({
                     该待办已由 {conflict.resolvedByName ?? '其他成员'}{' '}
                     {conflict.resolvedChannel ? '在 ' + TODO_CHANNEL_LABELS[conflict.resolvedChannel] + ' ' : ''}
                     处理，已切换为只读
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       onClick={() => {
                         if (visible.length) choosePending(lastPosition.current % visible.length);
                         else resetSelection();
                       }}
                     >
                       {visible.length ? '下一条待办 →' : '返回收件箱'}
-                    </button>
+                    </Button>
                   </div>
                 )}
                 <div className="ib-line ib-title">
@@ -1387,7 +1422,9 @@ export function TodoInboxPage({
                       />
                       {allowed(todo) ? (
                         <div className="ib-decision-actions">
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             ref={submitRef}
                             className="ib-submit"
                             disabled={!canSubmit}
@@ -1402,14 +1439,16 @@ export function TodoInboxPage({
                             }}
                           >
                             {busy ? '正在提交…' : '↑ 提交回答并继续'} <kbd>⌘↵</kbd>
-                          </button>
+                          </Button>
                           {onOpenWork && (work || evidence || routeToChat) && (
-                            <button
+                            <Button
+                              variant="rimless"
+                              embedded
                               className="ib-detail-link"
                               onClick={() => onOpenWork(todo.workId, routeToChat ? 'executions' : undefined)}
                             >
                               {routeToChat ? '打开执行终端对话 ↗' : '查看工作详情 ↗'}
-                            </button>
+                            </Button>
                           )}
                         </div>
                       ) : (
@@ -1485,7 +1524,7 @@ export function TodoInboxPage({
               {filtered && (
                 <Button
                   size="sm"
-                  style={emptyActionStyle}
+                  className={inboxCss['emptyAction']}
                   onClick={() => {
                     setFilter('全部');
                     setUrgentOnly(false);
@@ -1497,17 +1536,12 @@ export function TodoInboxPage({
                 </Button>
               )}
               {cleared && recent.length > 0 && (
-                <Button size="sm" style={emptyActionStyle} onClick={() => viewHistory(0)}>
+                <Button size="sm" className={inboxCss['emptyAction']} onClick={() => viewHistory(0)}>
                   查看最近已处理记录
                 </Button>
               )}
               {cleared && onReload && (
-                <Button
-                  size="sm"
-                  style={{ ...emptyActionStyle, backgroundColor: 'var(--fasrun-brand-500)' }}
-                  variant="primary"
-                  onClick={onReload}
-                >
+                <Button size="sm" className={inboxCss['emptyAction']} variant="primary" onClick={onReload}>
                   重新加载待办
                 </Button>
               )}
@@ -1579,8 +1613,9 @@ function Choices({
               key={option.id}
               className={'opt-card' + (option.id === selected ? ' selected' : '')}
             >
-              <input
-                type="radio"
+              <Radio
+                labelled
+
                 name={(inDrawer ? 'drawer-opt-' : 'todo-opt-') + todo.id}
                 value={option.id}
                 checked={option.id === selected}
@@ -1606,7 +1641,8 @@ function Choices({
       )}
       {editable && (card.allowFreeTextAnswer || card.options.find((o) => o.id === selected)?.requireNote) && (
         <div className="note-wrap">
-          <textarea
+          <Textarea
+            embedded
             rows={3}
             ref={input}
             onFocus={() => setShowPhrases(true)}
@@ -1622,7 +1658,9 @@ function Choices({
           {showPhrases && (
             <div className="quick-phrases">
               {phrases.map((text) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={text}
                   className="qp-chip"
                   onClick={() => {
@@ -1631,7 +1669,7 @@ function Choices({
                   }}
                 >
                   {text}
-                </button>
+                </Button>
               ))}
             </div>
           )}

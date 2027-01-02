@@ -1,4 +1,25 @@
-import { Input, ExecutionSpinner, WorkDetailLink } from '@fasrun/ui';
+import {
+  Button,
+  Checkbox,
+  Textarea,
+  Input,
+  ExecutionSpinner,
+  WorkDetailLink,
+  ArrowRight,
+  AlertTriangle,
+  PenLine,
+  Pause,
+  Play,
+  Info,
+  MessageSquare,
+  SlideOverDrawer,
+  Dialog,
+  ArrowLeft,
+  Check,
+  Copy,
+  ProviderLogo,
+  Select,
+} from '@fasrun/ui';
 import {
   DEFAULT_CONCURRENCY_LIMITS,
   MemberLabelsSchema,
@@ -16,22 +37,6 @@ import { JoinContent } from './JoinDrawer.js';
 import { UpgradeGuide, VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MachineIcon, systemName, machineStatus, Heartbeat } from './MachinePresentation.js';
-import {
-  ArrowRight,
-  AlertTriangle,
-  PenLine,
-  Pause,
-  Play,
-  Info,
-  MessageSquare,
-  SlideOverDrawer,
-  Dialog,
-  ArrowLeft,
-  Check,
-  Copy,
-  ProviderLogo,
-  Select,
-} from '@fasrun/ui';
 import type {
   MemberMachinesPageProps as Options,
   MemberMachineItem as Node,
@@ -46,10 +51,10 @@ function Command({ text, copied, onCopy }: { text: string; copied: boolean; onCo
   return (
     <div className="cmd-block">
       <code>{text}</code>
-      <button type="button" className="cmd-copy-btn" onClick={onCopy}>
+      <Button variant="rimless" embedded type="button" className="cmd-copy-btn" onClick={onCopy}>
         {copied ? <Check size={13} strokeWidth={2.4} /> : <Copy size={12} />}
         <span>{copied ? '已复制' : '复制'}</span>
-      </button>
+      </Button>
     </div>
   );
 }
@@ -89,7 +94,9 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
     if (!load) return '尚未接入执行记录';
     if (failed)
       return (
-        <button
+        <Button
+          variant="rimless"
+          embedded
           className="btn btn-secondary"
           onClick={() => {
             error(false);
@@ -97,7 +104,7 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
           }}
         >
           加载失败，重新加载
-        </button>
+        </Button>
       );
     if (!rows) return '正在加载…';
     if (!items.length) return <span className="join-hint">暂无可见执行记录</span>;
@@ -181,9 +188,9 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
         <div className="d-card-head">
           <h3 className="d-card-title">当前执行 {node.activeRuns ?? current.length}</h3>
           {showAll ? (
-            <button className="node-link" onClick={showAll}>
+            <Button variant="rimless" embedded className="node-link" onClick={showAll}>
               查看全部执行记录 <ArrowRight size={13} />
-            </button>
+            </Button>
           ) : (
             <span className="join-hint">最大并发 {node.maxConcurrency ?? '—'}</span>
           )}
@@ -566,7 +573,9 @@ export function MachineDrawer({
       actions={
         editing &&
         !selection.edit && (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="btn btn-ghost btn-sm"
             onClick={() => {
               back(true);
@@ -576,14 +585,16 @@ export function MachineDrawer({
           >
             <ArrowLeft size={14} />
             返回详情
-          </button>
+          </Button>
         )
       }
     >
       {!editing && (
         <div className="drawer-tabs">
           {['概览与执行器模型', '当前与最近执行', '版本、mTLS 与安全边界'].map((v, i) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={v}
               aria-pressed={tab === i}
               className={'drawer-tab' + (tab === i ? ' active' : '')}
@@ -596,7 +607,7 @@ export function MachineDrawer({
                   {n.activeRuns ?? 0}
                 </span>
               )}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -614,9 +625,9 @@ export function MachineDrawer({
                   {target ? '推荐版本 ' + target : '兼容版本'}。
                 </span>
                 <div className="upgrade-actions">
-                  <button className="btn btn-xs btn-secondary" onClick={() => select(2)}>
+                  <Button variant="rimless" embedded className="btn btn-xs btn-secondary" onClick={() => select(2)}>
                     查看升级命令
-                  </button>
+                  </Button>
                   <VerifyUpgrade node={n} options={options} />
                 </div>
               </section>
@@ -646,17 +657,24 @@ export function MachineDrawer({
                       placeholder="m4"
                       onChange={(e) => setLabels(labels.map((pair, j) => (i === j ? [key, e.target.value] : pair)))}
                     />
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className="btn btn-secondary btn-xs"
                       onClick={() => setLabels(labels.filter((_, j) => i !== j))}
                     >
                       删除
-                    </button>
+                    </Button>
                   </div>
                 ))}
-                <button className="btn btn-secondary btn-xs" onClick={() => setLabels([...labels, ['', '']])}>
+                <Button
+                  variant="rimless"
+                  embedded
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => setLabels([...labels, ['', '']])}
+                >
                   添加标签
-                </button>
+                </Button>
                 {!validLabels && (
                   <p role="alert">
                     请填写唯一的非保留键和标签值。键限小写字母、数字、点、下划线及连字符，禁止填写凭据。
@@ -709,9 +727,9 @@ export function MachineDrawer({
                   <h3 className="d-card-title">服务的团队</h3>
                   {editAllowed && (
                     <div className="k-row">
-                      <button className="node-link" onClick={startEditing}>
+                      <Button variant="rimless" embedded className="node-link" onClick={startEditing}>
                         修改
-                      </button>
+                      </Button>
                       <span className="join-hint">签发人可改</span>
                     </div>
                   )}
@@ -743,8 +761,9 @@ export function MachineDrawer({
                         key={t.teamId}
                         className={'team-check-chip' + (teams.includes(t.teamId) ? ' checked' : '')}
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                          labelled
+
                           checked={teams.includes(t.teamId)}
                           disabled={busy}
                           onChange={(e) =>
@@ -763,8 +782,9 @@ export function MachineDrawer({
               <div className="model-mode-group">
                 {(['personal_subscription', 'team_api'] as const).map((mode, i) => (
                   <label key={mode} className="model-mode-row">
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      labelled
+
                       role="switch"
                       checked={modes.includes(mode)}
                       aria-label={i ? '团队 API' : '个人订阅（本机）'}
@@ -824,24 +844,38 @@ export function MachineDrawer({
       <footer className="drawer-footer">
         <span>
           {!editing && editAllowed && options.onSave && n.canConfigure !== false && (
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void submit(false, !n.paused)}>
+            <Button
+              variant="rimless"
+              embedded
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() => void submit(false, !n.paused)}
+            >
               {n.paused && <span>{active ? '排空中 · ' : '已暂停接单 · '}</span>}
               {n.paused ? <Play size={14} /> : <Pause size={14} />}
               {n.paused ? '恢复接收新执行' : '暂停接收新执行'}
-            </button>
+            </Button>
           )}
           {editing && options.onRemove && (
-            <button className="btn btn-danger-soft btn-sm" disabled={busy} onClick={() => confirm('remove')}>
+            <Button
+              variant="rimless"
+              embedded
+              className="btn btn-danger-soft btn-sm"
+              disabled={busy}
+              onClick={() => confirm('remove')}
+            >
               解绑并移除
-            </button>
+            </Button>
           )}
         </span>
         <div className="k-row">
-          <button disabled={busy} className="btn btn-secondary btn-sm" onClick={cancel}>
+          <Button variant="rimless" embedded disabled={busy} className="btn btn-secondary btn-sm" onClick={cancel}>
             {editing ? '取消' : '关闭'}
-          </button>
+          </Button>
           {editing ? (
-            <button
+            <Button
+              variant="primary"
+              embedded
               className="btn btn-primary btn-sm"
               disabled={
                 busy ||
@@ -856,13 +890,19 @@ export function MachineDrawer({
             >
               <Check size={14} />
               保存配置
-            </button>
+            </Button>
           ) : (
             editAllowed && (
-              <button className="btn btn-primary btn-sm" disabled={busy} onClick={startEditing}>
+              <Button
+                variant="primary"
+                embedded
+                className="btn btn-primary btn-sm"
+                disabled={busy}
+                onClick={startEditing}
+              >
                 <PenLine size={14} />
                 编辑配置
-              </button>
+              </Button>
             )
           )}
         </div>
@@ -875,25 +915,35 @@ export function MachineDrawer({
           onClose={() => confirm(undefined)}
           footer={
             <>
-              <button className="btn btn-secondary" disabled={busy} onClick={() => confirm(undefined)}>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => confirm(undefined)}
+              >
                 取消
-              </button>
+              </Button>
               {modal === 'remove' && active && !n.paused && options.onSave && (
-                <button
+                <Button
+                  variant="primary"
+                  embedded
                   disabled={busy || n.canConfigure === false}
                   className="btn btn-primary"
                   onClick={() => void submit(false, true)}
                 >
                   先暂停排空 (Drain)
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-danger-soft"
                 disabled={busy || (modal === 'remove' && (active || !reason.trim() || invalidReason))}
                 onClick={() => (modal === 'remove' ? void submit(true) : exit())}
               >
                 {modal === 'remove' ? '确认解绑移除' : '放弃修改'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -912,7 +962,8 @@ export function MachineDrawer({
                   <strong>证书吊销不可逆，重新接入需要再次授权。历史执行记录将保留。</strong>
                   <label>
                     吊销原因（必填，1–500 字）
-                    <textarea
+                    <Textarea
+                      embedded
                       className="textarea"
                       maxLength={500}
                       required
@@ -923,9 +974,15 @@ export function MachineDrawer({
                   <div className="pool-tags">
                     {invalidReason && <span role="alert">请勿填写本机凭据路径。</span>}
                     {['设备退役', '人员交接', '证书轮换', '设备丢失'].map((value) => (
-                      <button key={value} className="btn btn-secondary btn-xs" onClick={() => setReason(value)}>
+                      <Button
+                        variant="rimless"
+                        embedded
+                        key={value}
+                        className="btn btn-secondary btn-xs"
+                        onClick={() => setReason(value)}
+                      >
                         {value}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </>

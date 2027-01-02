@@ -1,4 +1,9 @@
+import livingSpecsCss from './LivingSpecs.module.css';
 import {
+  Button,
+  Radio,
+  Textarea,
+  DataTable,
   Input,
   Dialog,
   SlideOverDrawer,
@@ -7,15 +12,6 @@ import {
   PageCreateAction,
   WorkDetailLink,
   WorkNavigation,
-} from '@fasrun/ui';
-import { FindingCard } from './FailureCard.js';
-import { traceGaps } from './trace-gaps.js';
-import { SpecPager, useSpecPagination } from './SpecPager.js';
-import { Archive, Changes, Editor, changeStatus } from './Lifecycle.js';
-// B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
-import {
   AlertTriangle,
   ChevronDown,
   CircleAlert,
@@ -27,11 +23,17 @@ import {
   Plus,
   Select,
 } from '@fasrun/ui';
+import { FindingCard } from './FailureCard.js';
+import { traceGaps } from './trace-gaps.js';
+import { SpecPager, useSpecPagination } from './SpecPager.js';
+import { Archive, Changes, Editor, changeStatus } from './Lifecycle.js';
+// B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
 import type { SpecDriftFindingView, SpecRequirementItem, SpecWebActions, SpecWebStateSnapshot } from './types.js';
 
 import { RepositoryExplorer } from './RepositoryExplorer.js';
 import type { RepositorySpecsProps, SpecNavigation } from './types.js';
-import { livingSpecsStyles } from './living-specs-styles.js';
 import { SpecInspector, type InspectorTab } from './SpecInspector.js';
 
 export interface CurrentSpecsPageProps extends SpecNavigation {
@@ -114,18 +116,20 @@ function DriftPrompt({
       }}
       footer={
         <>
-          <button className="btn btn-outline btn-sm" disabled={saving} onClick={close}>
+          <Button variant="rimless" embedded className="btn btn-outline btn-sm" disabled={saving} onClick={close}>
             取消
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="primary"
+            embedded
             className="btn btn-primary btn-sm"
             data-testid={'drift-confirm-submit-' + d.id}
             disabled={saving || actions.busy || (dismiss ? notes.trim().length < 10 : !title.trim())}
             onClick={() => void save()}
           >
             {dismiss ? '确认忽略' : '确认发起'}
-          </button>
+          </Button>
         </>
       }
     >
@@ -153,7 +157,7 @@ function DriftPrompt({
                 ] as const
               ).map(([key, text]) => (
                 <label key={key}>
-                  <input type="radio" name="direction" checked={direction === key} onChange={() => setDirection(key)} />
+                  <Radio labelled name="direction" checked={direction === key} onChange={() => setDirection(key)} />
                   {text}
                 </label>
               ))}
@@ -166,7 +170,8 @@ function DriftPrompt({
         )}
         <label>
           {dismiss ? '忽略理由（至少 10 字）' : '补充说明（可选）'}
-          <textarea
+          <Textarea
+            embedded
             className="textarea field-input"
             maxLength={dismiss ? 2000 : 1000}
             value={notes}
@@ -216,7 +221,9 @@ function DriftDetails({
     <div className="drift-strip-body">
       <div className="dp-head-right">
         {Object.entries({ '': '全部', ...DRIFT_SOURCE_LABELS, dismissed: '已忽略' }).map(([kind, label]) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             key={kind}
             className={'df-pill' + (source === kind ? ' active' : '')}
             aria-pressed={source === kind}
@@ -226,12 +233,18 @@ function DriftDetails({
             }}
           >
             {label} <span className="tabular">{drifts.filter((d) => matches(kind, d)).length}</span>
-          </button>
+          </Button>
         ))}
         {actions.scan && canCreateFixWork && drifts.some((d) => d.status === 'open') && (
-          <button className="btn btn-primary btn-xs" disabled={actions.busy} onClick={actions.scan}>
+          <Button
+            variant="primary"
+            embedded
+            className="btn btn-primary btn-xs"
+            disabled={actions.busy}
+            onClick={actions.scan}
+          >
             执行漂移核对
-          </button>
+          </Button>
         )}
       </div>
       {!visible.length && (
@@ -258,28 +271,30 @@ function DriftDetails({
                 <code title={d.id}>{d.driftCode}</code> {d.title}
               </span>
               {target ? (
-                <button className="locate-link" onClick={() => locate(specKey(target))}>
+                <Button variant="rimless" embedded className="locate-link" onClick={() => locate(specKey(target))}>
                   定位至 {target.id} ↓
-                </button>
+                </Button>
               ) : (
                 <span className="drift-item-meta">{d.repo}</span>
               )}
             </div>
             <div className="drift-item-actions">
-              <button className="btn btn-xs btn-secondary" onClick={() => showEvidence(d)}>
+              <Button variant="rimless" embedded className="btn btn-xs btn-secondary" onClick={() => showEvidence(d)}>
                 {d.sourceKind === 'untracked_spec_change' && d.evidence?.commitSha ? '查看提交' : '查看差异'}
-              </button>
+              </Button>
               <div className="dr-right">
                 {open ? (
                   canCreateFixWork && (
-                    <button
+                    <Button
+                      variant="primary"
+                      embedded
                       className="btn btn-primary btn-xs"
                       data-testid={'drift-start-fix-' + d.id}
                       aria-expanded={confirm === d.id}
                       onClick={() => setConfirm(d.id)}
                     >
                       <Plus size={14} /> 发起工作修正
-                    </button>
+                    </Button>
                   )
                 ) : d.status === 'work_created' && d.fixWorkKey ? (
                   <WorkDetailLink
@@ -295,18 +310,26 @@ function DriftDetails({
                   </span>
                 )}
                 {open && canCreateFixWork && actions.dismissDrift && (
-                  <button className="btn btn-outline btn-xs" disabled={actions.busy} onClick={() => setDismiss(d.id)}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className="btn btn-outline btn-xs"
+                    disabled={actions.busy}
+                    onClick={() => setDismiss(d.id)}
+                  >
                     标记忽略
-                  </button>
+                  </Button>
                 )}
                 {d.status === 'dismissed' && canCreateFixWork && actions.reopenDrift && (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="btn btn-outline btn-xs"
                     disabled={actions.busy}
                     onClick={() => void actions.reopenDrift!(d.id).catch(() => undefined)}
                   >
                     重新激活
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -413,8 +436,11 @@ export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsP
   }, []);
   return (
     <WorkNavigation.Provider value={props.onOpenWork}>
-      <div ref={root} className="living-specs fr-list-page" data-testid="page-current-specs">
-        <style>{livingSpecsStyles}</style>
+      <div
+        ref={root}
+        className={['living-specs fr-list-page', livingSpecsCss['page']].join(' ')}
+        data-testid="page-current-specs"
+      >
         {'source' in props ? (
           <RepositoryExplorer
             key={props.orgId}
@@ -676,7 +702,9 @@ function SpecsContent({
         tabs={
           <div className="page-tabs-nav spec-tabs" role="tablist" aria-label="规格视图">
             {labels.map((l, i) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={l}
                 className={'page-tab-btn ' + (view === i ? 'active' : '')}
                 id={tabs + i}
@@ -701,7 +729,7 @@ function SpecsContent({
               >
                 {l}
                 <span>{counts[i]}</span>
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -709,7 +737,9 @@ function SpecsContent({
           <>
             {switcher}
             {!hasPending && drifts.some((d) => d.status === 'dismissed') && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="df-pill"
                 onClick={() => {
                   setView(0);
@@ -718,10 +748,12 @@ function SpecsContent({
                 }}
               >
                 已忽略 {drifts.filter((d) => d.status === 'dismissed').length}
-              </button>
+              </Button>
             )}
             {hasPending && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="header-status-pill has-warn"
                 aria-expanded={view === 0 && expanded}
@@ -732,7 +764,7 @@ function SpecsContent({
                   <ShieldAlert size={15} aria-hidden="true" />
                 </span>
                 <span>漂移提示 {pending.length} 条</span>
-              </button>
+              </Button>
             )}
           </>
         }
@@ -740,10 +772,10 @@ function SpecsContent({
           submit && (
             <>
               <PageCreateAction label="新增规格" onClick={addSpec} />
-              <button className="btn btn-primary" onClick={addSpec}>
+              <Button variant="primary" embedded className="btn btn-primary" onClick={addSpec}>
                 <Plus size={14} strokeWidth={2.3} aria-hidden="true" />
                 <span>新增规格</span>
-              </button>
+              </Button>
             </>
           )
         }
@@ -812,18 +844,30 @@ function SpecsContent({
                 <div className="drift-strip-head">
                   <div className="drift-strip-title">
                     <AlertTriangle size={14} />
-                    <button data-testid="specs-open-drift-count" aria-expanded={expanded} onClick={toggleDrifts}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      data-testid="specs-open-drift-count"
+                      aria-expanded={expanded}
+                      onClick={toggleDrifts}
+                    >
                       漂移提示 {pending.length} 条
-                    </button>
+                    </Button>
                     {!checked && <span className="pill pill-amber">未核对（—）</span>}
                     <span className="drift-strip-note">
                       来源：追溯、绕过规格的修改、定期核对 · 提示经人确认后才成为工作，agent 不自动修改规格或代码
                     </span>
                   </div>
-                  <button className="btn btn-xs btn-ghost" aria-expanded={expanded} onClick={toggleDrifts}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    className="btn btn-xs btn-ghost"
+                    aria-expanded={expanded}
+                    onClick={toggleDrifts}
+                  >
                     <span>{expanded ? '收起' : '展开'}</span>
                     <ChevronDown size={13} aria-hidden="true" />
-                  </button>
+                  </Button>
                 </div>
                 {expanded && panel}
               </section>
@@ -845,15 +889,17 @@ function SpecsContent({
                   <FindingCard finding={evidence} branch={state.branch ?? '默认分支'} />
                 </div>
                 <div className="drawer-footer">
-                  <button className="btn btn-outline" onClick={() => setEvidence(undefined)}>
+                  <Button variant="rimless" embedded className="btn btn-outline" onClick={() => setEvidence(undefined)}>
                     关闭
-                  </button>
+                  </Button>
                   {submit &&
                     evidence.sourceKind === 'missing_test_trace' &&
                     requirements.some(
                       (r) => r.capability === evidence.capability && r.id === evidence.requirementId,
                     ) && (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="btn btn-outline"
                         onClick={() => {
                           const match = requirements.find(
@@ -865,10 +911,12 @@ function SpecsContent({
                         }}
                       >
                         前往绑定 TC-*
-                      </button>
+                      </Button>
                     )}
                   {canCreateFixWork && evidence.status === 'open' && (
-                    <button
+                    <Button
+                      variant="primary"
+                      embedded
                       className="btn btn-primary"
                       onClick={() => {
                         drift(evidence);
@@ -876,7 +924,7 @@ function SpecsContent({
                       }}
                     >
                       发起工作修正
-                    </button>
+                    </Button>
                   )}
                 </div>
               </SlideOverDrawer>
@@ -891,7 +939,13 @@ function SpecsContent({
                 </div>
                 <div className="tree-pane-body">
                   <div className="repo-group">
-                    <button className="repo-header-row" aria-expanded={treeOpen} onClick={() => setTreeOpen(!treeOpen)}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      className="repo-header-row"
+                      aria-expanded={treeOpen}
+                      onClick={() => setTreeOpen(!treeOpen)}
+                    >
                       <span className="repo-header-left">
                         <ChevronDown className="repo-toggle" size={13} aria-hidden="true" />
                         <GitBranch size={14} aria-hidden="true" />
@@ -900,12 +954,14 @@ function SpecsContent({
                         </span>
                       </span>
                       <span className="repo-total tabular">{items.length}</span>
-                    </button>
+                    </Button>
                     {treeOpen &&
                       [...domains].map(([id, name]) => {
                         const list = groups.get(id) ?? [];
                         return (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             data-testid={'cap-filter-' + id}
                             key={id}
                             aria-pressed={domain === id}
@@ -930,7 +986,7 @@ function SpecsContent({
                               )}
                               <span className="tabular">{list.length}</span>
                             </span>
-                          </button>
+                          </Button>
                         );
                       })}
                   </div>
@@ -938,7 +994,9 @@ function SpecsContent({
                     repositories
                       ?.filter((r) => r.repo !== state.repo)
                       .map((r) => (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           key={r.repo}
                           className="repo-header-row repo-collapsed"
                           aria-expanded={false}
@@ -952,7 +1010,7 @@ function SpecsContent({
                             </span>
                           </span>
                           <span className="repo-total tabular">{r.requirementCount}</span>
-                        </button>
+                        </Button>
                       ))}
                 </div>
                 <div className="tree-pane-foot">
@@ -968,13 +1026,15 @@ function SpecsContent({
                           : '暂无场景'}
                     </span>
                     {hasPending ? (
-                      <button className="locate-link" onClick={() => drift()}>
+                      <Button variant="rimless" embedded className="locate-link" onClick={() => drift()}>
                         查看漂移提示
-                      </button>
+                      </Button>
                     ) : (
                       <>
                         {drifts.length > 0 && (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className="locate-link"
                             onClick={() => {
                               setSource('');
@@ -982,10 +1042,12 @@ function SpecsContent({
                             }}
                           >
                             查看记录
-                          </button>
+                          </Button>
                         )}
                         {actions.scan && canCreateFixWork && (
-                          <button
+                          <Button
+                            variant="rimless"
+                            embedded
                             className="locate-link"
                             disabled={actions.busy}
                             onClick={() => {
@@ -995,15 +1057,15 @@ function SpecsContent({
                             }}
                           >
                             执行漂移核对
-                          </button>
+                          </Button>
                         )}
                       </>
                     )}
                   </div>
                   {!checked && state.repo && onOpenRepo && (
-                    <button className="locate-link" onClick={() => onOpenRepo(state.repo!)}>
+                    <Button variant="rimless" embedded className="locate-link" onClick={() => onOpenRepo(state.repo!)}>
                       前往仓库同步 ↗
-                    </button>
+                    </Button>
                   )}
                 </div>
               </aside>
@@ -1011,7 +1073,9 @@ function SpecsContent({
                 <div className="table-toolbar fr-list-filter-row">
                   <div className="fr-list-filter-tabs" role="group" aria-label="规格状态筛选">
                     {filters.map((label, i) => (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         key={label}
                         type="button"
                         aria-pressed={filter === i}
@@ -1022,7 +1086,7 @@ function SpecsContent({
                       >
                         {label}
                         <span>{visible.filter((v) => v.match[i]).length}</span>
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   <div className="page-tabs-meta kpi-grid">
@@ -1036,23 +1100,27 @@ function SpecsContent({
                         主干 {ci}
                       </span>
                     ) : (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="inline-stat-btn ok tabular"
                         title="筛选当前仓库主干全部通过的规格"
                         onClick={() => quick(3)}
                       >
                         <span className="st-dot ok" />
                         主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className="inline-stat-btn err tabular"
                       title="筛选当前仓库失败或异常的规格"
                       onClick={() => quick(1)}
                     >
                       <span className="st-dot fail" />
                       失败/异常 {items.filter((i) => i.issue).length}
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <div
@@ -1062,7 +1130,7 @@ function SpecsContent({
                   role="region"
                   aria-label="规格需求列表"
                 >
-                  <table className="spec-table">
+                  <DataTable className="spec-table">
                     <thead>
                       <tr>
                         {['需求与规格', '所属能力', '场景与用例追溯', '主干状态', '进行中变更 / 失败项', '操作'].map(
@@ -1100,14 +1168,16 @@ function SpecsContent({
                                   {item.icon === 'fail' ? <CircleAlert size={15} /> : <FileText size={15} />}
                                 </div>
                                 <div className="req-main-text">
-                                  <button className="sc-title-btn req-line-1">
+                                  <Button variant="rimless" embedded className="sc-title-btn req-line-1">
                                     <span className="req-code mono">{r.id}</span>
                                     <span className="req-name" title={r.title}>
                                       {r.title}
                                     </span>
-                                  </button>
+                                  </Button>
                                   {change?.request && (
-                                    <button
+                                    <Button
+                                      variant="rimless"
+                                      embedded
                                       className="tag-changing"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1115,7 +1185,7 @@ function SpecsContent({
                                       }}
                                     >
                                       {change.workKey ?? '—'} {operations[change.request.operation]}
-                                    </button>
+                                    </Button>
                                   )}
                                   <span
                                     className="req-line-2"
@@ -1130,7 +1200,9 @@ function SpecsContent({
                               <span className="cap-badge-cell">{r.capabilityLabel}</span>
                             </td>
                             <td>
-                              <button
+                              <Button
+                                variant="rimless"
+                                embedded
                                 className="scene-cell"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1145,7 +1217,7 @@ function SpecsContent({
                                     {file?.split('/').pop() ?? '未绑定单测'}
                                   </span>
                                 )}
-                              </button>
+                              </Button>
                             </td>
                             <td>
                               <span className={'status-inline ' + tone} title={workflow ? ciTitle : undefined}>
@@ -1164,7 +1236,9 @@ function SpecsContent({
                               <div className="delta-cell">
                                 {issue ? (
                                   <>
-                                    <button
+                                    <Button
+                                      variant="rimless"
+                                      embedded
                                       className="delta-fail-note"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1172,7 +1246,7 @@ function SpecsContent({
                                       }}
                                     >
                                       <AlertTriangle size={14} /> {item.issueCount} 项失败/异常
-                                    </button>
+                                    </Button>
                                     {item.scenario && (
                                       <span className="delta-scenario" title={item.scenario}>
                                         {item.scenario}
@@ -1180,7 +1254,9 @@ function SpecsContent({
                                     )}
                                   </>
                                 ) : change ? (
-                                  <button
+                                  <Button
+                                    variant="rimless"
+                                    embedded
                                     className="pill pill-blue mono"
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -1188,7 +1264,7 @@ function SpecsContent({
                                     }}
                                   >
                                     {change.workKey ?? '—'}
-                                  </button>
+                                  </Button>
                                 ) : (
                                   !item.fixing && '—'
                                 )}
@@ -1198,7 +1274,9 @@ function SpecsContent({
                             <td>
                               <div className="row-actions-cell">
                                 {submit && (
-                                  <button
+                                  <Button
+                                    variant="rimless"
+                                    embedded
                                     className="text-action-btn"
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -1206,9 +1284,11 @@ function SpecsContent({
                                     }}
                                   >
                                     编辑
-                                  </button>
+                                  </Button>
                                 )}
-                                <button
+                                <Button
+                                  variant="rimless"
+                                  embedded
                                   className="btn btn-outline btn-xs"
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -1216,14 +1296,14 @@ function SpecsContent({
                                   }}
                                 >
                                   {issue ? '查看异常' : '详情'}
-                                </button>
+                                </Button>
                               </div>
                             </td>
                           </tr>
                         );
                       })}
                     </tbody>
-                  </table>
+                  </DataTable>
                   {!ordered.length && (
                     <div className="empty">{items.length ? '未找到匹配的规格需求' : '暂无现行规格'}</div>
                   )}

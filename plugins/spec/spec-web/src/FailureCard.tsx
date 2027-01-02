@@ -1,6 +1,5 @@
-import { WorkDetailLink } from '@fasrun/ui';
+import { WorkDetailLink, AlertTriangle } from '@fasrun/ui';
 import type { ReactNode } from 'react';
-import { AlertTriangle } from '@fasrun/ui';
 import type { SpecDriftFindingView } from './types.js';
 
 export function FailureCard({

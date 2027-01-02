@@ -1,5 +1,6 @@
+import connectorsCss from './Connectors.module.css';
+import { Button, Plus, Plug, ShieldCheck, SlideOverDrawer, ConfirmDialog } from '@fasrun/ui';
 import { useState } from 'react';
-import { Plus, Plug, ShieldCheck, SlideOverDrawer, ConfirmDialog } from '@fasrun/ui';
 import { useManagementPage, type PageProps } from './management-page.js';
 import { ClientForm, groups } from './ConnectorForms.js';
 import { PlatformIcon } from './PlatformIcon.js';
@@ -34,7 +35,7 @@ function AccessWorkspace(props: OpenAccessProps) {
   );
 
   return (
-    <div className="c9" data-testid="page-admin-open-access">
+    <div className={['c9', connectorsCss['page']].join(' ')} data-testid="page-admin-open-access">
       {chrome}
       <header className="page-header">
         <div className="page-title-group">
@@ -50,7 +51,9 @@ function AccessWorkspace(props: OpenAccessProps) {
         </div>
         <div className="page-actions" data-fasrun-page-actions="">
           {' '}
-          <button
+          <Button
+            variant="primary"
+            embedded
             className="btn btn-primary"
             type="button"
             disabled={busy || (!preview && !props.onRegisterMcpClient)}
@@ -58,7 +61,7 @@ function AccessWorkspace(props: OpenAccessProps) {
           >
             <Plus size={15} />
             {msg('预登记客户端')}
-          </button>
+          </Button>
         </div>
       </header>
       <div className="c9-workspace">
@@ -77,9 +80,9 @@ function AccessWorkspace(props: OpenAccessProps) {
             <div className="empty-state">
               <strong>{msg(clients.length ? '未找到匹配的 MCP 客户端' : '暂无预登记客户端。')}</strong>
               {!!clients.length && (
-                <button className="btn btn-secondary" onClick={reset}>
+                <Button variant="rimless" embedded className="btn btn-secondary" onClick={reset}>
                   {msg('重置筛选条件')}
-                </button>
+                </Button>
               )}
             </div>
           ) : (
@@ -120,7 +123,9 @@ function AccessWorkspace(props: OpenAccessProps) {
                     </div>
                   </div>
                   <div className="connector-actions">
-                    <button
+                    <Button
+                      variant="rimless"
+                      embedded
                       className={'btn btn-sm ' + (c.enabled ? 'btn-danger-outline' : 'btn-secondary')}
                       type="button"
                       data-testid={'c9-mcp-toggle-' + c.clientId}
@@ -128,7 +133,7 @@ function AccessWorkspace(props: OpenAccessProps) {
                       onClick={() => open({ toggle: c.id, enabled: c.enabled })}
                     >
                       {msg(c.enabled ? '停用客户端' : '重新启用')}
-                    </button>
+                    </Button>
                   </div>
                 </article>
               ))}

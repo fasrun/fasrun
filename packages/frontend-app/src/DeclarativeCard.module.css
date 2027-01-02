@@ -1,0 +1,24 @@
+@layer fasrun.page {
+  .card {
+    display: grid;
+    gap: var(--fasrun-space-3);
+    color: var(--fasrun-text-primary);
+  }
+  .card ul {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .card li,
+  .card header,
+  .card footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fasrun-space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+  .card footer {
+    justify-content: flex-start;
+  }
+}

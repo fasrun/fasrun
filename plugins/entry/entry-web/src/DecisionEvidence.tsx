@@ -1,6 +1,5 @@
+import { Button, PullRequestLink, ExecutionSpinner } from '@fasrun/ui';
 import { mergeGuardLabel, mergeDecisionLabel, type MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
-import { PullRequestLink } from '@fasrun/ui';
-import { ExecutionSpinner } from '@fasrun/ui';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -92,7 +91,10 @@ export function useInboxContext(todo: TodoItem | undefined, load: LoadWorkContex
       load && id && !current?.data ? (
         current ? (
           <div className="ib-notice" role="alert">
-            工作上下文加载失败 <button onClick={() => request((n) => n + 1)}>重试</button>
+            工作上下文加载失败{' '}
+            <Button variant="rimless" embedded onClick={() => request((n) => n + 1)}>
+              重试
+            </Button>
           </div>
         ) : (
           <small role="status">正在读取工作记录…</small>
@@ -205,19 +207,19 @@ export function DecisionEvidence({
       <div className="ib-line">
         <strong>{title}</strong>
         {page && onNavigate && (
-          <button type="button" onClick={() => onNavigate(page.path)}>
+          <Button variant="rimless" embedded type="button" onClick={() => onNavigate(page.path)}>
             {page.label} ↗
-          </button>
+          </Button>
         )}
         {review && onOpenMergeRules && (
-          <button type="button" onClick={onOpenMergeRules}>
+          <Button variant="rimless" embedded type="button" onClick={onOpenMergeRules}>
             自动合并规则 ↗
-          </button>
+          </Button>
         )}
         {open && (spec || review) && (
-          <button onClick={() => open(todo.workId, spec ? 'spec' : 'review')}>
+          <Button variant="rimless" embedded onClick={() => open(todo.workId, spec ? 'spec' : 'review')}>
             {spec ? '查看规格' : '查看评审'} ↗
-          </button>
+          </Button>
         )}
       </div>
       {(spec || review) && url && (

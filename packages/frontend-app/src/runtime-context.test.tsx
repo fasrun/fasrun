@@ -52,6 +52,9 @@ it('binds scoped cards to the current team, cancelling stale work and rejecting 
   try {
     await render('a');
     expect(rootEl.textContent).toContain('甲');
+    const card = rootEl.querySelector('.fr-live-card')!;
+    expect(card.classList.length).toBeGreaterThan(1);
+    expect(card.querySelector('style')).toBeNull();
     await render('b');
     expect(rootEl.textContent).toContain('乙');
     expect((read.mock.calls[0]![2] as AbortSignal).aborted).toBe(true);

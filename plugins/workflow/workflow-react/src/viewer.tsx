@@ -1,3 +1,4 @@
+import viewerCss from './Viewer.module.css';
 import {
   bodies,
   dependencies,
@@ -9,7 +10,6 @@ import {
 } from '@fasrun/plugin-workflow-common';
 import { Button, Tag, Empty, Alert, type TagColor } from '@fasrun/ui';
 import { ArrowRight, Box, GitBranch, GitFork, Repeat, RotateCw } from 'lucide-react';
-import { viewerStyles } from './viewer-styles.js';
 
 export const nodeTypes = {
   sub_workflow: '子流程',
@@ -66,8 +66,7 @@ export function WorkflowGraphViewer({ graph, statuses = {}, selectedId, onSelect
     graph.nodes.flatMap((n) => bodies(n).flatMap((body, i) => body.map((id) => [id, n.id + ' · ' + (i + 1)] as const))),
   );
   return (
-    <section className="wf-replay" aria-label="工作流拓扑">
-      <style>{viewerStyles}</style>
+    <section className={['wf-replay', viewerCss['viewer']].join(' ')} aria-label="工作流拓扑">
       <ol className="wf-layers" tabIndex={0} aria-label="按依赖分层的节点">
         {layers.map((layer, i) => (
           <li key={i}>
@@ -160,8 +159,7 @@ function Result({ node }: { node: WorkflowNodeExecution | SingleNodeDebugResult 
 }
 export function WorkflowRunInspector({ nodes, debugResult }: WorkflowRunInspectorProps) {
   return (
-    <section className="wf-replay" aria-label="工作流运行详情">
-      <style>{viewerStyles}</style>
+    <section className={['wf-replay', viewerCss['viewer']].join(' ')} aria-label="工作流运行详情">
       {nodes.length ? (
         <ol className="wf-track" aria-label="节点执行时间线">
           {nodes.map((node, i) => (

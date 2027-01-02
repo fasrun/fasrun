@@ -10,7 +10,7 @@ export function PullRequestLink({ children, ...props }: ComponentProps<'a'>) {
         display: 'inline-flex',
         alignItems: 'center',
         gap: 4,
-        color: 'var(--fasrun-color-success)',
+        color: 'var(--fasrun-color-success-text)',
         whiteSpace: 'nowrap',
         ...props.style,
       }}

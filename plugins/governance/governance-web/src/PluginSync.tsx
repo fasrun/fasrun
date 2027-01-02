@@ -1,5 +1,5 @@
+import { Select, Button } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button } from '@fasrun/ui';
 import type { AdminPluginsPageProps } from './AdminPluginsPage.js';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 export const syncPlugin = (name: string) =>
@@ -51,7 +51,8 @@ export function PluginSync({
   return (
     <>
       {teams && (
-        <select
+        <Select
+          native
           aria-label="同步团队"
           disabled={disabled || busy}
           value={teamId}
@@ -65,7 +66,7 @@ export function PluginSync({
               {t.name}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       <Button size="sm" disabled={disabled || busy} onClick={() => void run()}>
         {busy ? '同步中…' : '立即同步'}

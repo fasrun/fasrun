@@ -1,3 +1,4 @@
+import { Button } from '@fasrun/ui';
 import { useId } from 'react';
 import type { ExperimentRun, ExperimentAttempt } from '@fasrun/plugin-workflow-common';
 
@@ -61,7 +62,9 @@ export function RatchetChart({ rows, selected, run, choose, heat }: Props) {
       </div>
       <div className={heat ? 'ar-heat' : 'ar-pills'} aria-label={heat ? '百轮夜间热力矩阵' : '尝试轮次'}>
         {rows.map((a) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             key={a.id}
             title={'#' + a.attemptNo + ' · ' + states[a.status] + ' · ' + metric(a.metricValue, unit)}
@@ -71,7 +74,7 @@ export function RatchetChart({ rows, selected, run, choose, heat }: Props) {
             onClick={() => choose(a.attemptNo)}
           >
             {heat ? '' : '#' + a.attemptNo}
-          </button>
+          </Button>
         ))}
         {!heat &&
           run.activeBranches

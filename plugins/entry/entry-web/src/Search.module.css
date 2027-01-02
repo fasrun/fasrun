@@ -1,0 +1,293 @@
+@layer fasrun.page {
+  .page {
+    container: advanced-search / inline-size;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+    color: var(--fasrun-color-text-primary);
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius, 3px);
+    box-shadow: var(--fasrun-shadow-sm);
+    font-size: var(--fasrun-font-size-md);
+  }
+  .page button {
+    display: flex;
+    align-items: center;
+    background: transparent;
+    border: none;
+    color: inherit;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+  }
+  .page > header {
+    padding: 24px 20px;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .page h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--fasrun-font-size-xl);
+    line-height: 26px;
+    margin: 0 0 20px;
+  }
+  .page :global(.as-back) {
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    justify-content: center;
+    box-shadow: 0 1px 4px var(--fasrun-border-hairline);
+    border: 1px solid var(--fasrun-border-subtle);
+  }
+  .page form {
+    display: flex;
+    gap: 10px;
+    max-width: 804px;
+  }
+  .page :global(.as-input) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+    padding: 0 10px;
+    color: var(--fasrun-color-text-muted);
+    border-radius: var(--fasrun-radius-control);
+  }
+  .page :global(.as-input) input {
+    min-width: 0;
+    flex: 1;
+    height: 38px;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    outline: none;
+    color: var(--fasrun-color-text-primary);
+  }
+  .page :global(.as-input) input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .page :global(.as-input) button:hover,
+  .page :global(.as-back):hover {
+    color: var(--fasrun-color-primary-text);
+  }
+  .page form > button {
+    border-radius: var(--fasrun-radius-control);
+    justify-content: center;
+    min-width: 74px;
+    height: 40px;
+    background: var(--fasrun-color-primary);
+    color: var(--fasrun-color-text-inverse);
+    font-weight: 600;
+    font-size: var(--fasrun-font-size-md);
+  }
+  .page form > button:hover {
+    filter: brightness(0.94);
+  }
+  .page :global(.as-body) {
+    display: grid;
+    grid-template-columns: clamp(190px, 20%, 240px) minmax(0, 1fr);
+    min-height: 0;
+  }
+  .page nav {
+    padding: 12px 10px;
+    overflow: auto;
+    border-right: 1px solid var(--fasrun-border-default);
+  }
+  .page nav h2 {
+    font-weight: 500;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-xs);
+    line-height: 20px;
+    margin: 12px 0 2px;
+    padding-inline: 20px;
+  }
+  .page nav button {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0 20px;
+    height: 34px;
+    border-radius: var(--fasrun-radius-card);
+    white-space: nowrap;
+  }
+  .page nav button span {
+    font-variant-numeric: tabular-nums;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .page nav button:hover {
+    background: var(--fasrun-bg-subtle);
+  }
+  .page nav button[aria-pressed='true'] {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary-text);
+    font-weight: 500;
+  }
+  .page nav button[aria-pressed='true'] span {
+    color: inherit;
+  }
+  .page :global(.as-results) {
+    overflow: auto;
+    min-width: 0;
+    padding: 0 20px;
+  }
+  .page :global(.as-results-end) {
+    margin: 0;
+    padding: 12px 0 20px;
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-sm);
+    line-height: 21px;
+  }
+  .page ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .page li {
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+  .page li button {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    text-align: left;
+    padding: 15px 0;
+    gap: 5px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+  }
+  .page li button:hover strong {
+    color: var(--fasrun-color-primary-text);
+  }
+  .page li strong {
+    font-weight: 600;
+  }
+  .page li span {
+    color: var(--fasrun-color-text-secondary);
+  }
+  .page li small {
+    color: var(--fasrun-color-text-muted);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .page mark {
+    color: var(--fasrun-color-danger-text);
+    background: none;
+  }
+  .page :global(.as-empty) {
+    display: flex;
+    min-height: 100%;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 36px 0;
+    gap: 10px;
+    color: var(--fasrun-color-text-muted);
+  }
+  .page :global(.as-empty) > svg {
+    opacity: 0.55;
+    margin-bottom: 6px;
+  }
+  .page :global(.as-empty) strong {
+    font-size: var(--fasrun-font-size-lg);
+    color: var(--fasrun-color-text-primary);
+  }
+  .page :global(.as-empty) p {
+    margin: 0;
+    font-size: var(--fasrun-font-size-sm);
+  }
+  .page :global(.as-empty) button {
+    color: var(--fasrun-color-primary-text);
+    overflow-wrap: anywhere;
+  }
+  .page :global(.as-empty) button:hover {
+    text-decoration: underline;
+  }
+  @container advanced-search (max-width:650px) {
+    .page > header {
+      padding: 16px 12px;
+    }
+    .page h1 {
+      margin-bottom: 14px;
+    }
+    .page :global(.as-body) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .page nav {
+      display: flex;
+      gap: 4px;
+      padding: 8px;
+      border-right: 0;
+      border-bottom: 1px solid var(--fasrun-border-default);
+    }
+    .page nav div {
+      display: flex;
+      gap: 4px;
+    }
+    .page nav h2 {
+      display: none;
+    }
+    .page nav button {
+      width: auto;
+      gap: 8px;
+      padding-inline: 10px;
+    }
+    .page :global(.as-results) {
+      padding-inline: 12px;
+    }
+  }
+  .recent {
+    min-width: 0;
+    max-width: 100%;
+    font: 400 var(--fasrun-font-size-sm)/20px var(--fasrun-font-sans);
+  }
+  :global(.fr-recent-tags) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 5px 8px 10px;
+  }
+  .page :global(.fr-recent-tags) {
+    justify-content: center;
+  }
+  .page .recent :global(.fr-command-title) {
+    font-size: var(--fasrun-font-size-xs);
+    margin-top: 6px;
+  }
+  :is(:global(.fr-shell) :global(.fr-palette), .page) :global(.fr-recent-tags) button {
+    flex: 0 1 auto;
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: auto;
+    min-width: 0;
+    max-width: min(240px, 100%);
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius-pill);
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-secondary);
+    font: inherit;
+    cursor: pointer;
+  }
+  :global(.fr-recent-tags) button span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :is(:global(.fr-shell) :global(.fr-palette), .page)
+    :global(.fr-recent-tags)
+    button:is([aria-selected='true'], :hover, :focus-visible) {
+    color: var(--fasrun-color-primary-text);
+    border-color: currentColor;
+    text-decoration: none;
+    background: color-mix(in srgb, var(--fasrun-color-accent) 8%, var(--fasrun-bg-surface));
+  }
+}

@@ -1,5 +1,15 @@
-import { PullRequestLink } from '@fasrun/ui';
-import { Input, WorkDetailLink } from '@fasrun/ui';
+import {
+  Button,
+  Checkbox,
+  Textarea,
+  PullRequestLink,
+  Input,
+  WorkDetailLink,
+  SlideOverDrawer,
+  Dialog,
+  Plus,
+  Select,
+} from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
@@ -9,7 +19,6 @@ import type {
   SpecChange,
   SpecChangeView,
 } from '@fasrun/plugin-spec-common';
-import { SlideOverDrawer, Dialog, Plus, Select } from '@fasrun/ui';
 import type { ArchiveReceipt, SpecRequirementItem, SpecWebActions } from './types.js';
 export function fieldText(data: FormData, k: string) {
   const value = data.get(k);
@@ -84,14 +93,16 @@ export function Archive({
           {load && (
             <div className="seg-density">
               {['历史设计决策索引 ADR', '已归档变更记录'].map((text, n) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className={'seg-d-btn' + (history === !!n ? ' active' : '')}
                   key={text}
                   aria-pressed={history === !!n}
                   onClick={() => setHistory(!!n)}
                 >
                   {text}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -219,18 +230,20 @@ function MainlineChange({ change, actions }: { change: SpecRepoChangeView; actio
       </div>
       {tasks.map((task, index) => (
         <div key={index} className="repo-task">
-          <input type="checkbox" aria-label={task.taskId} checked={task.done} disabled />
+          <Checkbox labelled aria-label={task.taskId} checked={task.done} disabled />
           <span>
             <code>{task.taskId}</code> {task.text}
           </span>
           {!task.done && actions.executeTask && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="btn btn-outline"
               disabled={!!pending}
               onClick={() => void run(task.taskId, () => actions.executeTask!(changeDir, task))}
             >
               {pending === task.taskId ? '正在发起…' : '发起执行工作'}
-            </button>
+            </Button>
           )}
         </div>
       ))}
@@ -246,13 +259,15 @@ function MainlineChange({ change, actions }: { change: SpecRepoChangeView; actio
       ) : (
         readyToArchive &&
         actions.archiveChange && (
-          <button
+          <Button
+            variant="primary"
+            embedded
             className="btn btn-primary"
             disabled={!!pending}
             onClick={() => void run('archive', async () => setReceipt(await actions.archiveChange!(changeDir)))}
           >
             {pending ? '正在发起…' : '一键发起归档 PR'}
-          </button>
+          </Button>
         )
       )}
       {error && <div role="alert">{error}</div>}
@@ -279,12 +294,12 @@ export function Changes({
       {items.map((c) => (
         <article className="change-card" key={c.id}>
           <WorkLink workKey={c.workKey} />
-          <button className="locate-link" onClick={() => setSelected(c.id)}>
+          <Button variant="rimless" embedded className="locate-link" onClick={() => setSelected(c.id)}>
             <span className="drawer-sub-row">
               <span className="pill pill-blue">{changeStatus[c.status]}</span>
               <strong>{c.title}</strong>
             </span>
-          </button>
+          </Button>
           <Pipeline item={c} />
           <span className="mono">{c.changeDir}</span>
           <span>
@@ -372,9 +387,9 @@ export function Changes({
           </div>
           <footer className="drawer-footer">
             交付合并并同步后才更新现行规格
-            <button className="btn btn-outline" onClick={() => setSelected('')}>
+            <Button variant="rimless" embedded className="btn btn-outline" onClick={() => setSelected('')}>
               关闭
-            </button>
+            </Button>
           </footer>
         </SlideOverDrawer>
       )}
@@ -406,10 +421,12 @@ export function ConfirmChange({
       }}
       footer={
         <>
-          <button className="btn btn-outline" disabled={pending} onClick={cancel}>
+          <Button variant="rimless" embedded className="btn btn-outline" disabled={pending} onClick={cancel}>
             取消
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            embedded
             className="btn btn-primary"
             disabled={pending}
             onClick={() => {
@@ -424,7 +441,7 @@ export function ConfirmChange({
             }}
           >
             确认提交
-          </button>
+          </Button>
         </>
       }
     >
@@ -603,22 +620,24 @@ export function Editor({
       }
       actions={
         back && (
-          <button className="btn btn-ghost" onClick={exit}>
+          <Button variant="rimless" embedded className="btn btn-ghost" onClick={exit}>
             ← 返回详情
-          </button>
+          </Button>
         )
       }
     >
       <div className="spec-toolbar editor-tabs">
         {['编辑表单', '变更预览 (Diff)'].map((text, n) => (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className={'df-pill' + (preview === !!n ? ' active' : '')}
             key={text}
             aria-pressed={preview === !!n}
             onClick={() => setPreview(!!n)}
           >
             {text}
-          </button>
+          </Button>
         ))}
       </div>
       {preConfirmCapabilities?.includes(cap) && (
@@ -751,7 +770,8 @@ export function Editor({
             </label>
             <label className="form-field full">
               <FieldLabel>规格说明</FieldLabel>
-              <textarea
+              <Textarea
+                embedded
                 name="body"
                 className="textarea field-input"
                 required
@@ -766,7 +786,9 @@ export function Editor({
         <section className="d-card">
           <div className="drawer-header-top">
             <h3 className="d-card-title">场景与单测绑定 ({fields.length})</h3>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="btn btn-outline btn-xs"
               disabled={fields.length >= 100}
@@ -777,13 +799,15 @@ export function Editor({
             >
               <Plus size={13} />
               添加场景
-            </button>
+            </Button>
           </div>
           {fields.map((f, i) => (
             <article key={f.key} className="sc-edit-card">
               <div className="drawer-header-top">
                 <span className="pill pill-blue mono">{id + '.S' + f.key.split('.S')[1]}</span>
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="btn btn-ghost btn-xs"
                   type="button"
                   disabled={fields.length === 1}
@@ -805,7 +829,7 @@ export function Editor({
                     <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15" />
                   </svg>
                   删除
-                </button>
+                </Button>
               </div>
               <Input
                 name={'title' + i}
@@ -868,7 +892,9 @@ export function Editor({
       <footer className="drawer-footer">
         <div>
           {spec && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="btn btn-danger-soft"
               onClick={() => {
                 setDeleteFailed(false);
@@ -877,20 +903,23 @@ export function Editor({
               }}
             >
               删除规格
-            </button>
+            </Button>
           )}
         </div>
         <div className="row-actions-cell">
-          <button className="btn btn-outline" onClick={exit}>
+          <Button variant="rimless" embedded className="btn btn-outline" onClick={exit}>
             取消
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            embedded
+            type="submit"
             form="spec-editor"
             disabled={!validId || !basic || !parsed.success || !complete || !clean}
             className="btn btn-primary"
           >
             {spec ? '提交更改' : '创建规格'}
-          </button>
+          </Button>
         </div>
       </footer>
       {spec && removing && (
@@ -904,10 +933,18 @@ export function Editor({
           footer={
             <>
               {deleteFailed && <p role="alert">删除申请未提交，请核对仓库版本、权限与进行中的变更。</p>}
-              <button disabled={deletingNow} className="btn btn-outline" onClick={() => setRemoving(false)}>
+              <Button
+                variant="rimless"
+                embedded
+                disabled={deletingNow}
+                className="btn btn-outline"
+                onClick={() => setRemoving(false)}
+              >
                 取消
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="primary"
+                embedded
                 className="btn btn-primary"
                 disabled={deletingNow || !accepted || reason.trim().length < 10 || migration.trim().length < 10}
                 onClick={() => {
@@ -931,7 +968,7 @@ export function Editor({
                 }}
               >
                 确认提交删除申请
-              </button>
+              </Button>
             </>
           }
         >
@@ -941,7 +978,8 @@ export function Editor({
           </p>
           <label className="form-field">
             删除原因（至少 10 字）
-            <textarea
+            <Textarea
+              embedded
               className="textarea field-input"
               name="removalReason"
               value={reason}
@@ -951,7 +989,8 @@ export function Editor({
           </label>
           <label className="form-field">
             迁移/替代方式（至少 10 字）
-            <textarea
+            <Textarea
+              embedded
               className="textarea field-input"
               name="migrationPath"
               value={migration}
@@ -960,7 +999,7 @@ export function Editor({
             />
           </label>
           <label>
-            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            <Checkbox labelled checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             我确认通过受控变更工作与 PR 删除，审批合并后生效
           </label>
         </Dialog>
@@ -972,12 +1011,12 @@ export function Editor({
           onClose={resume}
           footer={
             <>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={resume}>
+              <Button variant="rimless" embedded type="button" className="btn btn-secondary btn-sm" onClick={resume}>
                 继续编辑
-              </button>
-              <button type="button" className="btn btn-danger-soft btn-sm" onClick={close}>
+              </Button>
+              <Button variant="rimless" embedded type="button" className="btn btn-danger-soft btn-sm" onClick={close}>
                 放弃修改
-              </button>
+              </Button>
             </>
           }
         >

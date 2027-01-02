@@ -1,4 +1,4 @@
-import { Plus, Select } from '@fasrun/ui';
+import { Button, Plus, Select } from '@fasrun/ui';
 import {
   PROCESS_RULES,
   PROCESS_GROUPS,
@@ -41,7 +41,15 @@ export function Conditions({ flow }: { flow: ProcessTemplateView }) {
 
 export function RemoveRow({ label, disabled, remove }: { label: string; disabled?: boolean; remove: () => void }) {
   return (
-    <button className="btn btn-ghost btn-xs" type="button" aria-label={label} disabled={disabled} onClick={remove}>
+    <Button
+      variant="rimless"
+      embedded
+      className="btn btn-ghost btn-xs"
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={remove}
+    >
       <svg
         width="15"
         height="15"
@@ -53,7 +61,7 @@ export function RemoveRow({ label, disabled, remove }: { label: string; disabled
       >
         <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
       </svg>
-    </button>
+    </Button>
   );
 }
 export function ruleDrafts(flow?: ProcessTemplateView): ProcessCondition[] {
@@ -73,10 +81,18 @@ export function ConditionEditor({
       <div className="k-between">
         <strong>适用条件 · 各组需同时满足</strong>
         <div className="k-row">
-          <button type="button" className="btn btn-secondary btn-xs verify-route" onClick={simulate}>
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="btn btn-secondary btn-xs verify-route"
+            onClick={simulate}
+          >
             🧪 试运行验证
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="btn btn-secondary btn-xs"
             disabled={value.length >= 8}
@@ -84,7 +100,7 @@ export function ConditionEditor({
           >
             <Plus size={13} />
             添加条件组
-          </button>
+          </Button>
         </div>
       </div>
       {value.map(({ type, rules }, i) => (
@@ -107,7 +123,9 @@ export function ConditionEditor({
             {(Object.keys(PROCESS_RULES) as (keyof typeof PROCESS_RULES)[]).map((key) => {
               const selected = rules.includes(key);
               return (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   key={key}
                   data-rule={key}
@@ -118,7 +136,7 @@ export function ConditionEditor({
                 >
                   {selected ? '✓ ' : ''}
                   {PROCESS_RULES[key]}
-                </button>
+                </Button>
               );
             })}
           </div>

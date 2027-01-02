@@ -1,4 +1,4 @@
-import { Input } from '@fasrun/ui';
+import { Button, Textarea, Input } from '@fasrun/ui';
 import { useState } from 'react';
 import type { SpecScenarioItem } from './types.js';
 const steps = ['GIVEN', 'WHEN', 'THEN'];
@@ -38,11 +38,19 @@ export function Bdd({ body, index, update }: { body: string; index: number; upda
   }
   return (
     <>
-      <button type="button" className="locate-link" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+      <Button
+        variant="rimless"
+        embedded
+        type="button"
+        className="locate-link"
+        aria-pressed={raw}
+        onClick={() => setRaw(!raw)}
+      >
         {raw ? '切换结构化编辑' : '切换源码模式'}
-      </button>
+      </Button>
       {raw ? (
-        <textarea
+        <Textarea
+          embedded
           aria-label={'场景正文 ' + (index + 1)}
           className="textarea field-input mono"
           value={body}
@@ -75,17 +83,29 @@ export function Bdd({ body, index, update }: { body: string; index: number; upda
                         }
                       />
                       {row.keyword === 'AND' && (
-                        <button className="locate-link" type="button" onClick={() => rewrite(row.index, 1)}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          className="locate-link"
+                          type="button"
+                          onClick={() => rewrite(row.index, 1)}
+                        >
                           移除 AND
-                        </button>
+                        </Button>
                       )}
                     </div>
                   ) : null,
                 )}
                 {start >= 0 && (
-                  <button type="button" className="locate-link" onClick={() => rewrite(next, 0, '- AND ')}>
+                  <Button
+                    variant="rimless"
+                    embedded
+                    type="button"
+                    className="locate-link"
+                    onClick={() => rewrite(next, 0, '- AND ')}
+                  >
                     + 添加 AND
-                  </button>
+                  </Button>
                 )}
               </div>
             );

@@ -67,7 +67,9 @@ function DrawerWidth() {
   const title = wide ? '还原默认自适应宽度' : '加宽抽屉';
   return (
     <>
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="icon-btn as-wide"
         aria-pressed={wide}
@@ -91,7 +93,7 @@ function DrawerWidth() {
         >
           <path d={wide ? 'M4 14h6v6m10-10h-6V4m0 6 7-7M3 21l7-7' : 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'} />
         </svg>
-      </button>
+      </Button>
       <div
         ref={handle}
         className={'drawer-resizer' + (moving ? ' is-resizing' : '')}
@@ -174,7 +176,9 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
             <Sparkles size={16} />
           </span>
           <DrawerWidth />
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="icon-btn"
             type="button"
             aria-label="新对话"
@@ -185,9 +189,11 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
             }}
           >
             <Plus size={15} />
-          </button>
+          </Button>
           {client && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className="icon-btn"
               type="button"
               aria-label="历史记录"
@@ -195,10 +201,12 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
               onClick={() => setListing(!listing)}
             >
               <History size={15} />
-            </button>
+            </Button>
           )}
           {expand && (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="icon-btn"
               title="在完整助手页打开"
@@ -207,7 +215,7 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
               onClick={expand}
             >
               <ArrowRight size={16} />
-            </button>
+            </Button>
           )}
         </>
       }
@@ -219,16 +227,24 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
           {host.title}
           {host.attachment && ' · ' + host.attachment.label}
         </strong>
-        <button type="button" aria-pressed={!!locked} onClick={() => lockHost(locked ? undefined : host)}>
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          aria-pressed={!!locked}
+          onClick={() => lockHost(locked ? undefined : host)}
+        >
           {locked ? '解锁跟随' : '锁定情境'}
-        </button>
+        </Button>
       </div>
       {listing ? (
         <div className="as-messages as-history">
           <strong>我的对话</strong>
           {historyError ? <Button onClick={retry}>重新加载会话</Button> : !visible.length && <p>还没有对话记录。</p>}
           {visible.map((c) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               disabled={!!busy}
               key={c.id}
@@ -239,7 +255,7 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
             >
               {c.title}
               <ArrowRight size={14} />
-            </button>
+            </Button>
           ))}
           <Button onClick={() => setListing(false)}>返回对话</Button>
         </div>

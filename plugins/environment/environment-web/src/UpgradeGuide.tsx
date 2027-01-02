@@ -1,7 +1,8 @@
+import sheet from './UpgradeGuide.module.css';
+import { Button, Copy, Check } from '@fasrun/ui';
 import { belowRecommended } from '@fasrun/plugin-environment-common';
 import type { MemberMachineItem, MemberMachinesPageProps } from './MemberMachinesPage.js';
-import { useState, useEffect, useRef } from 'react';
-import { Copy, Check } from '@fasrun/ui';
+import { useId, useState, useEffect, useRef } from 'react';
 
 export function validAddress(raw?: string) {
   const base = raw?.replace(/\/+$/, '');
@@ -10,20 +11,24 @@ export function validAddress(raw?: string) {
     : undefined;
 }
 export function UpgradeGuide({ address }: { address?: string | undefined }) {
+  const copyId = useId();
   const [copied, setCopied] = useState('');
   const url = validAddress(address) ?? '控制平面地址';
   return (
-    <div style={{ display: 'grid', gap: 6, minWidth: 0, fontSize: 12 }}>
+    <div className={sheet['stack']}>
       <span>升级保留本地 mTLS 证书，无需重新生成令牌。</span>
       {['fasrun node upgrade --confirm', 'curl -fsSL ' + url + '/install.sh | sh -s -- --upgrade'].map((command, i) => (
-        <div key={command} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <code style={{ overflowWrap: 'anywhere' }}>
+        <div key={command} className={sheet['line']}>
+          <code className={sheet['code']}>
             {i === 1 ? '备选方式 · ' : ''}
             {command}
           </code>
-          <button
+          <Button
+            variant="rimless"
+            embedded
             className="btn btn-xs btn-secondary"
             disabled={i === 1 && !validAddress(address)}
+            aria-labelledby={copyId + '-' + i + ' ' + copyId + '-' + i + '-purpose'}
             aria-label={i === 0 ? '复制升级命令' : '复制备选命令'}
             onClick={() =>
               void navigator.clipboard.writeText(command).then(
@@ -32,18 +37,12 @@ export function UpgradeGuide({ address }: { address?: string | undefined }) {
               )
             }
           >
-            {copied === command ? (
-              <>
-                <Check size={12} />
-                已复制
-              </>
-            ) : (
-              <>
-                <Copy size={12} />
-                复制
-              </>
-            )}
-          </button>
+            {copied === command ? <Check size={12} /> : <Copy size={12} />}
+            <span id={copyId + '-' + i}>{copied === command ? '已复制' : '复制'}</span>
+            <span id={copyId + '-' + i + '-purpose'} hidden>
+              {i === 0 ? '升级命令' : '备选命令'}
+            </span>
+          </Button>
         </div>
       ))}
       {copied === 'error' && <span role="alert">复制失败，请手动复制</span>}
@@ -89,9 +88,15 @@ export function VerifyUpgrade({ node, options }: { node: MemberMachineItem; opti
   }
   return (
     <>
-      <button className="btn btn-xs btn-primary" disabled={checking} onClick={() => void verify()}>
+      <Button
+        variant="primary"
+        embedded
+        className="btn btn-xs btn-primary"
+        disabled={checking}
+        onClick={() => void verify()}
+      >
         {checking ? '正在核验…' : '标记已升级至 ' + target}
-      </button>
+      </Button>
       {message && (
         <span className="version-feedback" role="status">
           {message}

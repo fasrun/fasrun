@@ -1,5 +1,5 @@
+import { Upload, Select, Input, Textarea, Button } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button } from '@fasrun/ui';
 import type { RequestPluginGovernanceInput as Submission } from '@fasrun/plugin-governance-common';
 export function PluginUpload({ submit, busy }: { submit: (input: Submission) => void; busy: boolean }) {
   const [source, setSource] = useState<Submission['source']>('offline_bundle');
@@ -51,14 +51,15 @@ export function PluginUpload({ submit, busy }: { submit: (input: Submission) => 
     <section className="ext-form">
       <label>
         申请类型
-        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <Select native value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           <option value="install">安装</option>
           <option value="upgrade">升级</option>
-        </select>
+        </Select>
       </label>
       <label>
         制品来源
-        <select
+        <Select
+          native
           disabled={reading}
           value={source}
           onChange={(e) => {
@@ -71,33 +72,30 @@ export function PluginUpload({ submit, busy }: { submit: (input: Submission) => 
           <option value="offline_bundle">本地清单 / 离线包</option>
           <option value="npm">npm 包</option>
           <option value="oci">OCI 镜像</option>
-        </select>
+        </Select>
       </label>
       {source === 'offline_bundle' && (
         <>
-          <label>
-            选择文件
-            <input
-              type="file"
-              accept=".json,.fasrun.tgz"
-              disabled={reading}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void select(file);
-              }}
-            />
-          </label>
+          <Upload
+            accept=".json,.fasrun.tgz"
+            maxCount={1}
+            disabled={reading}
+            beforeUpload={async (file) => {
+              await select(file);
+              return Upload.LIST_IGNORE;
+            }}
+          />
           <small>JSON 清单自动填充。离线包在本地计算摘要，请同时粘贴对应清单。申请提交清单与制品引用。</small>
         </>
       )}
       <label>
         制品引用
-        <input value={artifactRef} onChange={(e) => reference(e.target.value)} />
+        <Input value={artifactRef} onChange={(e) => reference(e.target.value)} />
       </label>
       {hash && <small>SHA-256 · {hash}</small>}
       <label>
         插件清单 JSON
-        <textarea rows={14} value={raw} onChange={(e) => edit(e.target.value)} />
+        <Textarea embedded rows={14} value={raw} onChange={(e) => edit(e.target.value)} />
       </label>
       {error && <div role="alert">{error}</div>}
       <Button variant="primary" disabled={reading || busy || !artifactRef.trim() || !raw} onClick={apply}>

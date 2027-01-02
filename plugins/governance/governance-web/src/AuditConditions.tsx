@@ -1,6 +1,6 @@
+import { Button, Input, Select, MinusCircle, Plus } from '@fasrun/ui';
 import { useId, useMemo } from 'react';
 import { auditActionLabel, type AuditCondition } from '@fasrun/plugin-governance-common';
-import { Input, Select, MinusCircle, Plus } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 
 const fields = { actor: '操作人', action: '操作类型', team: '所属团队', requestId: '请求号' };
@@ -86,13 +86,15 @@ export function AuditConditions({
       <strong>筛选条件</strong>
       {conditions.map(({ field, operator, value }, index) => (
         <div className="audit-condition" key={index}>
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             aria-label={'移除' + fields[field] + '条件'}
             onClick={() => change(conditions.filter((_, i) => i !== index))}
           >
             <MinusCircle size={23} strokeWidth={1.3} />
-          </button>
+          </Button>
           <span>{index > 0 ? '且' : ''}</span>
           <Select
             aria-label={'筛选字段 ' + (index + 1)}
@@ -137,15 +139,15 @@ export function AuditConditions({
       ))}
       <div className="audit-condition-actions">
         {conditions.length < 3 && missing && (
-          <button type="button" onClick={() => change([...conditions, missing])}>
+          <Button variant="rimless" embedded type="button" onClick={() => change([...conditions, missing])}>
             <Plus size={14} />
             添加条件
-          </button>
+          </Button>
         )}
         {conditions.some((c) => c.value) && (
-          <button type="button" onClick={() => change(defaultConditions(platformOnly))}>
+          <Button variant="rimless" embedded type="button" onClick={() => change(defaultConditions(platformOnly))}>
             重置
-          </button>
+          </Button>
         )}
       </div>
     </section>

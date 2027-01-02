@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
+import joinCss from './Join.module.css';
 import {
+  Button,
   Input,
   ArrowRight,
   Check,
@@ -16,6 +16,8 @@ import {
   Dialog,
   SlideOverDrawer,
 } from '@fasrun/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import { validAddress } from './UpgradeGuide.js';
 import type { MemberMachinesPageProps as Options, MemberMachineItem as Node } from './MemberMachinesPage.js';
 
@@ -241,18 +243,20 @@ export function JoinContent({
           </span>
           <div className="code-box-actions">
             {content && (
-              <button className="code-action-btn" onClick={() => setPreview(true)}>
+              <Button variant="rimless" embedded className="code-action-btn" onClick={() => setPreview(true)}>
                 查看 JOIN.md <ArrowRight size={13} style={{ transform: 'rotate(-45deg)' }} />
-              </button>
+              </Button>
             )}
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className={'code-action-btn cmd-copy-btn' + (done ? ' is-copied' : '')}
               aria-label={'复制' + label}
               onClick={() => void copy(label, text)}
             >
               {done ? <Check size={14} /> : <Copy size={14} />}
               {done ? '已复制' : '复制'}
-            </button>
+            </Button>
           </div>
         </div>
         <div className={'code-box-body ' + (content ? 'is-prompt' : 'is-mono')} tabIndex={content ? undefined : 0}>
@@ -280,7 +284,9 @@ export function JoinContent({
             <span className="token-help">单次有效 · 终端内手动粘贴</span>
           )}
         </div>
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className={'btn btn-sm ' + (grant ? 'btn-secondary' : 'btn-primary')}
           disabled={pending}
@@ -288,12 +294,14 @@ export function JoinContent({
         >
           <RefreshCw size={14} className={pending ? 'spin' : ''} />
           {pending ? '生成中…' : grant ? '重新生成' : '生成一次性令牌'}
-        </button>
+        </Button>
       </div>
       {grant && (
         <div className="token-value-row">
           <span className="token-code">{revealed ? grant.token : '••••••••••••••••'}</span>
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="icon-btn"
             aria-label={revealed ? '隐藏令牌' : '显示明文'}
@@ -302,8 +310,10 @@ export function JoinContent({
           >
             <Eye size={14} />
             {revealed && <span className="eye-slash" />}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="btn btn-sm btn-secondary"
             onClick={() => void copy('一次性令牌', grant.token)}
@@ -319,7 +329,7 @@ export function JoinContent({
                 复制令牌
               </>
             )}
-          </button>
+          </Button>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -332,7 +342,7 @@ export function JoinContent({
       title="接入一台新机器"
       onClose={close}
       layout="panel"
-      className="k-drawer join-drawer"
+      className={['k-drawer join-drawer', joinCss['drawer']].join(' ')}
       heading={
         <div>
           <div className="drawer-badges">
@@ -354,9 +364,9 @@ export function JoinContent({
           <div className="callout-success" role="status">
             <Check size={16} />
             <span>节点 {online.hostname} 已上线，已开始上报心跳</span>
-            <button className="btn btn-sm btn-secondary" onClick={() => showNode(online)}>
+            <Button variant="rimless" embedded className="btn btn-sm btn-secondary" onClick={() => showNode(online)}>
               查看节点
-            </button>
+            </Button>
           </div>
         )}
         <section className="config-bar" aria-label="默认服务团队">
@@ -427,7 +437,9 @@ export function JoinContent({
         <section>
           <div className="section-eyebrow">选择接入方式</div>
           <div className="method-tabs" role="group" aria-label="选择接入方式">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className={'method-tab' + (!manual ? ' is-active' : '')}
               aria-pressed={!manual}
               onClick={() => {
@@ -443,8 +455,10 @@ export function JoinContent({
                 <span className="badge-recommend">推荐</span>
               </span>
               <span className="method-tab-desc">发送一句话提示词，自动安装 CLI 并引导确认接入</span>
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="rimless"
+              embedded
               className={'method-tab' + (manual ? ' is-active' : '')}
               aria-pressed={manual}
               onClick={() => {
@@ -459,7 +473,7 @@ export function JoinContent({
                 </span>
               </span>
               <span className="method-tab-desc">自行复制脚本或 npm 命令在终端分步执行</span>
-            </button>
+            </Button>
           </div>
         </section>
         {!guide ? (
@@ -509,7 +523,9 @@ export function JoinContent({
             <div>
               <div className="segment-group join-environments" role="group" aria-label="安装方式">
                 {installs.map((label, i) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     key={label}
                     className={'segment-btn' + (install === i ? ' is-active' : '')}
                     aria-pressed={install === i}
@@ -519,7 +535,7 @@ export function JoinContent({
                     }}
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -581,14 +597,20 @@ export function JoinContent({
           <span>{grant && options.pollMachines ? '正在等待新节点上报心跳' : '节点接入后自动上报心跳'}</span>
         </div>
         <div className="k-row">
-          <button className="btn btn-secondary btn-sm" onClick={close}>
+          <Button variant="rimless" embedded className="btn btn-secondary btn-sm" onClick={close}>
             关闭
-          </button>
+          </Button>
           {options.onRefresh && (
-            <button className="btn btn-primary btn-sm" disabled={refreshing} onClick={() => void refresh()}>
+            <Button
+              variant="primary"
+              embedded
+              className="btn btn-primary btn-sm"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+            >
               <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
               {refreshing ? '刷新中…' : '刷新节点列表'}
-            </button>
+            </Button>
           )}
         </div>
       </footer>

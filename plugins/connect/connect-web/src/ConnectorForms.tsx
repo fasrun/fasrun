@@ -1,8 +1,7 @@
-import { ConnectorTabs, useConnectorTab, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
-import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
-import { useState } from 'react';
-import { ConnectorHeading, platforms } from './connector-display.js';
 import {
+  Button,
+  Textarea,
+  Checkbox,
   Input,
   Select,
   SlideOverDrawer,
@@ -13,6 +12,10 @@ import {
   Info,
   useFasrunLocale,
 } from '@fasrun/ui';
+import { ConnectorTabs, useConnectorTab, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
+import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
+import { useState } from 'react';
+import { ConnectorHeading, platforms } from './connector-display.js';
 import {
   collaborationRegistration,
   type IntegrationProvider,
@@ -51,10 +54,17 @@ function Footer({
   return (
     <footer className="drawer-footer">
       {probe ? (
-        <button type="submit" value="test" className="btn btn-secondary btn-sm" disabled={busy}>
+        <Button
+          variant="rimless"
+          embedded
+          type="submit"
+          value="test"
+          className="btn btn-secondary btn-sm"
+          disabled={busy}
+        >
           <RefreshCw size={14} />
           {msg('测试连接')}
-        </button>
+        </Button>
       ) : (
         <span className="security-seal">
           <ShieldCheck size={14} />
@@ -62,15 +72,19 @@ function Footer({
         </span>
       )}
       <div className="connector-actions">
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className={probe ? 'btn btn-secondary btn-sm' : 'btn btn-secondary'}
           onClick={close}
           disabled={busy}
         >
           {msg('取消')}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="rimless"
+          embedded
           type="submit"
           data-testid={label === '加入白名单' ? 'c9-mcp-register-btn' : 'c9-register-submit'}
           disabled={busy || disabled}
@@ -78,7 +92,7 @@ function Footer({
         >
           {probe && <Check size={14} />}
           {busy ? msg('处理中…') : msg(label)}
-        </button>
+        </Button>
       </div>
     </footer>
   );
@@ -176,7 +190,8 @@ function ScopeFields({ provider }: { provider: ToolProvider }) {
     <>
       <label className="form-group">
         <FieldLabel label={msg('授权范围（仓库 / 站点 / 群组）')} />
-        <textarea
+        <Textarea
+          embedded
           required
           name="repo"
           className="field-input mono"
@@ -235,7 +250,9 @@ function AlertSecret({ copyText }: { copyText: (value: string) => Promise<void> 
         />
       </label>
       <div className="connector-actions">
-        <button
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={() =>
@@ -245,16 +262,20 @@ function AlertSecret({ copyText }: { copyText: (value: string) => Promise<void> 
           }
         >
           随机生成密钥
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="btn btn-secondary btn-sm"
           disabled={!secret.trim()}
           onClick={() => void copyText(secret.trim())}
         >
           复制密钥
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="rimless"
+          embedded
           type="button"
           className="btn btn-secondary btn-sm"
           disabled={!secret}
@@ -262,7 +283,7 @@ function AlertSecret({ copyText }: { copyText: (value: string) => Promise<void> 
           onClick={() => reveal(!visible)}
         >
           {visible ? '隐藏密钥' : '显示密钥'}
-        </button>
+        </Button>
       </div>
       <small className="form-hint">仅展示本次，请妥善保存至 Sentry/监控系统。</small>
     </>
@@ -385,7 +406,9 @@ export function CredentialDrawer({
               {(Object.keys(platformDescriptions) as Platform[])
                 .filter((p) => p !== 'alert' || submitAlert)
                 .map((p) => (
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     type="button"
                     key={p}
                     data-provider={p}
@@ -408,7 +431,7 @@ export function CredentialDrawer({
                       <span className="platform-option-title">{platformLabel(p)}</span>
                       <span className="platform-option-desc">{msg(platformDescriptions[p])}</span>
                     </span>
-                  </button>
+                  </Button>
                 ))}
             </div>
             <div className="platform-pending" data-provider="routeguard">
@@ -521,7 +544,9 @@ export function CredentialDrawer({
                           <strong className="form-label">{msg('授权方式')}</strong>
                           <div className="auth-segmented">
                             {[true, false].map((isApp) => (
-                              <button
+                              <Button
+                                variant="rimless"
+                                embedded
                                 key={String(isApp)}
                                 type="button"
                                 data-auth={isApp ? 'app' : 'pat'}
@@ -539,7 +564,7 @@ export function CredentialDrawer({
                                 <span className="auth-choice-sub">
                                   {msg(isApp ? '组织级短时安装令牌' : '限定授权范围，只读访问')}
                                 </span>
-                              </button>
+                              </Button>
                             ))}
                           </div>
                         </div>
@@ -572,7 +597,8 @@ export function CredentialDrawer({
                           </div>
                           <label className="form-group">
                             <FieldLabel label={msg('应用私钥（PEM）')} />
-                            <textarea
+                            <Textarea
+                              embedded
                               required
                               name="privateKey"
                               className="field-input mono private-key"
@@ -729,7 +755,7 @@ export function ClientForm({
           <div className="platform-grid">
             {MCP_CLIENT_GROUPS.map((k) => (
               <label key={k} className="platform-option">
-                <input name={k} type="checkbox" defaultChecked={['work', 'spec', 'todo'].includes(k)} />
+                <Checkbox labelled name={k} defaultChecked={['work', 'spec', 'todo'].includes(k)} />
                 {msg(groups[k])}
               </label>
             ))}

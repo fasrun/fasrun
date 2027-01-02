@@ -1,7 +1,8 @@
-import { ExecutionSpinner, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
-import { messages } from './messages.js';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import homeCss from './Home.module.css';
 import {
+  ExecutionSpinner,
+  overflowTooltip,
+  useFasrunLocale,
   Button,
   CheckCircle2,
   CircleHelp,
@@ -24,10 +25,11 @@ import {
   WorkStatusBadge,
   formatDurationChinese,
 } from '@fasrun/ui';
+import { messages } from './messages.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 import { HomeInbox } from './HomeInbox.js';
 import { useLocalGreeting } from './useLocalGreeting.js';
-import { homeStyles } from './home-styles.js';
 
 function isRunningWork(work: WorkbenchHomePageProps['state']['works'][number]) {
   return work.status === 'executing' || work.status === 'merge_queued';
@@ -235,7 +237,9 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
       {items.map(({ id, title, count, description, tone, hint }) => (
         <div className="hb-kpi" key={id} data-testid={'kpi-' + id}>
           <div className="hb-row">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="hb-metric"
               onClick={() =>
@@ -243,11 +247,13 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
               }
             >
               <span className="hb-row">
-                <span className="hb-dot" style={{ backgroundColor: `var(--fasrun-color-${tone})` }} />
+                <span className="hb-dot" data-tone={tone} />
                 {title}
               </span>
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="hb-info"
               aria-label={title + msg('说明')}
@@ -259,7 +265,7 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
               }}
             >
               <CircleHelp size={14} />
-            </button>
+            </Button>
           </div>{' '}
           <div className="hb-row">
             <strong data-testid={'kpi-' + id + '-value'}>{count}</strong>
@@ -347,9 +353,9 @@ function Content({
     onOpenWork ? onOpenWork(workId) : onNavigate('/works/detail?work=' + encodeURIComponent(workId));
   const activityPath = canNavigate && !canNavigate('/insights/activity') ? '/works' : '/insights/activity';
   const link = (path: string, label: string) => (
-    <button type="button" className="hb-link" onClick={() => onNavigate(path)}>
+    <Button variant="rimless" embedded type="button" className="hb-link" onClick={() => onNavigate(path)}>
       {label} →
-    </button>
+    </Button>
   );
   const empty = (
     <small>
@@ -369,7 +375,9 @@ function Content({
       return running.map((work) => {
         if (work.status === 'merge_queued')
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="hb-run"
               key={work.id}
@@ -384,11 +392,13 @@ function Content({
                 <b>{work.title}</b>
               </span>
               <WorkStatusBadge status={work.status} />
-            </button>
+            </Button>
           );
         const run = getRun?.(work.id);
         return (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="hb-run"
             key={work.id}
@@ -437,7 +447,7 @@ function Content({
                 <span className="hb-usage">{run.usage}</span>
               )}
             </span>
-          </button>
+          </Button>
         );
       });
     }
@@ -508,7 +518,14 @@ function Content({
           .map((work) => ({ ...work, pr: undefined, mergedAt: undefined, mergeMethod: undefined }));
       if (!rows.length) return empty;
       return rows.map((row) => (
-        <button type="button" onClick={() => open(row.id)} key={row.id} className="hb-completed">
+        <Button
+          variant="rimless"
+          embedded
+          type="button"
+          onClick={() => open(row.id)}
+          key={row.id}
+          className="hb-completed"
+        >
           <span className="hb-run-name">
             <span>{row.key}</span>
             <b title={row.title}>{row.title}</b>
@@ -522,17 +539,24 @@ function Content({
               </time>
             )}
           </span>
-        </button>
+        </Button>
       ));
     }
     case 'activity':
       return (
         <>
           {cards?.activity?.map((item) => (
-            <button type="button" onClick={() => onNavigate(activityPath)} key={item.id} className="hb-line">
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              onClick={() => onNavigate(activityPath)}
+              key={item.id}
+              className="hb-line"
+            >
               {item.summary}
               <small>{new Date(item.occurredAt).toLocaleDateString(locale)}</small>
-            </button>
+            </Button>
           ))}
           {canNavigate && !canNavigate('/insights/activity')
             ? link('/works', msg('查看团队工作'))
@@ -543,10 +567,17 @@ function Content({
       return (
         <>
           {cards?.overview?.knowledge.map((item) => (
-            <button type="button" onClick={() => onNavigate('/knowledge')} key={item.id} className="hb-line">
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              onClick={() => onNavigate('/knowledge')}
+              key={item.id}
+              className="hb-line"
+            >
               {item.title}
               <small>{new Date(item.updatedAt).toLocaleDateString(locale)}</small>
-            </button>
+            </Button>
           ))}
           {link('/knowledge', msg('查看知识与工作流'))}
         </>
@@ -587,13 +618,22 @@ function Content({
         );
       return (
         <>
-          <button type="button" className="hb-line" onClick={() => onNavigate('/works')} data-testid="kpi-active-works">
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            className="hb-line"
+            onClick={() => onNavigate('/works')}
+            data-testid="kpi-active-works"
+          >
             {msg('活跃工作')}{' '}
             <b>
               {cards?.activeWorks ?? state.works.filter((w) => !['completed', 'cancelled'].includes(w.status)).length}
             </b>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="hb-line"
             onClick={() => onNavigate('/notifications')}
@@ -601,8 +641,10 @@ function Content({
           >
             {msg('未读通知')}{' '}
             <b>{state.unreadCount ?? state.notifications.filter((n) => !n.readAt && !n.archivedAt).length}</b>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="hb-line"
             onClick={() => onNavigate('/machines')}
@@ -616,15 +658,17 @@ function Content({
                   '/' +
                   (cards?.online?.total ?? state.nodes.length)}
             </b>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             className="hb-line"
             onClick={() => onNavigate('/specs')}
             data-testid="kpi-current-specs"
           >
             {msg('现行规格')} <b>{currentSpecs ?? '—'}</b>
-          </button>
+          </Button>
         </>
       );
     }
@@ -656,7 +700,9 @@ function Content({
         const expiry = d?.expiry;
         const warning = expiry && (!d.max || Date.parse(expiry) <= Date.now() + 30 * 86400000);
         return (
-          <button
+          <Button
+            variant="rimless"
+            embedded
             type="button"
             key={node.id}
             className="hb-machine"
@@ -690,7 +736,7 @@ function Content({
                 </small>
               )}
             </span>
-          </button>
+          </Button>
         );
       });
     case 'connected_repos':
@@ -699,7 +745,9 @@ function Content({
         <>
           {state.repos.map((r) => (
             <div className="hb-repo" key={r.id}>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="hb-line"
                 onClick={() => onNavigate('/repos?repo=' + encodeURIComponent(r.name))}
@@ -716,15 +764,17 @@ function Content({
                       ? msg('异常')
                       : msg('未检查')}
                 </span>
-              </button>
+              </Button>
               {!!r.openDriftsCount && (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="hb-drift"
                   onClick={() => onNavigate('/specs?repo=' + encodeURIComponent(r.name) + '&tab=drifts')}
                 >
                   {r.openDriftsCount} {msg('漂移')}
-                </button>
+                </Button>
               )}
             </div>
           ))}
@@ -740,7 +790,9 @@ function Content({
         <>
           {works.length
             ? works.map((w) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   type="button"
                   className="hb-line hb-work-line"
                   key={w.id}
@@ -757,7 +809,7 @@ function Content({
                   <span className="hb-end">
                     <WorkStatusBadge status={w.status} />
                   </span>
-                </button>
+                </Button>
               ))
             : empty}
         </>
@@ -961,13 +1013,14 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   }, []);
   const greeting = useLocalGreeting(memberName);
   return (
-    <div className="hb-home" data-testid="page-workbench-home">
-      <style>{homeStyles}</style>
+    <div className={['hb-home', homeCss['page']].join(' ')} data-testid="page-workbench-home">
       <header className="hb-row hb-heading">
         <div>
           <div className="hb-row hb-greeting">
             <h1 className="hb-title">{memberName === undefined ? msg('工作台') : greeting}</h1>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="hb-online"
               data-tone={!online.total ? 'neutral' : online.online ? 'success' : 'danger'}
@@ -975,7 +1028,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
             >
               {online.online}/{online.total}
               {msg(' 节点在线')}
-            </button>
+            </Button>
           </div>
           <div className="hb-row" data-testid="workbench-count-definition">
             {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
@@ -990,10 +1043,17 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               </span>
             )}
             {props.onRefresh && (
-              <button className="hb-link" type="button" onClick={props.onRefresh} aria-keyshortcuts="R">
+              <Button
+                variant="rimless"
+                embedded
+                className="hb-link"
+                type="button"
+                onClick={props.onRefresh}
+                aria-keyshortcuts="R"
+              >
                 <RefreshCw size={13} />
                 {msg('刷新')}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -1159,7 +1219,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 >
                   <div className="hb-row hb-card-head">
                     {editing && (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         className="hb-grip"
                         data-shell-tip={msg('拖动调整顺序')}
@@ -1180,7 +1242,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                             </g>
                           ))}
                         </svg>
-                      </button>
+                      </Button>
                     )}
                     {id === 'pending_limit' ? (
                       <svg
@@ -1217,7 +1279,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                     {count !== undefined && <small>{count}</small>}
                     {editing ? (
                       <div className="hb-end hb-row hb-controls">
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           type="button"
                           disabled={!!findCard(id)?.minWide}
                           aria-label={wide ? msg('单列') : msg('全宽')}
@@ -1243,8 +1307,10 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                               }
                             />
                           </svg>
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          variant="rimless"
+                          embedded
                           type="button"
                           aria-label={msg('移除')}
                           data-shell-tip={msg('移除卡片')}
@@ -1263,12 +1329,14 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                           >
                             <path d="M3 6h18M5 6v14q0 2 2 2h10q2 0 2-2V6M8 6V4q0-2 2-2h4q2 0 2 2v2" />
                           </svg>
-                        </button>
+                        </Button>
                       </div>
                     ) : (
                       more &&
                       (!props.canNavigate || props.canNavigate(more.path)) && (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           type="button"
                           className="hb-end hb-more"
                           aria-label={msg(more.label)}
@@ -1280,7 +1348,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                             <circle cx="8" cy="8" r="1.2" />
                             <circle cx="12.5" cy="8" r="1.2" />
                           </svg>
-                        </button>
+                        </Button>
                       )
                     )}
                   </div>
@@ -1310,12 +1378,19 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               <section className="fr-form-card">
                 <div className="hb-row hb-presets" role="group" aria-label={msg('布局预设')}>
                   {presets.map((p) => (
-                    <button key={p.title} type="button" aria-pressed={current === p} onClick={() => update(p.layout)}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      key={p.title}
+                      type="button"
+                      aria-pressed={current === p}
+                      onClick={() => update(p.layout)}
+                    >
                       <span>{msg(p.title)}</span>
                       <span>
                         {p.layout.length} {msg('卡')}
                       </span>
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <p className="hint-muted">{msg('选择卡片和宽度，保存后可在工作台拖动排序。')}</p>
@@ -1335,7 +1410,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                         {item && (
                           <div className="hb-row" role="group" aria-label={msg(c.title) + msg('卡片宽度')}>
                             {[false, true].map((wide) => (
-                              <button
+                              <Button
+                                variant="rimless"
+                                embedded
                                 type="button"
                                 className="btn"
                                 data-size="xs"
@@ -1346,12 +1423,14 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                                 onClick={() => update(layout.map((row) => (row.id === c.id ? { ...row, wide } : row)))}
                               >
                                 {wide ? msg('全宽') : msg('单列')}
-                              </button>
+                              </Button>
                             ))}
                           </div>
                         )}
                       </div>
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         type="button"
                         role="switch"
                         aria-checked={!!item}

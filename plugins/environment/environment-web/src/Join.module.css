@@ -1,0 +1,786 @@
+@layer fasrun.page {
+  :global(.machines-page) :global(.k-drawer).drawer {
+    background: var(--fasrun-bg-surface);
+    border: none;
+    font: var(--fasrun-font-size-md)/1.55 var(--fasrun-font-sans);
+    color: var(--fasrun-color-text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+  :global(.machines-page) .drawer :is(h2, h3, p) {
+    margin: 0;
+    padding: 0;
+  }
+  :global(.machines-page) .drawer button:not(:global(.btn)) {
+    font-family: inherit;
+    line-height: normal;
+    margin: 0;
+  }
+  :global(.machines-page) .drawer :global(.code-box) code {
+    font: inherit;
+    color: inherit;
+    background: none;
+    padding: 0;
+  }
+  :global(.machines-page) .drawer :global(.drawer-header) {
+    padding: 18px 24px 16px;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    background: var(--fasrun-bg-surface);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  :global(.machines-page) .drawer :global(.drawer-badges) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  :global(.machines-page) .drawer :global(.badge) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: var(--fasrun-radius-card);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  :global(.machines-page) .drawer :global(.badge-brand) {
+    background: var(--fasrun-color-primary-bg);
+    color: var(--fasrun-color-primary-text);
+    border: 1px solid var(--fasrun-color-primary-bg-hover);
+  }
+  :global(.machines-page) .drawer :global(.badge-neutral) {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-secondary);
+    border: 1px solid var(--fasrun-border-subtle);
+    font-family: var(--fasrun-font-mono);
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.machines-page) .drawer :global(.badge-success) {
+    background: var(--fasrun-color-success-bg);
+    color: var(--fasrun-color-success-text);
+    border: 1px solid var(--fasrun-color-success-border);
+  }
+  :global(.machines-page) .drawer :global(.badge-recommend) {
+    background: var(--fasrun-color-primary);
+    color: var(--fasrun-color-text-inverse);
+    font-size: var(--fasrun-font-size-2xs);
+    padding: 1px 7px;
+    border-radius: var(--fasrun-radius-pill);
+  }
+  :global(.machines-page) .drawer :global(.drawer-title) {
+    font-size: var(--fasrun-font-size-xl);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  :global(.machines-page) .drawer :global(.drawer-subtitle) {
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-muted);
+    margin-top: 3px;
+  }
+  :global(.machines-page) .drawer :global(.icon-btn) {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--fasrun-radius-card);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fasrun-color-text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: all 180ms var(--fasrun-ease);
+    flex-shrink: 0;
+  }
+  :global(.machines-page) .drawer :global(.icon-btn):hover {
+    background: var(--fasrun-bg-subtle);
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.machines-page) .drawer :global(.drawer-body) {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px 28px;
+    background: var(--fasrun-bg-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  :global(.machines-page) .drawer :global(.config-bar) {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius-overlay);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    box-shadow: var(--fasrun-shadow-sm);
+  }
+  :global(.machines-page) .drawer :global(.config-bar-info) {
+    min-width: 0;
+  }
+  :global(.machines-page) .drawer :global(.config-bar-label) {
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  :global(.machines-page) .drawer :global(.config-bar-desc) {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+    margin-top: 2px;
+  }
+  :global(.machines-page) .drawer :global(.select-wrap) {
+    position: relative;
+    flex-shrink: 0;
+  }
+  :global(.machines-page) .drawer :global(.select-control) {
+    appearance: none;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-control);
+    border-radius: var(--fasrun-radius-card);
+    padding: 7px 34px 7px 12px;
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 500;
+    color: var(--fasrun-color-text-primary);
+    min-width: 168px;
+    cursor: pointer;
+    transition:
+      border-color 180ms var(--fasrun-ease),
+      box-shadow 180ms var(--fasrun-ease);
+  }
+  :global(.machines-page) .drawer :global(.select-control):hover {
+    border-color: var(--fasrun-border-hover);
+  }
+  :global(.machines-page) .drawer :global(.select-control):focus {
+    outline: none;
+    border-color: var(--fasrun-border-focus);
+    box-shadow: 0 0 0 3px var(--fasrun-color-primary-bg);
+  }
+  :global(.machines-page) .drawer :global(.section-eyebrow) {
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 600;
+    color: var(--fasrun-color-text-muted);
+    letter-spacing: 0.02em;
+    margin-bottom: 8px;
+  }
+  :global(.machines-page) .drawer :global(.method-tabs) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  :global(.machines-page) .drawer :global(.method-tab) {
+    text-align: left;
+    background: var(--fasrun-bg-surface);
+    border: 1.5px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius-overlay);
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: all 180ms var(--fasrun-ease);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    position: relative;
+  }
+  :global(.machines-page) .drawer :global(.method-tab):hover {
+    border-color: var(--fasrun-border-default);
+    background: var(--fasrun-bg-surface);
+  }
+  :global(.machines-page) .drawer :global(.method-tab):global(.is-active) {
+    border-color: var(--fasrun-color-primary-text);
+    background: var(--fasrun-color-primary-bg);
+    box-shadow: 0 0 0 3px var(--fasrun-color-primary-bg);
+  }
+  :global(.machines-page) .drawer :global(.method-tab-top) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  :global(.machines-page) .drawer :global(.method-tab-title) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.machines-page) .drawer :global(.method-tab):global(.is-active) :global(.method-tab-title) {
+    color: var(--fasrun-color-primary-text);
+  }
+  :global(.machines-page) .drawer :global(.method-tab-desc) {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+    line-height: 1.45;
+  }
+  :global(.machines-page) .drawer :global(.panel-card) {
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius-panel);
+    padding: 20px;
+    box-shadow: var(--fasrun-shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  :global(.machines-page) .drawer :global(.panel-head) {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  :global(.machines-page) .drawer :global(.panel-head) h3 {
+    font-size: var(--fasrun-font-size-md);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+    line-height: 1.4;
+  }
+  :global(.machines-page) .drawer :global(.panel-head) p {
+    font-size: var(--fasrun-font-size-sm);
+    color: var(--fasrun-color-text-secondary);
+    margin-top: 4px;
+  }
+  :global(.machines-page) .drawer :global(.code-box) {
+    border-radius: var(--fasrun-radius-overlay);
+    overflow: hidden;
+    background: var(--fasrun-terminal-bg);
+    border: 1px solid var(--fasrun-terminal-surface);
+    box-shadow: inset 0 1px 0 var(--fasrun-bg-hover);
+  }
+  :global(.machines-page) .drawer :global(.code-box-header) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px 8px 14px;
+    background: var(--fasrun-terminal-surface);
+    border-bottom: 1px solid var(--fasrun-border-hairline);
+  }
+  :global(.machines-page) .drawer :global(.code-box-label) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    color: var(--fasrun-terminal-muted);
+  }
+  :global(.machines-page) .drawer :global(.code-box-actions) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  :global(.machines-page) .drawer :global(.code-action-btn) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: var(--fasrun-radius-card);
+    border: 1px solid var(--fasrun-border-hairline);
+    background: var(--fasrun-overlay-scrim);
+    color: var(--fasrun-border-default);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 180ms var(--fasrun-ease);
+  }
+  :global(.machines-page) .drawer :global(.code-action-btn):hover {
+    background: var(--fasrun-terminal-surface);
+    border-color: var(--fasrun-border-hairline);
+    color: var(--fasrun-terminal-fg);
+  }
+  :global(.machines-page) .drawer :global(.code-action-btn):global(.is-copied) {
+    background: var(--fasrun-color-success-border);
+    border-color: var(--fasrun-color-success-border);
+    color: var(--fasrun-color-success-text);
+  }
+  :global(.machines-page) .drawer :global(.code-box-body) {
+    padding: 14px 16px;
+    color: var(--fasrun-terminal-fg);
+    font-size: var(--fasrun-font-size-sm);
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  :global(.machines-page) .drawer :global(.code-box-body):global(.is-mono) {
+    font-family: var(--fasrun-font-mono);
+    white-space: pre;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.machines-page) .drawer :global(.code-box-body):global(.is-prompt) {
+    font-family: var(--fasrun-font-sans);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  :global(.machines-page) .drawer :global(.prompt-highlight) {
+    display: inline;
+    background: var(--fasrun-color-ring);
+    color: var(--fasrun-color-primary-border);
+    padding: 1px 5px;
+    border-radius: var(--fasrun-radius-control);
+    font-weight: 500;
+  }
+  :global(.machines-page) .drawer :global(.cmd-prompt-sign) {
+    color: var(--fasrun-color-text-muted);
+    user-select: none;
+    margin-right: 8px;
+  }
+  :global(.machines-page) .drawer :global(.segment-group) {
+    display: inline-flex;
+    background: var(--fasrun-bg-subtle);
+    padding: 3px;
+    border-radius: var(--fasrun-radius-overlay);
+    border: 1px solid var(--fasrun-border-subtle);
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  :global(.machines-page) .drawer :global(.segment-btn) {
+    border: none;
+    background: transparent;
+    color: var(--fasrun-color-text-secondary);
+    padding: 5px 12px;
+    border-radius: var(--fasrun-radius-card);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 180ms var(--fasrun-ease);
+  }
+  :global(.machines-page) .drawer :global(.segment-btn):hover {
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.machines-page) .drawer :global(.segment-btn):global(.is-active) {
+    background: var(--fasrun-bg-surface);
+    color: var(--fasrun-color-primary-text);
+    box-shadow: 0 1px 2px var(--fasrun-bg-hover);
+  }
+  :global(.machines-page) .drawer :global(.stepper) {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  :global(.machines-page) .drawer :global(.step-item) {
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 12px;
+    position: relative;
+  }
+  :global(.machines-page) .drawer :global(.step-item):not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 12px;
+    top: 28px;
+    bottom: -16px;
+    width: 1.5px;
+    background: var(--fasrun-border-subtle);
+  }
+  :global(.machines-page) .drawer :global(.step-num) {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--fasrun-color-primary-bg);
+    border: 1.5px solid var(--fasrun-color-primary-border);
+    color: var(--fasrun-color-primary-text);
+    font-size: var(--fasrun-font-size-xs);
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    position: relative;
+    z-index: 1;
+  }
+  :global(.machines-page) .drawer :global(.step-num):global(.is-done) {
+    background: var(--fasrun-color-success-bg);
+    border-color: var(--fasrun-color-success-border);
+    color: var(--fasrun-color-success-text);
+  }
+  :global(.machines-page) .drawer :global(.step-content) {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  :global(.machines-page) .drawer :global(.step-header) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  :global(.machines-page) .drawer :global(.step-title) {
+    font-size: var(--fasrun-font-size-md);
+    font-weight: 600;
+    color: var(--fasrun-color-text-primary);
+  }
+  :global(.machines-page) .drawer :global(.step-desc) {
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-secondary);
+    margin-top: -4px;
+  }
+  :global(.machines-page) .drawer :global(.token-panel) {
+    background: var(--fasrun-bg-subtle);
+    border: 1px dashed var(--fasrun-border-default);
+    border-radius: var(--fasrun-radius-overlay);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  :global(.machines-page) .drawer :global(.token-panel):global(.has-token) {
+    background: var(--fasrun-color-primary-bg);
+    border-style: solid;
+    border-color: var(--fasrun-color-primary-border);
+  }
+  :global(.machines-page) .drawer :global(.token-top) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  :global(.machines-page) .drawer :global(.token-meta) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-secondary);
+  }
+  :global(.machines-page) .drawer :global(.token-timer) {
+    font-family: var(--fasrun-font-mono);
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+    border: 1px solid var(--fasrun-color-warning-border);
+    padding: 1px 7px;
+    border-radius: var(--fasrun-radius-pill);
+  }
+  :global(.machines-page) .drawer :global(.token-value-row) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--fasrun-bg-surface);
+    border: 1px solid var(--fasrun-border-subtle);
+    border-radius: var(--fasrun-radius-card);
+    padding: 7px 10px;
+  }
+  :global(.machines-page) .drawer :global(.token-code) {
+    flex: 1;
+    font-family: var(--fasrun-font-mono);
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :global(.machines-page) .drawer :global(.callout-info) {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border-radius: var(--fasrun-radius-card);
+    background: var(--fasrun-bg-subtle);
+    border: 1px solid var(--fasrun-border-subtle);
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-secondary);
+    line-height: 1.5;
+  }
+  :global(.machines-page) .drawer :global(.callout-info) svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.machines-page) .drawer :global(.callout-success) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--fasrun-radius-overlay);
+    background: var(--fasrun-color-success-bg);
+    border: 1px solid var(--fasrun-color-success-border);
+    color: var(--fasrun-color-success-text);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: var(--fasrun-radius-card);
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 180ms var(--fasrun-ease);
+    white-space: nowrap;
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn-sm) {
+    height: 30px;
+    padding: 0 10px;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn-primary) {
+    background: var(--fasrun-color-primary);
+    color: var(--fasrun-color-text-inverse);
+    box-shadow: 0 1px 2px var(--fasrun-color-ring);
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn-primary):hover {
+    background: var(--fasrun-color-primary-hover);
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn-secondary) {
+    background: var(--fasrun-bg-surface);
+    color: var(--fasrun-color-text-primary);
+    border-color: var(--fasrun-border-default);
+  }
+  :global(.machines-page) .drawer :global(.join-body) :global(.btn-secondary):hover {
+    background: var(--fasrun-bg-subtle);
+    border-color: var(--fasrun-color-text-muted);
+  }
+  :global(.machines-page) .drawer :global(.heartbeat-status) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fasrun-font-size-xs);
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.machines-page) .drawer :global(.pulse-dot) {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--fasrun-color-success);
+    position: relative;
+  }
+  :global(.machines-page) .drawer :global(.pulse-dot)::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid var(--fasrun-color-success-text);
+    opacity: 0.5;
+    animation: join-pulse 2s ease-out infinite;
+  }
+  @keyframes join-pulse {
+    0% {
+      transform: scale(0.8);
+      opacity: 0.7;
+    }
+    100% {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
+  :global(.machines-page) .drawer :global(.spin) {
+    animation: join-spin 0.8s linear infinite;
+  }
+  @keyframes join-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  :global(.machines-page) .drawer :global(.modal-header) {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--fasrun-border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  :global(.machines-page) .drawer :global(.modal-body) {
+    padding: 16px 18px;
+    overflow-y: auto;
+    background: var(--fasrun-terminal-bg);
+    color: var(--fasrun-terminal-fg);
+    font-family: var(--fasrun-font-mono);
+    font-size: var(--fasrun-font-size-xs);
+    line-height: 1.65;
+    white-space: pre-wrap;
+  }
+  :global(.machines-page) .drawer :global(.toast) {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translate(-50%, -16px);
+    background: var(--fasrun-terminal-bg);
+    color: var(--fasrun-terminal-fg);
+    padding: 9px 16px;
+    border-radius: var(--fasrun-radius-pill);
+    font-size: var(--fasrun-font-size-sm);
+    font-weight: 500;
+    box-shadow: var(--fasrun-shadow-md);
+    z-index: 90;
+    opacity: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 200ms ease;
+  }
+  :global(.machines-page) .drawer :global(.toast):global(.is-show) {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  :global(.machines-page) .drawer :global(.modal-header) {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  :global(.machines-page) .drawer :global(.modal-header) a {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  :global(.machines-page) .drawer :global(.modal-body) {
+    overflow-wrap: anywhere;
+  }
+  :global(.machines-page) .drawer :global(.drawer-header) {
+    font-size: var(--fasrun-font-size-md);
+    flex-direction: row;
+  }
+  :global(.machines-page) .drawer :global(.drawer-body),
+  :global(.machines-page) .drawer :global(.code-box-body) {
+    scrollbar-width: none;
+  }
+  :global(.machines-page) .drawer :global(.drawer-body)::-webkit-scrollbar,
+  :global(.machines-page) .drawer :global(.code-box-body)::-webkit-scrollbar {
+    display: none;
+  }
+  :global(.machines-page) .drawer :global(.code-action-btn) {
+    height: 27px;
+  }
+  :global(.machines-page) .drawer :global(.method-tab):global(.is-active) :global(.method-tab-desc) {
+    color: var(--fasrun-color-text-muted);
+  }
+  [data-theme='dark']
+    :global(.machines-page)
+    .drawer
+    :global(.method-tab):global(.is-active)
+    :global(.method-tab-desc) {
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.machines-page) .drawer :global(.heartbeat-status) {
+    line-height: 1.55;
+  }
+  :global(.machines-page) .drawer :global(.join-doc) :global(.modal-header) strong {
+    white-space: nowrap;
+  }
+  :global(.machines-page) .drawer :global(.drawer-header) > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :global(.machines-page) .drawer :global(.drawer-badges) {
+    flex-wrap: wrap;
+  }
+  :global(.machines-page) .drawer :global(.drawer-badges) :global(.badge-neutral) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :global(.machines-page) .drawer :global(.join-address) {
+    display: grid;
+    gap: 6px;
+    font-size: var(--fasrun-font-size-xs);
+  }
+  :global(.machines-page) .drawer :global(.select-wrap) {
+    min-width: 0;
+  }
+  :global(.machines-page) .drawer :global(.select-control):global(.join-team) {
+    min-width: 0;
+    width: 168px;
+    height: 32px;
+    padding: 0 10px 0 12px;
+  }
+  :global(.machines-page) .drawer :global(.token-value-row):has([aria-pressed='true']) :global(.token-code) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  :global(.machines-page) .drawer :global(.token-help) {
+    color: var(--fasrun-color-text-muted);
+  }
+  :global(.machines-page) .drawer :global(.token-value-row) :global(.icon-btn) {
+    width: 28px;
+    height: 28px;
+    position: relative;
+  }
+  :global(.machines-page) .drawer :global(.eye-slash) {
+    position: absolute;
+    transform: rotate(45deg);
+    width: 17px;
+    height: 1.5px;
+    background: currentColor;
+  }
+  :global(.machines-page) .drawer :global(.code-box-actions) {
+    flex-shrink: 0;
+  }
+  :global(.machines-page) .drawer :global(.code-box-label) svg,
+  :global(.machines-page) .drawer :global(.pulse-dot) {
+    flex: none;
+  }
+  :global(.machines-page) .drawer :global(.step-desc),
+  :global(.machines-page) .drawer :global(.callout-info),
+  :global(.machines-page) .drawer :global(.callout-success) {
+    overflow-wrap: anywhere;
+  }
+  :global(.machines-page) .drawer :global(.join-connect) {
+    min-width: 0;
+  }
+  :global(.machines-page) .drawer :global(.toast) svg {
+    color: var(--fasrun-color-success-text);
+  }
+  :global(.machines-page) .drawer [role='alert'] {
+    color: var(--fasrun-color-danger-text);
+    font-size: var(--fasrun-font-size-sm);
+  }
+  :global(.machines-page) .drawer :global(.toast) {
+    max-width: calc(100vw - 32px);
+    width: max-content;
+    overflow-wrap: anywhere;
+  }
+  [data-theme='dark'] :global(.machines-page) .drawer :global(.token-panel):global(.has-token) {
+    background: var(--fasrun-color-primary-bg);
+  }
+  [data-theme='dark'] :global(.machines-page) .drawer :global(.join-body) :global(.btn-primary):hover:not(:disabled) {
+    background: var(--fasrun-color-primary);
+  }
+  @media (max-width: 600px) {
+    :global(.machines-page) .drawer :global(.method-tabs) {
+      grid-template-columns: 1fr;
+    }
+    :global(.machines-page) .drawer :global(.config-bar) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    :global(.machines-page) .drawer :global(.select-control):global(.join-team) {
+      width: 100%;
+    }
+    :global(.machines-page) .drawer :is(:global(.code-box-header), :global(.callout-success)) {
+      flex-wrap: wrap;
+    }
+    :global(.machines-page) .drawer :global(.token-meta) {
+      min-width: 0;
+    }
+    :global(.machines-page) .drawer :global(.token-meta) svg {
+      flex: none;
+    }
+    :global(.machines-page) .drawer :global(.token-value-row):has([aria-pressed='true']) {
+      flex-wrap: wrap;
+    }
+    :global(.machines-page) .drawer :global(.token-value-row):has([aria-pressed='true']) :global(.token-code) {
+      flex-basis: 100%;
+    }
+    :global(.machines-page) .drawer :global(.heartbeat-status) {
+      min-width: 0;
+    }
+    :global(.machines-page) :global(.join-footer) :global(.k-row) {
+      margin-left: auto;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(.machines-page) .drawer *,
+    :global(.machines-page) .drawer :global(.pulse-dot)::after {
+      animation: none;
+      transition: none;
+    }
+  }
+}

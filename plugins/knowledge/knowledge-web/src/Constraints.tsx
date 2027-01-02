@@ -1,5 +1,5 @@
+import { DataTable, Button, FileText, GitBranch, Info } from '@fasrun/ui';
 import { useMemo, useState } from 'react';
-import { FileText, GitBranch, Info } from '@fasrun/ui';
 import { parse } from 'yaml';
 import { CopyText, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
 import type { FasfileCacheView } from './types.js';
@@ -109,7 +109,7 @@ function Fasfile({ file }: { file: FasfileCacheView }) {
         </div>
       ) : rows.length ? (
         <div className="fasfile-scroll" role="region" aria-label="项目约束表格" tabIndex={0}>
-          <table className="fasfile-kv-table">
+          <DataTable className="fasfile-kv-table">
             <tbody>
               {rows.map(({ name, text }, i) => (
                 <tr key={i}>
@@ -118,15 +118,15 @@ function Fasfile({ file }: { file: FasfileCacheView }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       ) : (
         <div className="undeclared-card">未能解析此 Fasfile，请切换至 YAML 源码查看。</div>
       )}
       <div>
-        <button className="btn btn-ghost btn-xs" onClick={() => show(true)}>
+        <Button variant="rimless" embedded className="btn btn-ghost btn-xs" onClick={() => show(true)}>
           预览变更草案
-        </button>
+        </Button>
       </div>
       {draft && (
         <Sheet title="Fasfile 变更草案" close={() => show(false)}>
@@ -171,20 +171,24 @@ export function Constraints({
         <div className="repo-filter">
           <div className="k-row">
             {['全部', '已声明', '未声明'].map((s) => (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 key={s}
                 aria-pressed={s === filter}
                 className={'filter-pill-btn' + (s === filter ? ' active' : '')}
                 onClick={() => choose(s)}
               >
                 {s}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
         <div className="tree-pane-body">
           {visible.map((r, i) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={r}
               className={'repo-nav-btn' + (active === r ? ' active' : '')}
               title={r}
@@ -205,7 +209,7 @@ export function Constraints({
               >
                 {status(r)}
               </span>
-            </button>
+            </Button>
           ))}
         </div>
         <div className="tree-pane-foot">
@@ -221,9 +225,9 @@ export function Constraints({
           </span>
         </div>
         {active && onOpenRepo && !file?.rawYaml.trim() && (
-          <button className="btn btn-secondary open-repo" onClick={() => onOpenRepo(active)}>
+          <Button variant="rimless" embedded className="btn btn-secondary open-repo" onClick={() => onOpenRepo(active)}>
             前往仓库发起存量接入 ↗
-          </button>
+          </Button>
         )}
         {file ? (
           <Fasfile key={file.repo} file={file} />

@@ -1,6 +1,5 @@
-import { Input, WorkDetailLink } from '@fasrun/ui';
+import { Input, WorkDetailLink, Button, Dialog } from '@fasrun/ui';
 import { useState } from 'react';
-import { Button, Dialog } from '@fasrun/ui';
 import type { RepoSettingView, FasfileCacheView, RepositoryTools } from './types.js';
 
 export function hasFasfile(file?: FasfileCacheView) {

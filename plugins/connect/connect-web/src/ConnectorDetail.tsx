@@ -1,7 +1,6 @@
-import type { DiscoverSchema } from './connector-settings.js';
-import type { BindingClient, PreviewMapping } from './connector-settings.js';
-import { useState, useEffect, type ReactNode } from 'react';
 import {
+  Textarea,
+  Button,
   Input,
   useFasrunLocale,
   Activity,
@@ -12,6 +11,9 @@ import {
   RefreshCw,
   ShieldCheck,
 } from '@fasrun/ui';
+import type { DiscoverSchema } from './connector-settings.js';
+import type { BindingClient, PreviewMapping } from './connector-settings.js';
+import { useState, useEffect, type ReactNode } from 'react';
 import { type ConnectorMappings, type ConnectorSettings } from '@fasrun/plugin-connect-common';
 import {
   ConnectorTabs,
@@ -181,7 +183,8 @@ export function ConnectorDetail({
                     {msg(alert ? '目标仓库' : '授权范围（仓库 / 站点 / 群组）')}
                     <span aria-hidden="true"> *</span>
                   </strong>
-                  <textarea
+                  <Textarea
+                    embedded
                     className="field-input mono"
                     rows={Math.min(5, scope.split('\n').length)}
                     name="scope"
@@ -213,7 +216,8 @@ export function ConnectorDetail({
                   <label className="form-group">
                     <strong>{msg('更新凭据（留空保持当前凭据不变）')}</strong>
                     {primary.secretKind === 'private_key' ? (
-                      <textarea
+                      <Textarea
+                        embedded
                         className="field-input private-key"
                         name="replacement"
                         autoComplete="off"
@@ -268,25 +272,41 @@ export function ConnectorDetail({
                     </p>
                     <div className="cx-repair">
                       {checkNow && (
-                        <button type="button" className="btn btn-sm cx-recheck" disabled={busy} onClick={checkNow}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="btn btn-sm cx-recheck"
+                          disabled={busy}
+                          onClick={checkNow}
+                        >
                           <RefreshCw size={13} />
                           {msg('重新验证')}
-                        </button>
+                        </Button>
                       )}
                       {rotate && (
-                        <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={rotate}>
+                        <Button
+                          variant="rimless"
+                          embedded
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          disabled={busy}
+                          onClick={rotate}
+                        >
                           {msg('轮换凭据修复')}
-                        </button>
+                        </Button>
                       )}
                       {edit && (
-                        <button
+                        <Button
+                          variant="rimless"
+                          embedded
                           type="button"
                           className="btn btn-sm btn-secondary"
                           disabled={busy}
                           onClick={() => edit('基础与凭据')}
                         >
                           {msg('编辑授权范围')}
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -339,9 +359,16 @@ export function ConnectorDetail({
                       : copy(item.keyFingerprint, true)}
                   </div>
                   {!editing && rotate && (
-                    <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={rotate}>
+                    <Button
+                      variant="rimless"
+                      embedded
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={rotate}
+                    >
                       {msg('轮换凭据')}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <div className="cx-flex">
@@ -381,7 +408,9 @@ export function ConnectorDetail({
                 <Clock size={14} />
                 {msg('最近事件与验证记录')}
               </h3>
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className="btn btn-sm btn-secondary"
                 disabled={busy || !checkNow}
@@ -389,7 +418,7 @@ export function ConnectorDetail({
               >
                 <RefreshCw size={13} />
                 {msg('立即探测')}
-              </button>
+              </Button>
             </div>
             {logs.length ? (
               <ol>
@@ -433,27 +462,49 @@ export function ConnectorDetail({
       <footer className="drawer-footer">
         {!editing && footer}
         {editing && probe && (
-          <button type="submit" value="test" className="btn btn-secondary btn-sm" disabled={busy}>
+          <Button
+            variant="rimless"
+            embedded
+            type="submit"
+            value="test"
+            className="btn btn-secondary btn-sm"
+            disabled={busy}
+          >
             <RefreshCw size={14} />
             {msg('测试连接')}
-          </button>
+          </Button>
         )}
         <div className="connector-actions">
           {editing ? (
-            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={close}>
+            <Button
+              variant="rimless"
+              embedded
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={close}
+            >
               {msg('取消')}
-            </button>
+            </Button>
           ) : (
             verify
           )}
           {editing ? (
-            <button className="btn btn-primary btn-sm" disabled={busy || !name.trim() || !scope.trim()}>
+            <Button
+              variant="primary"
+              embedded
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !name.trim() || !scope.trim()}
+            >
               <Check size={14} />
               {msg(busy ? '处理中…' : '保存更改')}
-            </button>
+            </Button>
           ) : (
             edit && (
-              <button
+              <Button
+                variant="primary"
+                embedded
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={busy}
@@ -461,7 +512,7 @@ export function ConnectorDetail({
               >
                 <PenLine size={13} />
                 {msg('编辑配置')}
-              </button>
+              </Button>
             )
           )}
         </div>

@@ -1,6 +1,6 @@
+import { Button, DataTable, Textarea, Input, FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
 import { RemoveRow } from './ProcessConditions.js';
 import { useState } from 'react';
-import { Input, FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
 import {
   REQUIRED_SPEC_TEMPLATE_SECTIONS as required,
   REQUIRED_SPEC_ID_RULES as rules,
@@ -81,10 +81,10 @@ function GuidelineDetail({ rule, close, edit }: { rule: Rule; close: () => void;
       footerNote="由组织管理员统一维护，项目仅可收紧"
       actions={
         edit && (
-          <button className="btn btn-primary btn-sm" onClick={edit}>
+          <Button variant="primary" embedded className="btn btn-primary btn-sm" onClick={edit}>
             <PenLine size={13} />
             编辑规范
-          </button>
+          </Button>
         )
       }
     >
@@ -181,7 +181,7 @@ export function Guidelines({
         </div>
       </div>
       <div className="table-scroll">
-        <table className="data-table policy-table">
+        <DataTable className="data-table policy-table">
           <thead>
             <tr>
               <th>规范名称</th>
@@ -219,15 +219,15 @@ export function Guidelines({
                 <td className="wf-sub mono">{g.updatedAt.slice(0, 10)}</td>
                 <td>
                   <div className="row-actions-cell">
-                    <button className="btn btn-secondary btn-xs" onClick={() => open(g.id)}>
+                    <Button variant="rimless" embedded className="btn btn-secondary btn-xs" onClick={() => open(g.id)}>
                       查看全文
-                    </button>
+                    </Button>
                   </div>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {!shown.length && <p className="k-empty">{items.length ? '没有匹配的规范' : '暂无组织规范'}</p>}
       </div>
       {pager.footer}
@@ -313,7 +313,9 @@ function GuidelineEditor({
       tabs={
         <div className="drawer-tabs">
           {['编辑', '渲染预览'].map((t, i) => (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className={'drawer-tab' + (preview === !!i ? ' active' : '')}
               aria-pressed={preview === !!i}
@@ -321,7 +323,7 @@ function GuidelineEditor({
               onClick={() => show(!!i)}
             >
               {t}
-            </button>
+            </Button>
           ))}
         </div>
       }
@@ -377,7 +379,8 @@ function GuidelineEditor({
           </label>
           <label className="form-field">
             Markdown 正文
-            <textarea
+            <Textarea
+              embedded
               className="textarea field-input mono"
               rows={12}
               required
@@ -470,7 +473,9 @@ export function Templates({
         {layers.map((l) => {
           const Icon = layerIcons[l];
           return (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               type="button"
               className="template-item"
               aria-pressed={layer === l}
@@ -482,7 +487,7 @@ export function Templates({
             >
               <Icon size={16} aria-hidden="true" />
               {names[l]}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -512,7 +517,9 @@ export function Templates({
                   version={version}
                   lines={body.split(/\r?\n/)}
                 />
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   className="btn btn-secondary btn-sm"
                   data-testid="spec-template-validate-btn"
                   onClick={() => {
@@ -521,7 +528,7 @@ export function Templates({
                   }}
                 >
                   校验模板
-                </button>
+                </Button>
               </>
             ) : (
               <>
@@ -605,14 +612,16 @@ export function Templates({
             )}
 
             {save && !current && (
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary btn-sm"
                 onClick={() =>
                   void publish(body).catch((err: unknown) => message(err instanceof Error ? err.message : '保存失败'))
                 }
               >
                 创建默认模板
-              </button>
+              </Button>
             )}
             {result && (
               <span role="status" data-testid="spec-template-validation-msg">
@@ -683,7 +692,8 @@ function ChapterForm({
       </label>
       <label className="form-field">
         章节说明
-        <textarea
+        <Textarea
+          embedded
           className="textarea"
           rows={4}
           value={description}

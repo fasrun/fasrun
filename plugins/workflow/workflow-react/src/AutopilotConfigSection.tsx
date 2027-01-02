@@ -1,3 +1,4 @@
+import autopilotCss from './Autopilot.module.css';
 import { useRef, useState } from 'react';
 import { Switch, Input, Textarea, NumberInput, Select, Button, Alert } from '@fasrun/ui';
 import {
@@ -9,7 +10,6 @@ import {
   type VerificationPreviewRequest,
   type VerificationPreviewResult,
 } from '@fasrun/plugin-workflow-common';
-import { autopilotStyles } from './autopilot-styles.js';
 import { metric } from './ratchet-chart.js';
 
 export type PreviewVerification = (request: VerificationPreviewRequest) => Promise<VerificationPreviewResult>;
@@ -111,8 +111,7 @@ export function AutopilotConfigSection({
     </label>
   );
   return (
-    <section className="ar ar-box ar-stack" aria-label="自动探索配置">
-      <style>{autopilotStyles}</style>
+    <section className={['ar ar-box ar-stack', autopilotCss['explorer']].join(' ')} aria-label="自动探索配置">
       <label className="ar-line">
         <Switch
           checked={c.enabled}

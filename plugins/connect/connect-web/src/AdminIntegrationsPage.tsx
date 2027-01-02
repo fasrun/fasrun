@@ -1,19 +1,8 @@
-import type { DiscoverSchema } from './connector-settings.js';
-import { TabBar } from '@fasrun/ui';
-import { WebhookPanels, type WebhookRequest } from './WebhookPanels.js';
+import connectorsCss from './Connectors.module.css';
+import connectorWorkspaceCss from './ConnectorWorkspace.module.css';
 import {
-  ConnectorHeading,
-  connectorName,
-  platforms,
-  isToolConnector,
-  isAlertWebhook,
-  hasSignedEvents,
-} from './connector-display.js';
-import { ConnectorRow } from './ConnectorRow.js';
-import { ConnectorDetail } from './ConnectorDetail.js';
-import { workspaceStyles } from './connector-workspace-styles.js';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import {
+  Checkbox,
+  TabBar,
   Input,
   Select,
   Activity,
@@ -30,6 +19,19 @@ import {
   Shield,
   SlideOverDrawer,
 } from '@fasrun/ui';
+import type { DiscoverSchema } from './connector-settings.js';
+import { WebhookPanels, type WebhookRequest } from './WebhookPanels.js';
+import {
+  ConnectorHeading,
+  connectorName,
+  platforms,
+  isToolConnector,
+  isAlertWebhook,
+  hasSignedEvents,
+} from './connector-display.js';
+import { ConnectorRow } from './ConnectorRow.js';
+import { ConnectorDetail } from './ConnectorDetail.js';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   type ConnectorPolicies,
   type ConnectorSettings,
@@ -434,7 +436,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   function verify(item: Integration, compact = true) {
     if (!canVerify(item) || (!preview && !props.onVerify)) return null;
     return (
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="btn btn-secondary btn-sm"
         title={msg('验证连接')}
@@ -449,7 +453,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           <RefreshCw className={operation === item.id ? 'c9-busy' : ''} size={14} />
         )}
         <span className={compact ? 'cx-sr' : ''}>{msg(operation === item.id ? '处理中…' : '验证连接')}</span>
-      </button>
+      </Button>
     );
   }
 
@@ -543,7 +547,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   return (
     <div
       data-testid="page-admin-integrations"
-      className="c9 c9-connectors"
+      className={['c9 c9-connectors', connectorsCss['page'], connectorWorkspaceCss['workspace']].join(' ')}
       onClickCapture={(e) => {
         if (detail?.editing && (e.target as HTMLElement).closest('.map-line [role=option]')) setDirty(true);
       }}
@@ -552,7 +556,6 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       }}
     >
       {chrome}
-      <style>{workspaceStyles}</style>
       <header className="cx-heading">
         <h1>{msg('系统集成')}</h1>
         <div className="page-actions" data-fasrun-page-actions="">
@@ -626,7 +629,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             </>
           );
           return idx < 2 ? (
-            <button
+            <Button
+              variant="rimless"
+              embedded
               key={name}
               className={'kpi-card' + (idx === 1 ? (counts.degraded ? ' cx-alert' : allHealthy ? ' cx-good' : '') : '')}
               onClick={() => {
@@ -635,7 +640,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               }}
             >
               {content}
-            </button>
+            </Button>
           ) : (
             <div key={name} className={'kpi-card' + (idx === 3 && Number(value) > 0 ? ' cx-alert' : '')}>
               {content}
@@ -657,7 +662,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               ))}
           </Select>
           <div className="cx-head">
-            <button
+            <Button
+              variant="rimless"
+              embedded
               title={msg('选择连接器后可批量验证、启用或停用。')}
               className="btn btn-sm btn-secondary"
               disabled={busy || first}
@@ -668,10 +675,12 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               }}
             >
               {msg(batch ? '退出批量' : '批量选择')}
-            </button>
+            </Button>
             <div className="segmented-tabs">
               {['表格', '卡片'].map((v) => (
-                <button
+                <Button
+                  variant="rimless"
+                  embedded
                   key={v}
                   aria-pressed={view === v}
                   className={'tab-btn' + (view === v ? ' active' : '')}
@@ -679,7 +688,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                 >
                   {v === '表格' ? <List size={14} /> : <LayoutDashboard size={14} />}
                   {msg(v)}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -688,32 +697,44 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           <div className="cx-between cx-batch">
             <div className="cx-flex">
               {msg('已选择')} {picked.length} {msg('个连接器')}
-              <button className="btn btn-secondary btn-sm" disabled={busy || !count} onClick={selectPage}>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-secondary btn-sm"
+                disabled={busy || !count}
+                onClick={selectPage}
+              >
                 {msg('全选 / 反选本页')}
-              </button>
+              </Button>
             </div>
             <div className="cx-flex">
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary btn-sm"
                 disabled={busy || !enabled.length || (!preview && !props.onVerify)}
                 onClick={() => void check(enabled, 'batch')}
               >
                 {msg('批量验证')}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-secondary btn-sm"
                 disabled={busy || !disabled.length || (!preview && !props.onEnable)}
                 onClick={() => open({ change: disabled, enable: true })}
               >
                 {msg('批量启用')}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
                 className="btn btn-danger-outline btn-sm"
                 disabled={busy || !enabled.length || (!preview && !props.onDisable)}
                 onClick={() => open({ change: enabled, enable: false })}
               >
                 {msg('批量停用')}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -728,7 +749,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                   : '请调整搜索关键词或筛选条件。',
               )}
             </p>
-            <button
+            <Button
+              variant="rimless"
+              embedded
               className={first ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
               type="button"
               disabled={first && (busy || !canAdd)}
@@ -736,7 +759,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             >
               {first && <Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
               {msg(first ? '新增第一个连接器' : '重置筛选条件')}
-            </button>
+            </Button>
           </div>
         ) : (
           <>
@@ -748,8 +771,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                 <div className="cx-columns">
                   {batch && (
                     <label className="cx-select-page">
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        labelled
+
                         checked={pageSelected}
                         disabled={busy}
                         aria-label={msg('全选本页')}
@@ -838,20 +862,24 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                       </option>
                     ))}
                   </Select>
-                  <button
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="btn btn-sm btn-secondary"
                     disabled={current === 1}
                     onClick={() => setPage(current - 1)}
                   >
                     {msg('上一页')}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="rimless"
+                    embedded
                     className="btn btn-sm btn-secondary"
                     disabled={current === pages}
                     onClick={() => setPage(current + 1)}
                   >
                     {msg('下一页')}
-                  </button>
+                  </Button>
                   <span className="cx-jump">
                     {msg('前往')}
                     <Input
@@ -885,10 +913,17 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           title={msg(detail.editing ? '编辑配置' : '连接器详情')}
           actions={
             detail.editing && (
-              <button type="button" className="btn cx-back" disabled={busy} onClick={backToDetail}>
+              <Button
+                variant="rimless"
+                embedded
+                type="button"
+                className="btn cx-back"
+                disabled={busy}
+                onClick={backToDetail}
+              >
                 <ArrowLeft size={14} />
                 {msg('返回详情')}
-              </button>
+              </Button>
             )
           }
           heading={<ConnectorHeading item={item} editing={detail.editing} />}
@@ -915,14 +950,16 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             verify={verify(item, false)}
             checkNow={canVerify(item) && (preview || props.onVerify) ? () => void check([item], item.id) : undefined}
             footer={
-              <button
+              <Button
+                variant="rimless"
+                embedded
                 type="button"
                 className={canVerify(item) ? 'btn btn-danger-outline btn-sm' : 'btn btn-secondary btn-sm'}
                 disabled={busy || (!preview && !(canVerify(item) ? props.onDisable : props.onEnable))}
                 onClick={() => open({ change: [item], enable: !canVerify(item) })}
               >
                 {msg(canVerify(item) ? '停用连接器' : '启用连接器')}
-              </button>
+              </Button>
             }
             actions={props.actions?.(item)}
             rotate={

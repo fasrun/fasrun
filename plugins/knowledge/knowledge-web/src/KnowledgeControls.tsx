@@ -1,5 +1,5 @@
-import { useId, useState, useLayoutEffect, type ReactNode } from 'react';
 import {
+  Button,
   Input,
   Dialog,
   SlideOverDrawer,
@@ -11,11 +11,14 @@ import {
   Eye,
   FileText,
 } from '@fasrun/ui';
+import { useId, useState, useLayoutEffect, type ReactNode } from 'react';
 
 export function CopyText({ value, label = '复制' }: { value: string; label?: string }) {
   const [feedback, set] = useState('');
   return (
-    <button
+    <Button
+      variant="rimless"
+      embedded
       type="button"
       className="btn btn-secondary btn-xs"
       aria-live="polite"
@@ -31,7 +34,7 @@ export function CopyText({ value, label = '复制' }: { value: string; label?: s
     >
       <Copy size={13} />
       {feedback || label}
-    </button>
+    </Button>
   );
 }
 
@@ -145,12 +148,17 @@ export function Sheet({
           onClose={() => setDiscard(undefined)}
           footer={
             <>
-              <button className="btn btn-secondary" onClick={() => setDiscard(undefined)}>
+              <Button variant="rimless" embedded className="btn btn-secondary" onClick={() => setDiscard(undefined)}>
                 继续编辑
-              </button>
-              <button className="btn btn-danger-soft" onClick={discard === 'back' ? back : close}>
+              </Button>
+              <Button
+                variant="rimless"
+                embedded
+                className="btn btn-danger-soft"
+                onClick={discard === 'back' ? back : close}
+              >
                 放弃修改
-              </button>
+              </Button>
             </>
           }
         >
@@ -163,14 +171,21 @@ export function Sheet({
     <>
       <span className="wf-sub">{footerNote ?? (save && !small ? '保存后保留历史记录' : '')}</span>
       <div className="k-row">
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={cancel}>
+        <Button variant="rimless" embedded className="btn btn-secondary btn-sm" disabled={busy} onClick={cancel}>
           {save ? '取消' : '关闭'}
-        </button>
+        </Button>
         {actions}
         {save && (
-          <button className="btn btn-primary btn-sm" disabled={busy || disabled} type="submit" form={form}>
+          <Button
+            variant="primary"
+            embedded
+            className="btn btn-primary btn-sm"
+            disabled={busy || disabled}
+            type="submit"
+            form={form}
+          >
             {busy ? '提交中…' : submit}
-          </button>
+          </Button>
         )}
       </div>
     </>
@@ -181,7 +196,9 @@ export function Sheet({
     onClose: cancel,
     closeLabel: '关闭',
     actions: back && (
-      <button
+      <Button
+        variant="rimless"
+        embedded
         type="button"
         className="btn btn-ghost btn-sm drawer-back"
         disabled={busy}
@@ -189,7 +206,7 @@ export function Sheet({
       >
         <ArrowLeft size={13} />
         返回详情
-      </button>
+      </Button>
     ),
   };
   return small ? (
@@ -262,11 +279,11 @@ export function PreviewModes({
 }) {
   return (
     <div className="process-modes" role="group" aria-label={label}>
-      <button type="button" aria-pressed={!source} onClick={() => showSource(false)}>
+      <Button variant="rimless" embedded type="button" aria-pressed={!source} onClick={() => showSource(false)}>
         <Eye size={14} />
         渲染视图
-      </button>
-      <button type="button" aria-pressed={source} onClick={() => showSource(true)}>
+      </Button>
+      <Button variant="rimless" embedded type="button" aria-pressed={source} onClick={() => showSource(true)}>
         <svg
           width="14"
           height="14"
@@ -279,7 +296,7 @@ export function PreviewModes({
           <path d="m9 6-6 6 6 6m6-12 6 6-6 6" />
         </svg>
         {format}
-      </button>
+      </Button>
     </div>
   );
 }

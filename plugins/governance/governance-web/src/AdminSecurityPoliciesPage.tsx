@@ -1,6 +1,19 @@
+import sheet from './AdminSecurityPoliciesPage.module.css';
+import {
+  DataTable,
+  Alert,
+  Button,
+  FormLabel,
+  Input,
+  Link,
+  Plus,
+  Select,
+  SlideOverDrawer,
+  TabBar,
+  Textarea,
+} from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import type { ProposeSecurityPolicyInput, SecurityPolicyCategory as Category } from '@fasrun/plugin-governance-common';
-import { Alert, Button, FormLabel, Input, Link, Plus, Select, SlideOverDrawer, TabBar, Textarea } from '@fasrun/ui';
 import type { SecurityPolicyView as Policy, SecurityPolicyProposalView as Proposal } from './types.js';
 import { XINGHE_SECURITY_POLICIES, XINGHE_SECURITY_PROPOSALS } from './xinghe-governance-data.js';
 
@@ -43,7 +56,7 @@ function summary(row: Policy | Proposal) {
 }
 const name = (value?: string | null) => (value && !value.startsWith('mem_') ? value : '—');
 const inbox = (p: Proposal) => '/todos?proposal=security_policy/' + encodeURIComponent(p.id);
-const rowStyle = { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' } as const;
+
 function Table({
   rows,
   history,
@@ -63,12 +76,12 @@ function Table({
   ];
   if (!rows.length) return <p>{history ? '暂无变更提议' : '暂无已生效策略'}</p>;
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+    <div className={sheet['scroll']}>
+      <DataTable className={sheet['table']}>
         <thead>
           <tr>
             {headers.map((h) => (
-              <th key={h} style={{ padding: 10, whiteSpace: 'nowrap' }}>
+              <th key={h} className={sheet['heading']}>
                 {h}
               </th>
             ))}
@@ -76,7 +89,7 @@ function Table({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} style={{ borderTop: '1px solid var(--fasrun-color-border)' }}>
+            <tr key={r.id} className={sheet['row']}>
               {[
                 labels[r.category],
                 r.name,
@@ -84,7 +97,10 @@ function Table({
                 summary(r),
                 name(r.proposedByName ?? r.proposedBy),
               ].map((text, i) => (
-                <td key={headers[i]} style={{ padding: 10, minWidth: i === 3 ? 190 : 76, overflowWrap: 'anywhere' }}>
+                <td
+                  key={headers[i]}
+                  className={[sheet['cell'], i === 3 && sheet['wideCell']].filter(Boolean).join(' ')}
+                >
                   {text}
                 </td>
               ))}
@@ -119,7 +135,7 @@ function Table({
             </tr>
           ))}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   );
 }
@@ -157,11 +173,8 @@ export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps)
     }
   }
   return (
-    <div
-      data-testid="page-admin-security-policies"
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}
-    >
-      <header style={{ ...rowStyle, justifyContent: 'space-between' }}>
+    <div data-testid="page-admin-security-policies" className={sheet['page-admin-security-policies']}>
+      <header className={sheet['header']}>
         <h1>{team ? '安全边界' : '安全策略'}</h1>
         {edit && (
           <Button variant="primary" startIcon={<Plus />} onClick={() => edit(null)}>
@@ -183,7 +196,7 @@ export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps)
         </Alert>
       )}
       <section className="ep-fields">
-        <div style={rowStyle}>
+        <div className={sheet['actions']}>
           <h2>组织自主等级上限</h2>
           <strong>{current}</strong>
           {waiting ? (
@@ -195,7 +208,7 @@ export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps)
             </span>
           ) : writable && baseline && onProposeLevel ? (
             <>
-              <div style={{ width: 130 }}>
+              <div className={sheet['filter']}>
                 <Select aria-label="新上限" value={level || current} onValueChange={setLevel}>
                   {['L1', 'L2', 'L3'].map((l) => (
                     <option key={l}>{l}</option>
@@ -375,7 +388,7 @@ function PolicyDrawer({
           );
         })}
         {error && <div role="alert">{error}</div>}
-        <div style={rowStyle}>
+        <div className={sheet['actions']}>
           <Button disabled={busy} onClick={close}>
             取消
           </Button>

@@ -5,7 +5,7 @@ import { access, readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { buildPortalCspHeader } from '@fasrun/frontend-app';
+import { buildPortalCspHeader } from '@fasrun/frontend-app/csp';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { pino, type Logger } from 'pino';

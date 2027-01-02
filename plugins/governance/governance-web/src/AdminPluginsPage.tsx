@@ -1,3 +1,4 @@
+import sheet from './AdminPluginsPage.module.css';
 import type { SyncResult } from './PluginSync.js';
 import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
 import type { SecretActions } from './PluginSecretField.js';
@@ -174,9 +175,9 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       ) : catalogError ? (
         <p role="alert">
           目录读取失败 · {catalogError}{' '}
-          <button className="ext-link" onClick={() => refetch((n) => n + 1)}>
+          <Button variant="rimless" embedded className="ext-link" onClick={() => refetch((n) => n + 1)}>
             重试
-          </button>
+          </Button>
         </p>
       ) : !catalog ? (
         <p>正在读取目录…</p>
@@ -250,7 +251,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
         <h1>扩展插件</h1>
         {canRequest && !props.teamScope && (
           <Button
-            style={{ height: 30, padding: '0 15px', fontWeight: 500 }}
+            className={sheet['button']}
             variant="primary"
             onClick={() => {
               fail('');
@@ -270,9 +271,9 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       {count > 0 && (
         <p>
           当前有 {count} 项插件申请待审批 ·{' '}
-          <button className="ext-link" onClick={() => onNavigate?.('/todos')}>
+          <Button variant="rimless" embedded className="ext-link" onClick={() => onNavigate?.('/todos')}>
             前往收件箱处理 ↗
-          </button>
+          </Button>
         </p>
       )}
       {!drawer && !remove && message}
@@ -383,12 +384,14 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
                   <div>
                     <time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleString()}</time>
                     {pending(r) && (
-                      <button
+                      <Button
+                        variant="rimless"
+                        embedded
                         className="ext-link"
                         onClick={() => onNavigate?.('/todos?proposal=plugin_review/' + encodeURIComponent(r.id))}
                       >
                         前往收件箱审批 ↗
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
