@@ -112,7 +112,7 @@ export function CostOverview({
                 <i
                   key={x.name}
                   className={styles['segment']}
-                  style={{ '--fr-fill': x.color, width: (100 * x.usd) / total + '%' } as React.CSSProperties}
+                  style={{ '--chart-fill': x.color, width: (100 * x.usd) / total + '%' } as React.CSSProperties}
                 />
               ))
             ) : (
@@ -129,7 +129,7 @@ export function CostOverview({
                 onClick={() => filter(x.name)}
               >
                 <span>
-                  <i className={styles['segment']} style={{ '--fr-fill': x.color } as React.CSSProperties} />
+                  <i className={styles['segment']} style={{ '--chart-fill': x.color } as React.CSSProperties} />
                   {x.name}
                 </span>
                 <Meter ratio={x.usd / (total || 1)} tone={x.color} />

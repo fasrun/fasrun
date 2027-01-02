@@ -6,6 +6,8 @@
     <title>Fasrun 帆驭 Team</title>
     <!-- Paint before the JS bundles arrive. Matches the startup wizard's boot frame. -->
     <style>
+      @layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page, fasrun.overlays;
+      @layer fasrun.shell {
       .boot {
         font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', system-ui, sans-serif;
         line-height: 1.5;
@@ -75,6 +77,7 @@
         text-align: center;
         padding-inline: 16px;
         color: #475569;
+      }
       }
     </style>
     <script defer src="/maintenance.js"></script>

@@ -12,7 +12,7 @@
     color: var(--fasrun-color-text-primary);
     overflow-wrap: anywhere;
   }
-  .page button:where(:not(:global(.fr-button))) {
+  .page button:where(:not(:global(.fr-btn))) {
     font-family: inherit;
     cursor: pointer;
   }

@@ -31,6 +31,50 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
+  design-system-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node packages/ui/scripts/sync-tokens.mjs --check
+      - run: pnpm check:design-tokens
+      - run: pnpm lint:styles
+      - run: pnpm check:css-isolation
+        env:
+          CSS_ISOLATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+
+  visual-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Require Chrome or Chromium
+        run: |
+          browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$browser" --version
+          echo "CHROME_BIN=$browser" >> "$GITHUB_ENV"
+      - run: pnpm exec turbo run build --filter=@fasrun/ui... --filter=@fasrun/fasrun-portal-web...
+      - run: pnpm check:css-isolation --built
+      - run: pnpm --filter @fasrun/ui test
+      - run: pnpm test:visual-regression
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

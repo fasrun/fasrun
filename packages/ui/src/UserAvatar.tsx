@@ -173,9 +173,9 @@ function Face({
         {
           width: diameter,
           height: diameter,
-          '--fr-avatar-font': fontSize + 'px',
-          '--fr-avatar-ink': resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
-          '--fr-avatar-fill':
+          '--avatar-font': fontSize + 'px',
+          '--avatar-ink': resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
+          '--avatar-fill':
             placeholder || showPhoto ? 'transparent' : resolvedColor ? swatch(resolvedColor) : 'var(--fr-avatar-muted)',
           ...style,
         } as CSSProperties
@@ -212,7 +212,7 @@ function Face({
         <span
           className="fr-avatar-dot"
           aria-hidden="true"
-          style={{ '--fr-dot-fill': swatch(subscript) } as CSSProperties}
+          style={{ '--avatar-dot-fill': swatch(subscript) } as CSSProperties}
         />
       )}
     </Root>

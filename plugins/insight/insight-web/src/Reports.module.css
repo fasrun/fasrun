@@ -1,6 +1,6 @@
 @layer fasrun.page {
   .segment {
-    background: var(--fr-fill, var(--fasrun-chart-1));
+    background: var(--chart-fill, var(--fasrun-chart-1));
   }
   .emptySegment {
     width: 0;
@@ -263,7 +263,7 @@
   .page :global(.ip-meter) i {
     display: block;
     height: 100%;
-    background: var(--fr-fill, var(--fasrun-chart-1));
+    background: var(--chart-fill, var(--fasrun-chart-1));
     border-radius: inherit;
   }
   .page :global(.ip-empty) {

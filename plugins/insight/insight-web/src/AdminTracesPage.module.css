@@ -137,7 +137,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background-color: var(--fr-fill);
+    background-color: var(--chart-fill);
     border-radius: var(--fasrun-radius-full);
   }
   .attribute {
@@ -163,7 +163,7 @@
     display: flex;
     gap: var(--fasrun-space-2);
     align-items: baseline;
-    color: var(--fr-ink);
+    color: var(--chart-ink);
   }
   .terminal {
     flex-shrink: 0;
@@ -182,8 +182,8 @@
     gap: 6px;
     padding: 6px 10px;
     border-radius: var(--fasrun-radius, 3px);
-    background-color: var(--fr-fill);
-    color: var(--fr-ink);
+    background-color: var(--chart-fill);
+    color: var(--chart-ink);
     font-weight: 600;
   }
   .facts {

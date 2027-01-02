@@ -16,7 +16,7 @@ export const PRIMITIVE_CSS = `
 @container(max-width:420px){.fr-descriptions>div{--fr-description-column:1/-1}}
 .fr-dropdown,.fr-tooltip-anchor{display:inline-flex;vertical-align:middle}
 .fr-dropdown-menu,.fr-tooltip{position:fixed;inset:auto;margin:0;box-sizing:border-box;z-index:var(--fasrun-z-dropdown);font:var(--fasrun-type-body);border-radius:var(--fasrun-radius);box-shadow:var(--fasrun-shadow-overflow);max-height:calc(100dvh - 12px);overflow:auto}
-.fr-tooltip{max-width:min(400px,calc(100vw - 12px));overflow:visible;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:0;font-size:var(--fasrun-font-size-xs);font-weight:var(--fasrun-font-weight-medium);line-height:var(--fasrun-line-height-xs)}
+.fr-tooltip{z-index:var(--tooltip-depth,var(--fasrun-z-dropdown));max-width:min(400px,calc(100vw - 12px));overflow:visible;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:0;font-size:var(--fasrun-font-size-xs);font-weight:var(--fasrun-font-weight-medium);line-height:var(--fasrun-line-height-xs)}
 .fr-tooltip-inner{display:block;box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;max-height:min(500px,calc(100dvh - 12px),var(--fr-floating-height,500px));padding:var(--fasrun-space-1) var(--fasrun-space-2);border-radius:inherit}
 .fr-tooltip-description{display:block;opacity:.9;font-weight:var(--fasrun-font-weight-regular)}
 .fr-tooltip[data-enterable=false],.fr-tooltip-anchor>button:disabled{pointer-events:none}

@@ -70,13 +70,23 @@ export default defineConfig({
 });
 ```
 
+## 单组件与单页面隔离
+
+- 改一个组件时，优先改它的公开变体、插槽或局部类。改一个页面时，规则必须以该页面的 CSS Module 局部类为锚点。不要穿透共享组件内部的 `.fr-*` 或 `.fasrun-*`，也不要用全局选择器改变相邻页面。
+- 页面模块只写入 `fasrun.page`。门户壳层普通样式各自声明 `fasrun.shell`，由入口通过本地 `@import` 组合。禁止跨包导入 CSS、未分层规则、额外层、嵌套子层及 `@scope`。浮层使用组件定义的根选择器和直接子级隔离间距。
+- 禁止覆盖 `--fr-*`、`--fasrun-*` 或堆叠硬编码高层级。动态数据可使用组件局部变量，例如 `--chart-fill`。只引用语义令牌，不写命名色、硬编码颜色函数、非整数像素字号或非契约字重。
+- `pnpm check:css-isolation` 使用 PostCSS 检查壳层、前端基础包和插件。层级、颜色和字重违规直接失败。`tools/css-isolation-ratchet.json` 按文件记录未锚定和已锚定的 `:global` 规则块、内部类穿透、系统变量重写和 `z-index >= 10` 五项存量。新文件各项上限为零。减少存量后执行 `pnpm check:css-isolation --ratchet-tighten` 并提交收紧后的账本，不得跨文件或跨维度调剂。
+
 ## 提交检查与反馈
+
+CI 必选检查 `design-system-gates` 依次检查静态产物、令牌、样式和隔离棘轮。`lint` 检查 JSX、元素工厂、动态导入和内联样式。`visual-regression` 构建组件库和门户生产包，执行组件测试与 13 条路由的双主题实机检查。CI 将隔离账本与目标提交比较，防止同一变更同时增加穿透和上限。构建后运行 `pnpm check:css-isolation --built`，检查所有生产 CSS 分块，包括路由回归未加载的异步样式。CI 找不到可执行的 Chrome 或 Chromium 时直接失败。浏览器逐表检查七层顺序、未分层规则、未注册层及 `@scope` 残留。
 
 | 触发条件 | 命令 | 验收内容 |
 | --- | --- | --- |
 | 修改 UI 样式源 | `pnpm --filter @fasrun/ui sync:tokens` | 同步提交生成的变量表与分层样式表 |
 | 修改样式或业务页面 | `pnpm check:design-tokens`、`pnpm lint:styles` | 全量检查含 JSX，样式检查聚焦 CSS 和样式源。两者校验静态产物同步，账本保持空对象 |
+| 修改页面或壳层 CSS | `pnpm check:css-isolation` | 禁止突破隔离边界，逐文件收紧五项存量 |
 | 修改前端导入、渲染或交互 | `pnpm lint` | `fasrun/no-deep-ui-import`、`fasrun/no-inline-style-tag`、`fasrun/no-raw-html-control`、`fasrun/no-inline-visual-style` |
-| 修改视觉、布局、路由或浮层 | `pnpm build`、`pnpm test`、`pnpm test:visual-regression` | 核对两种主题的实际布局、色彩、运行错误、样式层序与 axe 严重及关键违规。可用 `CHROME_BIN` 指定 Chrome，缺浏览器时跳过的测试不能计为实测通过 |
+| 修改视觉、布局、路由或浮层 | `pnpm build`、`pnpm test`、`pnpm test:visual-regression` | 核对两种主题的实际布局、色彩、运行错误、样式层序与 axe 严重及关键违规。可用 `CHROME_BIN` 指定 Chrome，本地缺浏览器时跳过的测试不能计为实测通过 |
 
 原生控件仅在 UI 原语实现中免计数，其他维度同样执行零上限。遇到误报或缺失组件，提交最小复现、命令输出、受影响路由、双主题截图及所需组件能力，由设计系统维护者复核。优先补齐共享组件与回归测试。豁免请求需说明影响范围、负责人和退出条件，禁止自行增加豁免注释或抬高账本上限。

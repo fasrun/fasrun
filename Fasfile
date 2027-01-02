@@ -22,6 +22,8 @@ quality_gates:
   # In CI since T004: typecheck to gitleaks. Added by later tasks: license-check and dco (T005),
   # migration-check (T013), spec-validate (T014), trivy (T018).
   required_checks:
+    - design-system-gates
+    - visual-regression
     - typecheck
     - lint # ESLint including fasrun/dependency-direction
     - format
@@ -60,6 +62,10 @@ agent:
     - pnpm install --frozen-lockfile
     - pnpm typecheck
     - pnpm lint
+    - pnpm check:design-tokens
+    - pnpm lint:styles
+    - pnpm check:css-isolation
+    - pnpm test:visual-regression
     - pnpm format
     - pnpm test
     - fasrun spec validate fasrun/

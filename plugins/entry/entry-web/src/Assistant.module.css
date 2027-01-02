@@ -1121,8 +1121,8 @@
     min-height: 72px;
   }
   :is(:global(.fr-drawer), :global(.agent-main)) :global(.confirm-card)[data-proposal='true'] {
-    border-color: color-mix(in srgb, var(--fasrun-color-primary), rebeccapurple);
-    background: color-mix(in srgb, rebeccapurple 8%, var(--fasrun-bg-surface));
+    border-color: color-mix(in srgb, var(--fasrun-color-primary), var(--fasrun-palette-purple-fill));
+    background: color-mix(in srgb, var(--fasrun-palette-purple-fill) 8%, var(--fasrun-bg-surface));
   }
   :is(:global(.fr-drawer), :global(.agent-main)) :global(.composer-toolbar) {
     flex-wrap: wrap;

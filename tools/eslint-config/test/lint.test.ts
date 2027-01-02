@@ -67,3 +67,15 @@ describe('dependency direction in the shared config', () => {
     );
   });
 });
+
+it.each([
+  ['plugins/example/example-web-module-ai/src/Panel.tsx', 3],
+  ['plugins/example/example-react/src/Panel.ts', 3],
+  ['packages/ui/src/Primitive.jsx', 2],
+] as const)('enforces the design rules for %s', async (filePath, count) => {
+  const [result] = await eslint.lintText(
+    "createElement('button', {style:{color:'red'}}); document.createElement('style');",
+    { filePath },
+  );
+  expect(result?.messages.filter((m) => m.ruleId?.startsWith('fasrun/no-'))).toHaveLength(count);
+});

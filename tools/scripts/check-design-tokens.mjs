@@ -18,7 +18,7 @@ const baseline = JSON.parse(read(ledger));
 const dims = ['rawControls', 'inlineVisualStyles', 'inlineStyleTags'];
 const linter = new Linter({ cwd: root });
 const jsxConfig = {
-  files: ['**/*.tsx'],
+  files: ['**/*.{ts,tsx,jsx}'],
   languageOptions: { parser: designParser },
   plugins: { measure: { rules: Object.fromEntries(dims.map((k) => [k, designRule(k, true)])) } },
   rules: Object.fromEntries(dims.map((k) => ['measure/' + k, 'error'])),
@@ -30,10 +30,11 @@ const sources = globSync(
     'apps/fasrun-portal-web/src/**/*',
     'plugins/*/*-web/src/**/*',
     'plugins/*/*-react/src/**/*',
+    'plugins/*/*-web-module-*/src/**/*',
   ],
   { cwd: root, withFileTypes: true },
 )
-  .filter((f) => f.isFile() && /\.(?:tsx?|css)$/.test(f.name) && !/[.](?:test|spec)[.]/.test(f.name))
+  .filter((f) => f.isFile() && /\.(?:tsx?|jsx|css)$/.test(f.name) && !/[.](?:test|spec)[.]/.test(f.name))
   .map((file) => relative(root, file.parentPath).split(sep).join('/') + '/' + file.name)
   .filter((p) => ![ui + '/token-source.ts', ui + '/tokens.css', ui + '/styles.css'].includes(p))
   .sort();
@@ -82,8 +83,7 @@ const totals = {
   ...uiTotals,
   privateThemes: 0,
 };
-const actual = {},
-  exemptions = new Map();
+const actual = {};
 let escapes = 0;
 for (const path of sources) {
   const source = read(path);
@@ -91,8 +91,8 @@ for (const path of sources) {
   if (!path.startsWith(ui + '/')) checkControlBorders(path, source);
   const counts = {};
   const lines = source.split('\n');
-  const audited = /\/\*\s*fasrun-ds-exempt:\s*([^\s*][^*]*?)\s*\*\//;
-
+  const exemption = /fasrun-ds-exempt\s*:/i.exec(source);
+  if (exemption) report(path, source.slice(0, exemption.index).split('\n').length, '未登记的设计系统豁免');
   function count(dimension, line) {
     const n = (counts[dimension] = (counts[dimension] ?? 0) + 1);
     totals[dimension]++;
@@ -107,7 +107,7 @@ for (const path of sources) {
       report(path, line, dimension + ' 超出上限 0，' + reason);
     });
   }
-  if (!stylesOnly && path.endsWith('.tsx')) {
+  if (!stylesOnly && /\.(?:tsx?|jsx)$/.test(path)) {
     for (const msg of linter.verify(source, jsxConfig, { filename: path, allowInlineConfig: false })) {
       if (msg.fatal || !msg.ruleId) report(path, msg.line, msg.message);
       // UI implements the native elements. All visual and style-tag checks still apply.
@@ -117,11 +117,6 @@ for (const path of sources) {
   }
   for (const [index, line] of lines.entries()) {
     const row = index + 1;
-    const exempt = line.match(audited);
-    if (exempt) {
-      const key = exempt[1].match(/\[missing:([\w.-]+)\]/)?.[1] ?? exempt[1].trim();
-      exemptions.set(key, (exemptions.get(key) ?? 0) + 1);
-    }
     if (banned.test(line)) report(path, row, '禁用旧品牌蓝，请使用 var(--fasrun-color-primary)');
     const text = line.replace(/\/\*.*?\*\//g, '');
     for (const m of text.matchAll(/#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{4}|[a-f\d]{3})\b/gi)) {
@@ -135,7 +130,7 @@ for (const path of sources) {
       )
         continue;
       if (!css && !path.endsWith('-styles.ts')) escapes++;
-      if (!exempt) count('hexColors', row);
+      count('hexColors', row);
     }
     for (const [key, re] of Object.entries({
       rgbaColors: /\b(?:rgb|hsl)a?\(/gi,
@@ -148,7 +143,7 @@ for (const path of sources) {
           }
         : {}),
     })) {
-      if (!exempt) for (let i = 0; i < (text.match(re)?.length ?? 0); i++) count(key, row);
+      for (let i = 0; i < (text.match(re)?.length ?? 0); i++) count(key, row);
     }
   }
   if (Object.keys(counts).length) actual[path] = counts;
@@ -162,7 +157,7 @@ for (const [path, caps] of Object.entries(baseline))
 console.log('扫描 ' + sources.length + ' 个文件。非 *-styles.ts 逃逸 #hex = ' + escapes);
 console.log(stylesOnly ? Object.fromEntries(Object.entries(totals).filter(([k]) => !dims.includes(k))) : totals);
 console.log('@fasrun/ui 源码强检（上限 0）', uiTotals);
-console.log('豁免分类', Object.fromEntries(exemptions));
+
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);

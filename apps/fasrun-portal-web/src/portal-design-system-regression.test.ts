@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { accessSync, constants, statSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -12,7 +12,20 @@ const chrome = [
   '/usr/bin/chromium',
   '/usr/bin/google-chrome',
   '/usr/bin/chromium-browser',
-].find((p) => p && existsSync(p));
+].find((path) => {
+  if (!path) return false;
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+});
+if (!chrome) {
+  const reason = 'Chrome/Chromium executable missing. Set CHROME_BIN for visual regression.';
+  if (process.env['CI'] === 'true') throw new Error(reason);
+  console.warn('Skipping browser tests. ' + reason);
+}
 const routes = [
   ['/specimen', 'ui-specimen-page'],
   ['/', 'page-workbench-home'],

@@ -19,7 +19,7 @@ export function createConfig(options = {}) {
   return defineConfig([
     globalIgnores(['**/node_modules/', '**/dist/', '**/coverage/', '**/.turbo/', '**/test/fixtures/']),
     {
-      files: ['**/*.{js,mjs,cjs,ts,mts,cts,tsx}'],
+      files: ['**/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx}'],
       plugins: { js, fasrun },
       extends: ['js/recommended'],
       languageOptions: { globals: { ...globals.node } },
@@ -43,7 +43,11 @@ export function createConfig(options = {}) {
       rules: { 'fasrun/no-deep-ui-import': 'error' },
     },
     {
-      files: ['apps/**/*.{jsx,tsx}', 'packages/frontend-app/**/*.{jsx,tsx}', 'plugins/*/*-{web,react}/**/*.{jsx,tsx}'],
+      files: [
+        'apps/**/*.{ts,jsx,tsx}',
+        'packages/frontend-app/**/*.{ts,jsx,tsx}',
+        'plugins/*/*-{web,react,web-module-*}/**/*.{ts,jsx,tsx}',
+      ],
       ignores: ['**/*.{spec,test}.*'],
       rules: {
         'fasrun/no-inline-style-tag': 'error',
@@ -51,6 +55,12 @@ export function createConfig(options = {}) {
         'fasrun/no-inline-visual-style': 'error',
       },
     },
+    {
+      files: ['packages/ui/src/**/*.{tsx,jsx}'],
+      ignores: ['**/*.{spec,test}.*'],
+      rules: { 'fasrun/no-inline-style-tag': 'error', 'fasrun/no-inline-visual-style': 'error' },
+    },
+    { files: ['**/*.jsx'], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },
     prettier,
   ]);
 }

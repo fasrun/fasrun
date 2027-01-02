@@ -5,7 +5,7 @@ export default [
   {
     files: [
       'apps/*/src/**/*.{ts,tsx}',
-      'plugins/*/*-web/src/**/*.{ts,tsx}',
+      'plugins/*/*-{web,react,web-module-*}/src/**/*.{ts,tsx}',
       'packages/frontend-app/src/**/*.{ts,tsx}',
       'packages/ui/src/**/*.{ts,tsx}',
     ],

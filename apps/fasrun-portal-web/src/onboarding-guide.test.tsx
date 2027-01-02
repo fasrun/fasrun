@@ -21,7 +21,11 @@ for (const [role, title, facts, count] of [
     const node = document.createElement('div');
     document.body.append(node);
     const style = document.createElement('style');
-    style.textContent = readFileSync(import.meta.dirname + '/web/shell/getting-started.css', 'utf8');
+    // happy-dom does not cascade layer blocks. Verify the wrapper before measuring its contents.
+    const css = readFileSync(import.meta.dirname + '/web/shell/getting-started.css', 'utf8');
+    const layer = /^@layer fasrun\.shell\s*\{([\s\S]*)\}\s*$/.exec(css);
+    expect(layer).not.toBeNull();
+    style.textContent = layer![1]!;
     document.head.appendChild(style);
     const root = createRoot(node);
     function Example() {

@@ -53,7 +53,7 @@ export function Progress({
       role="progressbar"
       aria-label={label ?? (locale === 'en' ? 'Progress' : '进度')}
       data-custom-stroke={!!strokeColor || undefined}
-      style={{ '--fr-stroke': strokeColor, ...style } as React.CSSProperties}
+      style={{ '--progress-stroke': strokeColor, ...style } as React.CSSProperties}
       data-position={progressPosition}
       aria-valuemin={0}
       aria-valuemax={100}

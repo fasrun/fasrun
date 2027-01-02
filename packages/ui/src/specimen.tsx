@@ -369,7 +369,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-ramp">
           {[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => (
             <div key={n}>
-              <i style={{ '--fr-sample-swatch': 'var(--fasrun-primitive-brand-' + n + ')' } as CSSProperties} />
+              <i style={{ '--sample-swatch': 'var(--fasrun-primitive-brand-' + n + ')' } as CSSProperties} />
               {n}
               <small>{tokens['--fasrun-primitive-brand-' + n]}</small>
             </div>
@@ -389,7 +389,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
             'color-text-muted': '辅助文本',
           }).map(([key, label]) => (
             <div key={key}>
-              <i style={{ '--fr-sample-swatch': 'var(--fasrun-' + key + ')' } as CSSProperties} />
+              <i style={{ '--sample-swatch': 'var(--fasrun-' + key + ')' } as CSSProperties} />
               {label}
               <small>{tokens['--fasrun-' + key]}</small>
             </div>
@@ -398,7 +398,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-tones">
           {semanticColors.map(([name, label]) => (
             <div key={name}>
-              <strong style={{ '--fr-sample-ink': 'var(--fasrun-color-' + name + '-text)' } as CSSProperties}>
+              <strong style={{ '--sample-ink': 'var(--fasrun-color-' + name + '-text)' } as CSSProperties}>
                 {label}
               </strong>
               <div className="ds-chips">
@@ -414,7 +414,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
                   const token = '--fasrun-color-' + name + suffix;
                   return (
                     <div key={suffix} title={token}>
-                      <i style={{ '--fr-sample-swatch': 'var(' + token + ')' } as CSSProperties} />
+                      <i style={{ '--sample-swatch': 'var(' + token + ')' } as CSSProperties} />
                       {role}
                       <small>{tokens[token]}</small>
                     </div>
@@ -435,14 +435,14 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         </div>
         <div className="ds-scale">
           {['', '-xs', '-sm', '-md', '-lg', '-full'].map((key) => (
-            <span key={key} style={{ '--fr-sample-radius': 'var(--fasrun-radius' + key + ')' } as CSSProperties}>
+            <span key={key} style={{ '--sample-radius': 'var(--fasrun-radius' + key + ')' } as CSSProperties}>
               {key.slice(1) || '默认'} · {tokens['--fasrun-radius' + key]}
             </span>
           ))}
         </div>
         <div className="ds-scale">
           {['xs', 'sm', 'md', 'lg', 'overflow'].map((key) => (
-            <span key={key} style={{ '--fr-sample-shadow': 'var(--fasrun-shadow-' + key + ')' } as CSSProperties}>
+            <span key={key} style={{ '--sample-shadow': 'var(--fasrun-shadow-' + key + ')' } as CSSProperties}>
               shadow-{key}
             </span>
           ))}
@@ -797,7 +797,7 @@ function PatternSamples() {
                       <span
                         key={role}
                         className="ds-type"
-                        style={{ '--fr-sample-type': 'var(--fasrun-type-' + role + ')' } as CSSProperties}
+                        style={{ '--sample-type': 'var(--fasrun-type-' + role + ')' } as CSSProperties}
                       >
                         {role} · 迭代任务 123
                       </span>

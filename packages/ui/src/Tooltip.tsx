@@ -143,7 +143,7 @@ export function Tooltip({
   const hint = ready && (
     <span
       className={['fr-tooltip', overlayClassName].filter(Boolean).join(' ')}
-      style={zIndex === undefined ? overlayStyle : { ...overlayStyle, zIndex }}
+      style={zIndex === undefined ? overlayStyle : ({ ...overlayStyle, '--tooltip-depth': zIndex } as CSSProperties)}
       data-enterable={enterable}
       ref={panel}
       role="tooltip"

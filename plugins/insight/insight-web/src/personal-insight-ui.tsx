@@ -188,7 +188,7 @@ export function Meter({ ratio, tone }: { ratio: number; tone?: string | undefine
     <span className="ip-meter">
       <i
         className={styles['segment']}
-        style={{ width: Math.max(0, Math.min(100, ratio * 100)) + '%', '--fr-fill': tone } as React.CSSProperties}
+        style={{ width: Math.max(0, Math.min(100, ratio * 100)) + '%', '--chart-fill': tone } as React.CSSProperties}
       />
     </span>
   );

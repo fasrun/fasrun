@@ -248,7 +248,6 @@ export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
             id={`tab-${tab.key}`}
             aria-selected={selected}
             onClick={() => onSelect(tab.key)}
-            style={{ flex: 'none', height: 48, paddingInline: 10, outlineOffset: -3 }}
           >
             <span>{tab.label}</span>
             {tab.badgeCount !== undefined ? <Badge color="gray" count={tab.badgeCount} selected={selected} /> : null}

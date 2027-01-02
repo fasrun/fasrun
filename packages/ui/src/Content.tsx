@@ -151,7 +151,7 @@ export function Percent({
       className={['fr-percent', className].filter(Boolean).join(' ')}
       data-effect={effect}
       title={!total ? emptyText : undefined}
-      style={{ height, '--fr-empty-fill': total ? undefined : swatch(emptyColor), ...style } as CSSProperties}
+      style={{ height, '--segments-empty-fill': total ? undefined : swatch(emptyColor), ...style } as CSSProperties}
     >
       {parts.map((d) => {
         const label = d.name + ' ' + d.count + ' (' + Number(((100 * d.count) / total).toFixed(2)) + '%)';
@@ -161,7 +161,7 @@ export function Percent({
             role="img"
             aria-label={label}
             title={tooltip ? label : undefined}
-            style={{ flex: d.count, '--fr-part-fill': swatch(d.color) } as CSSProperties}
+            style={{ flex: d.count, '--segments-part-fill': swatch(d.color) } as CSSProperties}
           />
         );
       })}
@@ -176,7 +176,7 @@ export interface TimelineItemProps extends Base {
 function EventItem({ color = 'blue', label, children, dot, className, style }: TimelineItemProps) {
   return (
     <li className={className} style={style}>
-      <span className="fr-timeline-dot" style={{ '--fr-dot-ink': swatch(color) } as CSSProperties}>
+      <span className="fr-timeline-dot" style={{ '--timeline-dot-ink': swatch(color) } as CSSProperties}>
         {dot ?? <i />}
       </span>
       <div>

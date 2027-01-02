@@ -428,7 +428,7 @@ export function AdminTracesPage({
                           {
                             left: `${span.offsetPct}%`,
                             width: `${Math.max(4, span.widthPct)}%`,
-                            '--fr-fill': barColor,
+                            '--chart-fill': barColor,
                           } as React.CSSProperties
                         }
                       />
@@ -486,7 +486,7 @@ export function AdminTracesPage({
                     className={sheet['logEntry']}
                     style={
                       {
-                        '--fr-ink':
+                        '--chart-ink':
                           log.level === 'error'
                             ? 'var(--fasrun-color-danger-text)'
                             : log.level === 'warn'
@@ -524,13 +524,13 @@ export function AdminTracesPage({
                     className={sheet['reconciliation']}
                     style={
                       {
-                        '--fr-fill':
+                        '--chart-fill':
                           activeTrace.usageReconciliation.matched === null
                             ? 'var(--fasrun-color-neutral-bg)'
                             : activeTrace.usageReconciliation.matched
                               ? 'var(--fasrun-color-success-bg)'
                               : 'var(--fasrun-color-danger-bg)',
-                        '--fr-ink':
+                        '--chart-ink':
                           activeTrace.usageReconciliation.matched === null
                             ? 'var(--fasrun-color-text-muted)'
                             : activeTrace.usageReconciliation.matched

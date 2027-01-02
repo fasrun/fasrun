@@ -1,11 +1,11 @@
-@import './execution.css' layer(fasrun.shell);
-@import './role-permissions.css' layer(fasrun.shell);
-@import './profile.css' layer(fasrun.shell);
-@import './agent.css' layer(fasrun.shell);
-@import './page-skeleton.css' layer(fasrun.shell);
-@import './getting-started.css' layer(fasrun.shell);
+@import './execution.css';
+@import './role-permissions.css';
+@import './profile.css';
+@import './agent.css';
+@import './page-skeleton.css';
+@import './getting-started.css';
 
-@import './config-center.css' layer(fasrun.shell);
+@import './config-center.css';
 @layer fasrun.shell {
   .fr-shell,
   .config-center {
@@ -27,7 +27,7 @@
   .fr-shell :where(.topbar, .sidebar, .statusbar, .shell-pop, .fr-list) * {
     box-sizing: border-box;
   }
-  .fr-shell button:disabled {
+  .fr-shell button:disabled:not(.fr-btn) {
     cursor: not-allowed;
     opacity: var(--fasrun-opacity-disabled);
   }
@@ -979,6 +979,7 @@
     background: var(--fasrun-bg-hover);
     color: var(--fasrun-color-text-primary);
   }
+  .fr-shell .statusbar strong[data-failed] {color:var(--fasrun-color-danger)}
   .fr-shell .statusbar strong {
     font-weight: 500;
     color: var(--fasrun-color-text-primary);

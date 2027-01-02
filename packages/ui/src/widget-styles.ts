@@ -1,14 +1,14 @@
 export const WIDGET_CSS = `
-.fr-run-status>svg{color:var(--fr-status-icon)}
+.fr-run-status>svg{color:var(--status-icon)}
 .fr-run-status{
   display:inline-flex;align-items:center;gap:6px;padding:2px 10px;
   border-radius:var(--fasrun-radius-full);font-size:var(--fasrun-font-size-xs);font-weight:600;
-  background-color:var(--fr-status-bg);color:var(--fr-status-ink);
+  background-color:var(--status-bg);color:var(--status-ink);
 }
 .fr-skeleton>i[data-shape=square]{border-radius:var(--fasrun-radius)}
-.fr-percent:empty{background:var(--fr-empty-fill)}
-.fr-percent>span{background:var(--fr-part-fill)}
-.fr-timeline-dot{color:var(--fr-dot-ink)}
+.fr-percent:empty{background:var(--segments-empty-fill)}
+.fr-percent>span{background:var(--segments-part-fill)}
+.fr-timeline-dot{color:var(--timeline-dot-ink)}
 .fr-typography[data-strong]{font-weight:600}
 .fr-action-group,.fr-action{display:inline-flex;align-items:center;vertical-align:middle;gap:var(--fasrun-space-1)}
 .fr-action-group[data-gap=s]{gap:var(--fasrun-space-2)}

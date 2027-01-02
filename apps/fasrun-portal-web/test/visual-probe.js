@@ -56,18 +56,32 @@ async function measure() {
     tags.length === 1 && tags[0].includes('.boot') && !document.querySelector('style[data-fasrun-ui-styles]'),
     'duplicate CSS',
   );
-  const layers = Array.from(document.styleSheets)
-    .flatMap((s) => Array.from(s.cssRules, (r) => r.cssText.match(/^@layer ([\w., ]+)/)?.[1] || ''))
-    .join(',')
-    .split(',')
-    .map((x) => x.trim());
-  const order = ['reset', 'tokens', 'ui', 'patterns', 'shell', 'page', 'overlays'].map((x) =>
-    layers.indexOf('fasrun.' + x),
-  );
-  check(
-    order.every((n, i) => n >= 0 && (!i || n > order[i - 1])),
-    'layers ' + order,
-  );
+  const expected = ['reset', 'tokens', 'ui', 'patterns', 'shell', 'page', 'overlays'].map((name) => 'fasrun.' + name);
+  const layers = new Set();
+  function inspect(rules, parent = '') {
+    for (const rule of rules) {
+      const kind = rule.constructor.name;
+      check(kind !== 'CSSScopeRule' && !rule.cssText.startsWith('@scope'), 'unsupported @scope');
+      if (kind === 'CSSStyleRule' && !parent) errors.push('unlayered ' + rule.selectorText);
+      if (
+        kind === 'CSSLayerBlockRule' ||
+        kind === 'CSSLayerStatementRule' ||
+        (kind === 'CSSImportRule' && rule.layerName !== null)
+      ) {
+        const names = rule.nameList ?? [rule.name ?? rule.layerName];
+        for (const name of names) {
+          const full = parent ? parent + '.' + name : name;
+          check(expected.includes(full), 'unregistered layer ' + full);
+          layers.add(full);
+          if (rule.cssRules) inspect(rule.cssRules, full);
+          if (rule.styleSheet) inspect(rule.styleSheet.cssRules, full);
+        }
+      } else if (rule.cssRules) inspect(rule.cssRules, parent);
+      else if (rule.styleSheet) inspect(rule.styleSheet.cssRules, parent);
+    }
+  }
+  for (const sheet of document.styleSheets) inspect(sheet.cssRules);
+  check([...layers].join() === expected.join(), 'layers ' + [...layers].join());
   const visible = (el) => el.getBoundingClientRect().height > 0;
   const buttons = Array.from(
     root.querySelectorAll(
@@ -81,6 +95,18 @@ async function measure() {
       'primary ' + el.textContent + ' ' + cs.backgroundColor,
     );
     check(el.offsetHeight === 30, 'height ' + el.textContent + ' ' + el.offsetHeight);
+  }
+  if (id === 'page-admin-integrations') {
+    const original = page().querySelector('button.fr-btn:not([data-embedded])');
+    check(!!original, 'missing connector button');
+    if (original) {
+      const disabled = original.cloneNode(false);
+      disabled.disabled = true;
+      page().appendChild(disabled);
+      const cs = getComputedStyle(disabled);
+      check(cs.opacity === '1' && cs.cursor === 'not-allowed', 'disabled connector button');
+      disabled.remove();
+    }
   }
   if (id === 'ui-specimen-page') {
     check(buttons.length > 0, 'no primary');

@@ -1,3 +1,4 @@
+import tseslint from 'typescript-eslint';
 import { Linter } from 'eslint';
 import { it, expect } from 'vitest';
 import plugin from '../src/index.js';
@@ -12,7 +13,7 @@ function lint(source: string) {
   return linter
     .verify(source, {
       plugins: { fasrun: plugin },
-      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+      languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
       rules,
     })
     .map((m) => m.ruleId);
@@ -41,6 +42,8 @@ it('exempts only demonstrably hidden file pickers', () => {
   for (const code of [
     '<input type="file"/>',
     '<input type="file" hidden={false}/>',
+    '<input type="file" style={hide && {display:"none"}}/>',
+    '<input type="file" hidden {...{hidden:false}}/>',
     '<input type="text" hidden/>',
     '<input type="file" style={{display:mode}}/>',
   ])
@@ -49,7 +52,7 @@ it('exempts only demonstrably hidden file pickers', () => {
 it('counts individual visual properties while accepting geometry, custom properties and token references', () => {
   expect(
     lint(
-      `<div style={{color:'var(--fasrun-color-primary)',width:w,height:20,transform:t,'--fr-x':x,gridTemplateColumns:layout}}/>`,
+      `<div style={{color:'var(--fasrun-color-primary)',width:w,height:20,transform:t,'--bar-x':x,gridTemplateColumns:layout}}/>`,
     ),
   ).toEqual([]);
   for (const k of [
@@ -69,7 +72,87 @@ it('counts individual visual properties while accepting geometry, custom propert
     'borderRadius',
     'boxShadow',
     'zIndex',
+    'font',
+    'borderWidth',
+    'borderStyle',
+    'borderTopColor',
+    'borderRightColor',
+    'borderBottomColor',
+    'borderLeftColor',
+    'borderInline',
+    'borderBlock',
+    'borderTopLeftRadius',
+    'borderTopRightRadius',
+    'borderBottomLeftRadius',
+    'borderBottomRightRadius',
+    'outline',
+    'outlineColor',
+    'outlineWidth',
+    'outlineOffset',
+    'backgroundImage',
+    'backgroundClip',
+    'textShadow',
+    'textDecorationColor',
+    'fill',
+    'stroke',
+    'accentColor',
+    'caretColor',
+    'filter',
+    'backdropFilter',
+    'colorScheme',
   ])
     expect(lint('<span style={{' + k + ':1}}/>')).toEqual(['fasrun/no-inline-visual-style']);
   expect(lint(`<div style={{'color':'var(--other)',background:'var(--fasrun-bg-canvas,white)'}}/>`)).toHaveLength(2);
+});
+
+it.each([
+  '<p style={({color:"red"} as React.CSSProperties)!}/>',
+  '<p style={{...({color:"red"} satisfies CSSProperties)}}/>',
+  '<p style={ok ? {fontSize:44}:undefined}/>',
+  '<p style={ok && { ...base,...{background:"blue"} }}/>',
+  '<p {...{style:{["font"+"Weight"]:700}}}/>',
+  '<p style={{"--fasrun-bg-canvas":"var(--fasrun-bg-surface)"}}/>',
+  '<p style={{"--fr-brand":override}}/>',
+  'jsx("span",{style:{borderBlock:0}})',
+  '<div style={{"font-weight":800}}/>',
+])('inspects wrapped visual declarations in %s', (code) => {
+  expect(lint(code)).toEqual(['fasrun/no-inline-visual-style']);
+});
+it.each(['React.createElement', '(0, runtime.jsx)', 'createElement', 'jsx', 'jsxs', '_jsx', 'React["createElement"]'])(
+  'checks factory %s',
+  (factory) => {
+    for (const tag of ['button', 'input', 'select', 'textarea', 'table', 'dialog', 'style']) {
+      expect(lint(factory + '("' + tag + '",{})')).toEqual([
+        tag === 'style' ? 'fasrun/no-inline-style-tag' : 'fasrun/no-raw-html-control',
+      ]);
+    }
+    expect(lint(factory + '("input",{hidden:true,type:"file"})')).toEqual([]);
+  },
+);
+it.each([
+  'document.createElement("style")',
+  'document.adoptedStyleSheets = [sheet]',
+  'document["adoptedStyleSheets"].push(sheet)',
+  '<p dangerouslySetInnerHTML={{__html:"<STYLE media=all>"}}/>',
+  'jsx("span",{dangerouslySetInnerHTML:{__html:"<sty"+"le>"}})',
+  'import {jsx as make} from "react/jsx-runtime";make("style",{})',
+])('denies stylesheet injection in %s', (code) => expect(lint(code)).toEqual(['fasrun/no-inline-style-tag']));
+it('allows safe dynamic geometry and plain markup', () => {
+  expect(
+    lint(
+      '<div style={ok && {width,transform,"--chart-x":x}} dangerouslySetInnerHTML={{__html:"<strong>ok</strong>"}}/>',
+    ),
+  ).toEqual([]);
+  expect(lint('<dialog/>')).toEqual(['fasrun/no-raw-html-control']);
+});
+it('resolves computed UI imports and rejects unknown subpaths', () => {
+  for (const code of [
+    'import("@fasrun/"+"ui/src/foo")',
+    'import(`@fasrun/ui/${path}`)',
+    'import(`@fasrun/ui/dist/foo`)',
+    'import("@fasrun/ui/"+part)',
+    'import(ok ? "@fasrun/ui/private" : "@fasrun/ui")',
+  ])
+    expect(lint(code)).toEqual(['fasrun/no-deep-ui-import']);
+  expect(lint('import("@fasrun/ui/"+"patterns")')).toEqual([]);
 });

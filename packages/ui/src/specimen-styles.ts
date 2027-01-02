@@ -1,8 +1,8 @@
 export const SPECIMEN_CSS = `
-.ds-type{font:var(--fr-sample-type)}
-.ds-ramp i,.ds-chips i{background:var(--fr-sample-swatch)}
-.ds-tones strong{color:var(--fr-sample-ink)}
-.ds-scale span{border-radius:var(--fr-sample-radius,var(--fasrun-radius));box-shadow:var(--fr-sample-shadow,none)}
+.ds-type{font:var(--sample-type)}
+.ds-ramp i,.ds-chips i{background:var(--sample-swatch)}
+.ds-tones strong{color:var(--sample-ink)}
+.ds-scale span{border-radius:var(--sample-radius,var(--fasrun-radius));box-shadow:var(--sample-shadow,none)}
 .ds-date-invalid{color:var(--fasrun-color-danger-text)}
 .ds-inverse{background:var(--fasrun-color-primary)}
 .ds-sample-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fasrun-space-2)}

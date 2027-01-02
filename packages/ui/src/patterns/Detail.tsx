@@ -105,7 +105,7 @@ export function MetricCard({
         {delta != null && (
           <span
             className="fr-metric-delta fasrun-tabular-nums"
-            style={{ '--fr-delta': FASRUN_TONE_META[deltaTone].text } as CSSProperties}
+            style={{ '--metric-delta': FASRUN_TONE_META[deltaTone].text } as CSSProperties}
           >
             {delta}
           </span>

@@ -65,6 +65,7 @@ export const FASRUN_TOKENS_CSS = [
   '}',
   '@layer fasrun.ui {',
   `:root{--fasrun-ui-styles-loaded:1}
+.fr-tab-bar > button[role=tab] { flex:none; height:48px; padding-inline:10px; outline-offset:-3px }
 .fr-tab-bar {display:flex;overflow-x:auto;border-bottom:1px solid var(--fasrun-color-border)}
 .fasrun-tabular-nums {font-variant-numeric: tabular-nums;}
 .fasrun-mono {font-family:var(--fasrun-font-mono);font-variant-numeric: tabular-nums;}`,

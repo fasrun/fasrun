@@ -9,7 +9,7 @@ export const PATTERN_CSS = `
 .fr-metric-label,.fr-metric-figures{display:flex;gap:var(--fasrun-space-2);align-items:center}
 .fr-metric-figures{align-items:baseline;flex-wrap:wrap}
 .fr-metric-value{font:var(--fasrun-type-metric)}
-.fr-metric-delta{font:var(--fasrun-type-caption);color:var(--fr-delta)}
+.fr-metric-delta{font:var(--fasrun-type-caption);color:var(--metric-delta)}
 .fr-result.fr-state-compact{padding:var(--fasrun-space-3);gap:var(--fasrun-space-1)}
 .fr-result.fr-state-compact>svg{width:var(--fasrun-space-6);height:var(--fasrun-space-6)}
 

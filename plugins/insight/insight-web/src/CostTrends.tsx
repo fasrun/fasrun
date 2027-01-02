@@ -118,7 +118,7 @@ export function CostTrends({
             <div key={s.label}>
               <small>
                 {i > 0 && (
-                  <i className={styles['segment']} style={{ '--fr-fill': tones[i - 1] } as React.CSSProperties} />
+                  <i className={styles['segment']} style={{ '--chart-fill': tones[i - 1] } as React.CSSProperties} />
                 )}
                 {s.label}
               </small>
@@ -137,7 +137,7 @@ export function CostTrends({
                 <span key={l}>
                   <i
                     className={styles['segment']}
-                    style={{ '--fr-fill': tones[i % tones.length] } as React.CSSProperties}
+                    style={{ '--chart-fill': tones[i % tones.length] } as React.CSSProperties}
                   />
                   {l}
                 </span>
@@ -179,7 +179,7 @@ export function CostTrends({
                             <span
                               key={i}
                               className={styles['segment']}
-                              style={{ flex: v, '--fr-fill': tones[i % tones.length] } as React.CSSProperties}
+                              style={{ flex: v, '--chart-fill': tones[i % tones.length] } as React.CSSProperties}
                             />
                           ),
                       )}

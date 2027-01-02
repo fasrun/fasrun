@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Unit & accessibility tests for @fasrun/ui tokens, 17+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, statSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -367,17 +367,15 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('[data-user-avatar]'));
       expect(
-        avatars
-          .slice(0, 3)
-          .map((e) => [e.style.width, e.style.getPropertyValue('--fr-avatar-font'), e.dataset['shape']]),
+        avatars.slice(0, 3).map((e) => [e.style.width, e.style.getPropertyValue('--avatar-font'), e.dataset['shape']]),
       ).toEqual([
         ['24px', '8px', 'circle'],
         ['30px', '11px', 'circle'],
         ['32px', '12px', 'circle'],
       ]);
       expect(avatars.map((e) => e.textContent)).toEqual(['远洋', '林夏', '初夏', 'AL', '👩‍💻李', '']);
-      expect(avatars[0]!.style.getPropertyValue('--fr-avatar-fill')).toBe(
-        avatars[1]!.style.getPropertyValue('--fr-avatar-fill'),
+      expect(avatars[0]!.style.getPropertyValue('--avatar-fill')).toBe(
+        avatars[1]!.style.getPropertyValue('--avatar-fill'),
       );
       expect(avatars[0]!.getAttribute('aria-label')).toBe('陈远洋');
       expect(avatars[1]!.getAttribute('aria-hidden')).toBe('true');
@@ -399,10 +397,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('.fr-avatar'));
       expect(
-        avatars.map(({ style }) => [
-          style.getPropertyValue('--fr-avatar-fill'),
-          style.getPropertyValue('--fr-avatar-ink'),
-        ]),
+        avatars.map(({ style }) => [style.getPropertyValue('--avatar-fill'), style.getPropertyValue('--avatar-ink')]),
       ).toEqual(
         ['yellow', 'yellow', 'yellow', 'green'].map((color) => [
           'var(--fasrun-palette-' + color + '-fill)',
@@ -708,7 +703,7 @@ it('lets a panel own its spacing without changing nested standard drawers', () =
     expect(panel?.getAttribute('data-layout')).toBe('panel');
     expect(panel?.querySelector(':scope > .fr-overlay-content > section')?.textContent).toBe('Custom content');
     expect(settings?.hasAttribute('data-layout')).toBe(false);
-    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer:not([data-layout=panel])');
+    expect(FASRUN_TOKENS_CSS).toContain('.fr-drawer:not([data-layout=panel]) > .fr-overlay-content');
   } finally {
     unmount();
   }
@@ -728,8 +723,9 @@ it('keeps nested modal actions outside scrolling content and scopes both shared 
     expect(modal?.querySelector(':scope > .fr-overlay-content')?.textContent).toBe('Content');
     expect(modal?.querySelector(':scope > footer')?.textContent).toBe('Done');
     const overlays = FASRUN_TOKENS_CSS.split('@layer fasrun.overlays {')[1];
-    expect(overlays).toContain('@scope (.fr-dialog) to (.fr-backdrop, .fr-drawer)');
-    expect(overlays).toContain('@scope (.fr-drawer) to (.fr-backdrop, .fr-dialog)');
+    expect(overlays).not.toContain('@scope');
+    expect(overlays).toContain(':not(:where(.fr-dialog .fr-drawer *))');
+    expect(overlays).toContain(':not(:where(.fr-drawer .fr-dialog *))');
     expect(FASRUN_TOKENS_CSS).toContain('.fr-dialog-close:enabled:is(:hover, :focus-visible)');
   } finally {
     unmount();
@@ -1453,7 +1449,20 @@ describe('DS-1 design invariants', () => {
     '/usr/bin/chromium',
     '/usr/bin/google-chrome',
     '/usr/bin/chromium-browser',
-  ].find((p) => p && existsSync(p));
+  ].find((path) => {
+    if (!path) return false;
+    try {
+      accessSync(path, constants.X_OK);
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  });
+  if (!chrome) {
+    const reason = 'Chrome/Chromium executable missing. Set CHROME_BIN for visual regression.';
+    if (process.env['CI'] === 'true') throw new Error(reason);
+    console.warn('Skipping browser tests. ' + reason);
+  }
   it.runIf(chrome)(
     'measures the four control rows and runs axe color-contrast on light and dark controls',
     () => {
@@ -1584,10 +1593,13 @@ describe('DS-1 design invariants', () => {
             '@layer fasrun.page {#nested .fr-drawer{height:11px} #nested .fr-dialog{max-height:12px} #nested input{border-color:transparent}}' +
             '</style><div id="nested">' +
             renderToStaticMarkup(
-              <SlideOverDrawer title="设置" onClose={() => {}}>
-                <Dialog title="校验" onClose={() => {}} footer={<Button>确认</Button>}>
-                  <Input aria-invalid="true" aria-label="名称" />
-                </Dialog>
+              <SlideOverDrawer title="面板" layout="panel" onClose={() => {}}>
+                <SlideOverDrawer title="设置" onClose={() => {}}>
+                  <Input aria-label="标准抽屉" />
+                  <Dialog title="校验" onClose={() => {}} footer={<Button>确认</Button>}>
+                    <Input aria-invalid="true" aria-label="名称" />
+                  </Dialog>
+                </SlideOverDrawer>
               </SlideOverDrawer>,
             ) +
             '</div><div id="tabs">' +
@@ -1612,6 +1624,10 @@ describe('DS-1 design invariants', () => {
    const field=modal.querySelector('input');
    field.focus();
    const overlay={
+     panelInset:getComputedStyle(panel.querySelector(':scope > .fr-overlay-content')).paddingLeft,
+     drawerInset:getComputedStyle(panel.querySelector('.fr-drawer > .fr-overlay-content input[aria-label="标准抽屉"]').closest('.fr-overlay-content')).paddingLeft,
+     drawerField:getComputedStyle(panel.querySelector('input')).paddingLeft,
+     dialogField:getComputedStyle(field).paddingLeft,
      drawerHeight:panel.offsetHeight, viewport:innerHeight, dialogMaxHeight:getComputedStyle(modal).maxHeight,
      footerButton:modal.querySelector('footer button').offsetHeight, invalidBorder:getComputedStyle(field).borderColor,
      focused:getComputedStyle(field).boxShadow!=='none', scrollbar:getComputedStyle(modal).scrollbarWidth
@@ -1693,6 +1709,10 @@ describe('DS-1 design invariants', () => {
             .join(', ') +
           ')';
         expect(result.overlay).toMatchObject({
+          panelInset: '0px',
+          drawerInset: '24px',
+          drawerField: '11px',
+          dialogField: '12px',
           drawerHeight: result.overlay.viewport,
           dialogMaxHeight: result.overlay.viewport - 40 + 'px',
           footerButton: 30,

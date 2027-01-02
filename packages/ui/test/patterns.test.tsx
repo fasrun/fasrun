@@ -88,8 +88,8 @@ it('uses the generated CSS without injecting inline styles when loaded', () => {
   );
   expect(css).toContain('@layer fasrun.overlays {');
   expect(css).not.toContain('!important');
-  expect(css).toMatch(/@scope \(\.fr-dialog\)[\s\S]*max-height: calc\(100dvh - 40px\)/);
-  expect(css).toMatch(/@scope \(\.fr-drawer\)[\s\S]*height: 100dvh/);
+  expect(css).toMatch(/\.fr-dialog \{[\s\S]*max-height: calc\(100dvh - 40px\)/);
+  expect(css).toMatch(/\.fr-drawer \{[\s\S]*height: 100dvh/);
   expect(css.match(/@keyframes fr-skeleton-pulse/g)).toHaveLength(1);
   expect(css).toContain('@media(prefers-reduced-motion:reduce){.fr-pulse-line{animation:none}}');
 });

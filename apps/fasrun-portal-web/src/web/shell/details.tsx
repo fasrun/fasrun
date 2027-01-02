@@ -122,7 +122,6 @@ export function StatusBar({
       show: observe,
       value: source ? (source.runtime?.failed ?? '—') : failed.length,
       detail: failed.map((e) => e.code),
-      color: failed.length ? 'var(--fasrun-color-danger)' : undefined,
     },
     {
       title: '机器在线',
@@ -158,7 +157,6 @@ export function StatusBar({
       show: nodes && expiring.length > 0,
       value: expiring.length,
       detail: expiring.map((n) => n.hostname + ' · ' + n.mtlsCertExpiresAt),
-      color: expiring.length ? 'var(--fasrun-color-warning)' : undefined,
     },
   ].filter((m) => m.show);
   const refreshLabel = seconds + ' 秒前更新 · 30 秒自动刷新';
@@ -170,7 +168,7 @@ export function StatusBar({
           <strong>{state.teamId === null ? '全组织' : state.teamName}</strong>
         </Button>
         <span className="status-sep" />
-        {metrics.map(({ title, icon, value, color, id }) => (
+        {metrics.map(({ title, icon, value, id }) => (
           <Fragment key={title}>
             {(icon === 'server' || icon === 'alertTriangle') && <span className="status-sep" />}
             <Button
@@ -183,7 +181,7 @@ export function StatusBar({
             >
               <ShellIcon name={icon} size={icon === 'server' || icon === 'coin' ? 16 : 14} />
               {title}
-              <strong style={icon === 'xCircle' ? { color } : undefined} data-testid={id}>
+              <strong data-failed={(icon === 'xCircle' && failed.length > 0) || undefined} data-testid={id}>
                 {value}
               </strong>
             </Button>
