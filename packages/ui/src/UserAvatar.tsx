@@ -26,23 +26,24 @@ const sizes = {
   large: 96,
 } as const;
 export const AVATAR_COLORS = {
-  blue: 'var(--fasrun-palette-blue)',
-  cyan: 'var(--fasrun-palette-cyan)',
-  teal: 'var(--fasrun-palette-teal)',
-  green: 'var(--fasrun-palette-green)',
-  kelly: 'var(--fasrun-palette-kelly)',
-  yellow: 'var(--fasrun-palette-yellow)',
-  orange: 'var(--fasrun-palette-orange)',
-  red: 'var(--fasrun-palette-red)',
-  purple: 'var(--fasrun-palette-purple)',
+  blue: 'var(--fasrun-palette-blue-fill)',
+  cyan: 'var(--fasrun-palette-cyan-fill)',
+  teal: 'var(--fasrun-palette-teal-fill)',
+  green: 'var(--fasrun-palette-green-fill)',
+  kelly: 'var(--fasrun-palette-kelly-fill)',
+  yellow: 'var(--fasrun-palette-yellow-fill)',
+  orange: 'var(--fasrun-palette-orange-fill)',
+  red: 'var(--fasrun-palette-red-fill)',
+  purple: 'var(--fasrun-palette-purple-fill)',
 } as const;
-const palette = Object.values(AVATAR_COLORS);
+type AvatarColor = keyof typeof AVATAR_COLORS;
+const palette = Object.keys(AVATAR_COLORS) as AvatarColor[];
 const segmenter =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 
 export interface UserAvatarProps {
   readonly name: string;
-  readonly color?: keyof typeof AVATAR_COLORS;
+  readonly color?: AvatarColor;
   readonly placeholder?: boolean;
   readonly memberId?: string | undefined;
   readonly src?: string | undefined;
@@ -61,10 +62,14 @@ function initials(name: string, shorten: boolean, first = false) {
     .replace(/[a-z]/g, (c) => c.toUpperCase());
 }
 
-function memberColor(key: string) {
-  let hash = 0;
-  for (const char of key) hash = Math.imul(31, hash) + char.codePointAt(0)!;
-  return palette[(hash >>> 0) % palette.length];
+function memberColor(key: string): AvatarColor {
+  // FNV-1a over Unicode code points, including non-BMP names.
+  let hash = 2166136261;
+  for (const char of key) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 16777619);
+  }
+  return palette[(hash >>> 0) % palette.length]!;
 }
 
 const avatarSizes = { nano: 16, mini: 20, small: 24, default: 32, large: 96 };
@@ -140,6 +145,7 @@ function Face({
           : Math.max(6, (diameter - 8) / 2);
   const placeholder = member?.placeholder;
   const isIcon = !showPhoto && (icon != null || !text);
+  const resolvedColor = color ?? (isIcon ? undefined : memberColor(member?.memberId || label));
   const SymbolIcon = icon === 'system' ? Bot : User;
   const tag = label || description || (locale === 'en' ? 'Avatar' : locale === 'zh-TW' ? '頭像' : '头像');
   const interactive = !!onClick;
@@ -163,19 +169,9 @@ function Face({
         borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
         fontSize,
         boxShadow: member ? 'var(--fasrun-shadow-xs)' : undefined,
-        color: color
-          ? swatch(color, 'on-fill')
-          : isIcon
-            ? 'var(--fasrun-color-text-secondary)'
-            : 'var(--fasrun-color-text-inverse)',
+        color: resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
         backgroundColor:
-          placeholder || showPhoto
-            ? 'transparent'
-            : color
-              ? swatch(color)
-              : isIcon
-                ? 'var(--fr-avatar-muted)'
-                : memberColor(member?.memberId || label),
+          placeholder || showPhoto ? 'transparent' : resolvedColor ? swatch(resolvedColor) : 'var(--fr-avatar-muted)',
         ...style,
       }}
     >

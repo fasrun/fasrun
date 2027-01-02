@@ -244,7 +244,7 @@ ${focusTargets} {
 
 /* Opt-in drawer forms share typography, card spacing and a pinned action row. */
 .fr-form-heading{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-color-primary) 16%,var(--fasrun-color-primary-weak-hover));border-radius: var(--fasrun-radius, 3px);font:var(--fasrun-type-caption);background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-info-text)}
+.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-color-primary) 16%,var(--fasrun-color-primary-weak-hover));border-radius: var(--fasrun-radius, 3px);font:var(--fasrun-type-caption);background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-primary-text)}
 .fr-form-heading>h2{margin:0;font:var(--fasrun-type-section-title);letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer>.fr-overlay-content:has(>.fr-drawer-form){padding:0;overflow:hidden}
 .fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:var(--fasrun-type-body)}

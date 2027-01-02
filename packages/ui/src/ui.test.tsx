@@ -35,6 +35,8 @@ import {
   TimeRangePicker,
   Tag,
   AvatarIdentity,
+  AVATAR_COLORS,
+  ProviderDrawerHeading,
   Avatar,
   AvatarGroup,
   Badge,
@@ -371,6 +373,31 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
       expect(avatars[0]!.getAttribute('aria-label')).toBe('陈远洋');
       expect(avatars[1]!.getAttribute('aria-hidden')).toBe('true');
       expect(avatars[5]!.querySelector('svg')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('pairs the same fill and foreground for explicit, name-hashed and member-hashed avatars', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <Avatar content="黄" color="yellow" />
+        <Avatar content="张小明" />
+        <UserAvatar name="林夏" memberId="same" />
+        <Avatar content="林夏" />
+      </>,
+    );
+    try {
+      const avatars = Array.from(container.querySelectorAll<HTMLElement>('.fr-avatar'));
+      expect(avatars.map(({ style }) => [style.backgroundColor, style.color])).toEqual(
+        ['yellow', 'yellow', 'yellow', 'green'].map((color) => [
+          'var(--fasrun-palette-' + color + '-fill)',
+          'var(--fasrun-palette-' + color + '-on-fill)',
+        ]),
+      );
+      for (const [key, fill] of Object.entries(AVATAR_COLORS)) {
+        expect(fill).toBe('var(--fasrun-palette-' + key + '-fill)');
+      }
     } finally {
       unmount();
     }
@@ -1487,6 +1514,18 @@ describe('DS-1 design invariants', () => {
                 {TAG_COLORS.map((color) => (
                   <Badge key={color} color={color} count={8} />
                 ))}
+                {TAG_COLORS.map((color) => (
+                  <Avatar key={color} content="成员" color={color} tooltipProps={false} />
+                ))}
+                <ProviderDrawerHeading mode="create" label="新建" icon={null} provider="GitLab" title="集成" />
+                <div className="fr-form-heading">
+                  <span>配置</span>
+                </div>
+                {['info', 'success', 'warning'].map((tone) => (
+                  <div key={tone} className="fr-toast" data-tone={tone}>
+                    <span className="fr-toast-copy">{tone}</span>
+                  </div>
+                ))}
                 {WORK_STATUS_CODES.map((code) => (
                   <WorkStatusBadge key={'work-' + code} status={code} />
                 ))}
@@ -1527,6 +1566,10 @@ describe('DS-1 design invariants', () => {
             axeFile +
             '"></script>' +
             `<script>
+   // Measure the solid toast after its opacity entrance animation.
+   document.querySelectorAll('.fr-toast').forEach(toast=>toast.getAnimations().forEach(animation=>animation.finish()));
+   const headings=Array.from(document.querySelectorAll('.fr-provider-mode.create,.fr-provider-name,.fr-form-heading>span'),el=>getComputedStyle(el).color);
+   const toasts=Array.from(document.querySelectorAll('.fr-toast'),el=>getComputedStyle(el).backgroundColor);
    const accents=Array.from(document.querySelectorAll('[data-fasrun-status-layer][data-fasrun-tone=info]'),badge=>
      [getComputedStyle(badge).color,getComputedStyle(badge).backgroundColor,getComputedStyle(badge.querySelector('svg')).color]);
    const dots=Array.from(document.querySelectorAll('.fr-status-badge[data-tone=warning] i'),dot=>getComputedStyle(dot).backgroundColor);
@@ -1546,7 +1589,7 @@ describe('DS-1 design invariants', () => {
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights,accents,dots}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights,accents,dots,headings,toasts}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1570,6 +1613,8 @@ describe('DS-1 design invariants', () => {
         const result = JSON.parse(decodeURIComponent(data!)) as {
           rows: number[][];
           heights: number[];
+          headings: string[];
+          toasts: string[];
           accents: string[][];
           dots: string[];
           tabShadows: string[];
@@ -1588,6 +1633,16 @@ describe('DS-1 design invariants', () => {
             .join(', ') +
           ')';
         const themes = [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS];
+        expect(result.headings).toEqual(
+          themes.flatMap((tokens) => Array<string>(3).fill(rgb(tokens['--fasrun-color-primary-text']!))),
+        );
+        expect(result.toasts).toEqual(
+          themes.flatMap((tokens) => [
+            rgb(tokens['--fasrun-color-primary']!),
+            rgb(tokens['--fasrun-palette-green-fill']!),
+            rgb(tokens['--fasrun-palette-orange-fill']!),
+          ]),
+        );
         expect(result.accents).toEqual(
           themes.flatMap((tokens) =>
             Array.from({ length: 6 }, () => [

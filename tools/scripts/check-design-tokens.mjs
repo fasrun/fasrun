@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 import { Linter } from 'eslint';
 import { designParser, designRule } from '@fasrun/eslint-config';
+import { checkUiStyles } from './src/ui-style-checks.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ui = 'packages/ui/src';
@@ -70,6 +71,7 @@ const banned = /#(?:06f|0064ff|0066ff|1677ff)(?:[a-f\d]{2})?\b/i;
 if (banned.test(read(ui + '/tokens.css'))) report(ui + '/token-source.ts', 1, '禁用旧品牌蓝');
 const stylesOnly = process.argv.includes('--styles-only');
 const tighten = process.argv.includes('--ratchet-tighten');
+const uiTotals = { halfPixelFonts: 0, disallowedWeights: 0, invalidBackgroundTokens: 0, mixedPrimaryInfo: 0 };
 const totals = {
   hexColors: 0,
   rgbaColors: 0,
@@ -77,8 +79,7 @@ const totals = {
   inlineVisualStyles: 0,
   inlineStyleTags: 0,
   importantCount: 0,
-  halfPixelFonts: 0,
-  disallowedWeights: 0,
+  ...uiTotals,
   privateThemes: 0,
 };
 const actual = {},
@@ -97,6 +98,14 @@ for (const path of sources) {
     totals[dimension]++;
     const limit = baseline[path]?.[dimension] ?? 0;
     if (n > limit) report(path, line, dimension + ' 超出上限 ' + limit);
+  }
+  // Library code cannot inherit page CSS debt or opt out with a line exemption.
+  if (!css && path.startsWith(ui + '/')) {
+    checkUiStyles(path, source, (dimension, line, reason) => {
+      uiTotals[dimension]++;
+      totals[dimension]++;
+      report(path, line, dimension + ' 超出上限 0，' + reason);
+    });
   }
   if (!stylesOnly && path.endsWith('.tsx')) {
     for (const msg of linter.verify(source, jsxConfig, { filename: path, allowInlineConfig: false })) {
@@ -155,6 +164,7 @@ for (const [path, caps] of Object.entries(baseline))
   }
 console.log('扫描 ' + sources.length + ' 个文件。非 *-styles.ts 逃逸 #hex = ' + escapes);
 console.log(stylesOnly ? Object.fromEntries(Object.entries(totals).filter(([k]) => !dims.includes(k))) : totals);
+console.log('@fasrun/ui 源码强检（上限 0）', uiTotals);
 console.log('豁免分类', Object.fromEntries(exemptions));
 if (errors.length) {
   console.error(errors.join('\n'));
