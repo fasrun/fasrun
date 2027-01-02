@@ -1,7 +1,7 @@
 import sheet from './shell.module.css';
 import {
   Inline,
-  SlideOverDrawer,
+  Drawer,
   FASRUN_EDITION,
   FasrunBrandMark,
   PanelLeft,
@@ -170,14 +170,16 @@ export function FasrunPortalShell({
               {navContent}
             </aside>
           ) : drawerOpen ? (
-            <SlideOverDrawer
+            <Drawer
+              mask
+              footer={null}
               title="移动端导航抽屉"
               testId="mobile-nav-drawer"
               size="navigation"
               onClose={() => setDrawerOpen(false)}
             >
               {navContent}
-            </SlideOverDrawer>
+            </Drawer>
           ) : null}
 
           <main className={sheet['main']}>

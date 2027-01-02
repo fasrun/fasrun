@@ -2,7 +2,7 @@ import {
   DataTable,
   ConfigSkeleton,
   Input,
-  SlideOverDrawer,
+  Drawer,
   ConfirmDialog,
   Button,
   Plus,
@@ -410,7 +410,10 @@ export function PlatformOrganizationsPage({
           )}
 
           {drawer === 'invite' && (
-            <SlideOverDrawer
+            <Drawer
+              mask
+              size="md"
+              footer={null}
               title="邀请平台成员"
               onClose={() => {
                 if (!busy) {
@@ -449,7 +452,7 @@ export function PlatformOrganizationsPage({
                   签发邀请
                 </Button>
               </form>
-            </SlideOverDrawer>
+            </Drawer>
           )}
           {roles ? (
             <>
@@ -544,7 +547,10 @@ export function PlatformOrganizationsPage({
       ) : (
         <>
           {editing && (
-            <SlideOverDrawer
+            <Drawer
+              mask
+              size="md"
+              footer={null}
               title="编辑组织配额"
               onClose={() => {
                 if (!busy) {
@@ -598,7 +604,7 @@ export function PlatformOrganizationsPage({
                   保存
                 </Button>
               </form>
-            </SlideOverDrawer>
+            </Drawer>
           )}
           {decision && (
             <ConfirmDialog
@@ -616,7 +622,10 @@ export function PlatformOrganizationsPage({
           )}
 
           {drawer === 'organization' && (
-            <SlideOverDrawer
+            <Drawer
+              mask
+              size="md"
+              footer={null}
               title="开通新组织"
               onClose={() => {
                 if (!busy) {
@@ -692,7 +701,7 @@ export function PlatformOrganizationsPage({
                   开通组织
                 </Button>
               </form>
-            </SlideOverDrawer>
+            </Drawer>
           )}
           <section className="pa-overview" aria-label="租户概览">
             <div>

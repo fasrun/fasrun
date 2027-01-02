@@ -67,7 +67,7 @@ ${buttonStyles}
 .fr-native-select:focus-visible{box-shadow:var(--fasrun-focus-ring)}
 
 :is(button,a).fr-btn[data-fasrun-button-variant=subtle]:not(:disabled,[aria-disabled=true]){
- --surface:var(--fasrun-bg-subtle);border-color:transparent;
+ --fr-btn-surface:var(--fasrun-bg-subtle);border-color:transparent;
 }
 
 ${sizes.join('\n')}
@@ -241,8 +241,8 @@ form[data-fasrun-form=settings] h3 { font: var(--fasrun-type-card-title); }
 
 /* Keep plain inputs in the layout flow. Only counters and compound searches need a frame. */
 :root, [data-theme] {
-  --fr-input-hint: var(--fasrun-color-placeholder);
-  --fr-input-border: var(--fasrun-border-control);
+  --fr-input-hint: var(--fasrun-input-placeholder);
+  --fr-input-border: var(--fasrun-input-border);
 }
 .fr-input.field-frame {
   display: flex;
@@ -274,7 +274,7 @@ input[data-fr-input=default],
   border: 1px solid var(--fr-input-border);
   border-radius: var(--fasrun-radius, 3px);
   background: var(--fr-input-surface, var(--fasrun-bg-surface));
-  color: var(--fr-input-text, var(--fasrun-color-text-primary));
+  color: var(--fr-input-text, var(--fasrun-input-text));
   font: 400 14px/1.5 var(--fasrun-font-sans, sans-serif);
 }
 :is(.fr-input.field-frame > input, .field-frame.field-search > input,

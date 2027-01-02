@@ -1,6 +1,7 @@
 import { useFasrunConfig, wallClock } from './ConfigProvider.js';
 import { useEffect, useId, useRef, useState, useLayoutEffect } from 'react';
 import { Input } from './Input.js';
+import { useFloatingPanel } from './useFloatingPanel.js';
 import { Clock, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 
@@ -83,12 +84,13 @@ function Picker(
   const en = locale === 'en';
   const tw = locale === 'zh-TW';
   const id = useId();
-  const root = useRef<HTMLSpanElement>(null);
+
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   const [active, activate] = useState<0 | 1>(0);
   const [draft, setDraft] = useState<TimeRange>();
-  const [above, setAbove] = useState(false);
+
   const open = !!draft && !props.disabled;
+  const { anchor: root, panel } = useFloatingPanel(open, 'bottom', 'match-width');
   const committed: TimeRange = props.range ? props.value : [props.value, ''];
   const values = draft ?? committed;
   const { seconds = props.format ? props.format === 'HH:mm:ss' : props.range, clearable = true } = props;
@@ -128,8 +130,7 @@ function Picker(
   useLayoutEffect(() => {
     if (!open) return;
     const el = root.current!;
-    const rect = el.getBoundingClientRect();
-    setAbove(window.innerHeight - rect.bottom < 290 && rect.top > rect.height + 290);
+
     const outside = (e: PointerEvent) => {
       if (!el.contains(e.target as Node)) setDraft(undefined);
     };
@@ -242,7 +243,8 @@ function Picker(
           aria-label={title}
           className="fr-time-panel"
           id={id}
-          data-above={above}
+          ref={panel}
+          popover="manual"
           onMouseDown={(e) => e.preventDefault()}
         >
           <TimeColumns seconds={seconds} selected={selected} choose={choose} />

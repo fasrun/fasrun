@@ -17,7 +17,7 @@ import {
   Plug,
   RefreshCw,
   Shield,
-  SlideOverDrawer,
+  Drawer,
 } from '@fasrun/ui';
 import type { DiscoverSchema } from './connector-settings.js';
 import { WebhookPanels, type WebhookRequest } from './WebhookPanels.js';
@@ -904,7 +904,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         )}
       </div>
       {item && detail && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
           key={String(detail.editing)}
           layout="panel"
           size="lg"
@@ -986,7 +988,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               }, msg('配置已保存'))
             }
           />
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {overlay === 'credential' && (
         <CredentialDrawer

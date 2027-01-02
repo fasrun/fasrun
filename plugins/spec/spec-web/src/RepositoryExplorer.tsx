@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import { Button, DataTable, Input, ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
 import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
@@ -156,7 +157,7 @@ function Coverage({ covered, total, compact = false }: { covered: number; total:
   if (!total) return <span className="muted">—</span>;
   return (
     <span className="spec-meter">
-      <progress aria-label="追溯覆盖率" max={total} value={covered} />
+      <Progress aria-label="追溯覆盖率" max={total} value={covered} />
       <strong>{Math.round((100 * covered) / total)}%</strong> {!compact && '(' + covered + '/' + total + ')'}
     </span>
   );

@@ -1120,14 +1120,12 @@
     transform: rotate(180deg);
   }
   .page :global(.proposal-trigger) {
-    --fasrun-page-action-shadow: var(--fasrun-shadow-xs);
-    --fasrun-page-action-radius: 10px;
+    box-shadow: var(--fasrun-shadow-xs);
   }
   .page :global(.proposal-trigger)[data-pending='true'] {
-    --fasrun-page-action-bg: color-mix(in srgb, var(--fasrun-color-primary-bg) 45%, var(--fasrun-bg-surface));
-    --fasrun-page-action-border: var(--fasrun-color-primary-border);
-    --fasrun-page-action-fg: var(--fasrun-color-text-primary);
-    --fasrun-page-action-radius: 10px;
+    background: color-mix(in srgb, var(--fasrun-color-primary-bg) 45%, var(--fasrun-bg-surface));
+    border-color: var(--fasrun-color-primary-border);
+    color: var(--fasrun-color-text-primary);
   }
   .page :global(.process-conditions) {
     display: grid;

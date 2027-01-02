@@ -1,3 +1,4 @@
+import { showLayer } from './top-layer.js';
 import { useLayoutEffect, useRef } from 'react';
 
 export type Placement = 'top' | 'bottom' | 'left' | 'right';
@@ -7,7 +8,7 @@ export type FloatingPlacement =
 export function useFloatingPanel(
   open: boolean,
   placement: FloatingPlacement,
-  alignStart = false,
+  alignStart: boolean | 'match-width' = false,
   autoAdjustOverflow = true,
   arrowPointAtCenter = false,
   anchorElement?: HTMLElement,
@@ -18,7 +19,7 @@ export function useFloatingPanel(
     const trigger = anchorElement ?? anchor.current,
       box = panel.current;
     if (!open || !trigger || !box) return;
-    if (box.showPopover && !box.matches(':popover-open')) box.showPopover();
+    showLayer(box);
     function position() {
       if (!trigger || !box) return;
       const a = trigger.getBoundingClientRect(),
@@ -33,6 +34,7 @@ export function useFloatingPanel(
       } else {
         box.style.removeProperty('--fr-floating-height');
       }
+      if (alignStart === 'match-width') box.style.width = a.width + 'px';
       const b = box.getBoundingClientRect();
       const size = vertical ? b.height : b.width;
       const flip =

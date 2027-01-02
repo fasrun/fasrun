@@ -753,23 +753,6 @@
     overflow: hidden;
     background: var(--fasrun-border-default);
   }
-  :global(.pw-capacity) progress[data-risk='warn'] {
-    --pw-capacity-fill: var(--fasrun-color-warning);
-  }
-  :global(.pw-capacity) progress[data-risk='full'] {
-    --pw-capacity-fill: var(--fasrun-color-danger);
-  }
-  :global(.pw-capacity) progress::-webkit-progress-bar {
-    background: transparent;
-  }
-  :global(.pw-capacity) progress::-webkit-progress-value {
-    background: var(--pw-capacity-fill);
-    border-radius: var(--fasrun-radius-full);
-  }
-  :global(.pw-capacity) progress::-moz-progress-bar {
-    background: var(--pw-capacity-fill);
-    border-radius: var(--fasrun-radius-full);
-  }
   :global(.pw-team) :global(.pw-sources) {
     flex: 1;
     min-width: 0;

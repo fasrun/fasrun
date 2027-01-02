@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import { Button } from '@fasrun/ui';
 import type { ProactiveMode } from '@fasrun/plugin-orchestration-common';
 import type { ReactNode } from 'react';
@@ -75,9 +76,9 @@ export function ProactiveOverview({
             <span>
               {capacity.pendingCount} / {capacity.maxPendingDecisions}
             </span>
-            <progress
+            <Progress
               aria-label="待决定水位"
-              max="100"
+              max={100}
               value={Math.min(100, pct)}
               data-risk={pct >= 100 ? 'full' : pct >= 80 ? 'warn' : 'normal'}
             />

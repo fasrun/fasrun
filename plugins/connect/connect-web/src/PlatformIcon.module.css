@@ -1,0 +1,28 @@
+@layer fasrun.page {
+  .icon {
+    background: var(--fasrun-bg-canvas);
+    border: 1px solid var(--fasrun-border-default);
+  }
+  .mcp {
+    background: var(--fasrun-color-discovery-bg);
+    color: var(--fasrun-color-discovery-text);
+    border-color: var(--fasrun-color-discovery-border);
+  }
+  .disabled {
+    background: var(--fasrun-color-danger-bg);
+    color: var(--fasrun-color-danger-text);
+    border-color: var(--fasrun-color-danger-border);
+  }
+  .jira {
+    background: var(--fasrun-color-primary-bg);
+    border-color: var(--fasrun-color-primary-border);
+  }
+  .feishu {
+    background: var(--fasrun-color-info-bg);
+    border-color: var(--fasrun-color-info-border);
+  }
+  .gitlab {
+    background: var(--fasrun-palette-orange-bg);
+    border-color: var(--fasrun-color-warning-border);
+  }
+}

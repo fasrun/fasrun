@@ -61,6 +61,14 @@ describe('cli-templates', () => {
     }
   });
 
+  it.each(['web', 'react'])('ships nested CSS modules with %s packages', (role) => {
+    const files = new Map(renderPackage('demo', parseRole(role)!).map((file) => [file.path, file.content]));
+    expect(JSON.parse(files.get('package.json')!)).toMatchObject({ sideEffects: ['*.css'] });
+    expect(files.get('tsdown.config.mjs')).toContain('src/**/*.module.css');
+    expect(files.get('tsdown.config.mjs')).toContain('flatten: false');
+    expect(files.get('src/css-modules.d.ts')).toContain("declare module '*.module.css'");
+  });
+
   it('renders every role without leftover placeholders', () => {
     for (const role of ['common', 'node', 'react', 'backend', 'web', 'backend-module-github', 'web-module-board']) {
       for (const file of renderPackage('work-items', parseRole(role)!))

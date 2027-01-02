@@ -80,7 +80,10 @@ export function ConnectorHeading(props: HeadingProps) {
       mode={create ? 'create' : props.editing ? 'edit' : 'detail'}
       label={msg(mode)}
       icon={
-        <PlatformIcon provider={create ? props.provider : isAlertWebhook(props.item) ? 'alert' : props.item.provider} />
+        <PlatformIcon
+          size={40}
+          provider={create ? props.provider : isAlertWebhook(props.item) ? 'alert' : props.item.provider}
+        />
       }
       provider={create ? props.label : credentialLabel(props.item)}
       title={

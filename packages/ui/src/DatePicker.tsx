@@ -1,3 +1,4 @@
+import { showLayer } from './top-layer.js';
 import { useFasrunConfig, wallClock } from './ConfigProvider.js';
 import { TimeColumns } from './TimePicker.js';
 import { DatePeriods, type Period } from './DatePeriods.js';
@@ -326,7 +327,7 @@ function Picker(
     const frame = root.current,
       menu = panel.current;
     if (!open || !frame || !menu) return;
-    menu.showPopover?.();
+    showLayer(menu);
     function position() {
       if (!frame || !menu) return;
       const r = frame.getBoundingClientRect();
@@ -345,7 +346,7 @@ function Picker(
       menu.dataset.side = flip ? 'top' : 'bottom';
       menu.style.overflow = menu.scrollHeight > menu.clientHeight ? 'auto' : 'visible';
       menu.style.setProperty(
-        '--calendar-pointer',
+        '--fr-date-pointer',
         Math.min(menu.offsetWidth - 16, r.left - left + r.width * 0.55) + 'px',
       );
     }

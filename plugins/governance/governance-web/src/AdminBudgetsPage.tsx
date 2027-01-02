@@ -1,15 +1,5 @@
 import sheet from './AdminBudgetsPage.module.css';
-import {
-  DataTable,
-  AlertTriangle,
-  Button,
-  FormLabel,
-  CheckCircle2,
-  Alert,
-  Input,
-  Select,
-  SlideOverDrawer,
-} from '@fasrun/ui';
+import { DataTable, AlertTriangle, Button, FormLabel, CheckCircle2, Alert, Input, Select, Drawer } from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
@@ -395,7 +385,7 @@ function BudgetCreateDrawer({
     }
   }
   return (
-    <SlideOverDrawer title="新增预算策略" size="detail" onClose={close} closeDisabled={saving}>
+    <Drawer mask footer={null} title="新增预算策略" size="detail" onClose={close} closeDisabled={saving}>
       <form className="ext-form" noValidate onSubmit={(e) => void create(e)} onChange={() => setError('')}>
         <div className="form-field">
           <FormLabel htmlFor={fieldId + '-scope'}>范围</FormLabel>
@@ -575,6 +565,6 @@ function BudgetCreateDrawer({
           </Button>
         </div>
       </form>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

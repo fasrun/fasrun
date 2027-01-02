@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { Alert } from './Alert.js';
-import { Button } from './components.js';
+import { Button, OverlayPortal } from './components.js';
 import { useFasrunLocale } from './locale.js';
 
 export interface PluginBoundaryProps {
@@ -44,7 +44,7 @@ export function PluginBoundary({ pluginId, pluginName, children }: PluginBoundar
   return (
     <div className="fr-plugin-slot" data-fasrun-plugin-boundary="true" data-plugin-id={pluginId}>
       <RenderGuard key={pluginId} name={pluginName}>
-        {children}
+        <OverlayPortal>{children}</OverlayPortal>
       </RenderGuard>
     </div>
   );

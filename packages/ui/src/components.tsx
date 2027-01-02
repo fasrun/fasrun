@@ -10,6 +10,7 @@ import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { normalizeSize, warnDeprecated, type SizeInput } from './variants.js';
 import { buttonMetrics } from './forms.js';
+import { showLayer } from './top-layer.js';
 import { animateDrawerExit } from './drawer-motion.js';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
@@ -443,9 +444,13 @@ function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => v
   );
 }
 export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[]; onDismiss: (id: string) => void }) {
+  const stack = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (stack.current && items.length) showLayer(stack.current);
+  }, [items]);
   const entries = new Map(items.map((item) => [item.id, item]));
   return (
-    <div className="fr-toasts" aria-live="polite" data-testid="toast-stack">
+    <div ref={stack} className="fr-toasts" aria-live="polite" data-testid="toast-stack">
       {[...entries.values()].slice(-4).map((item) => (
         <Toast
           key={JSON.stringify([item.id, item.tone, item.message, item.description, item.duration])}
@@ -527,6 +532,7 @@ function OverlayContent({
   const id = useId();
   useLayoutEffect(() => {
     const node = panel.current;
+    if (node?.parentElement) showLayer(node.parentElement);
     if (drawer && node)
       return () => {
         if (!node.hasAttribute('data-fullscreen')) animateDrawerExit(node);
@@ -759,7 +765,16 @@ interface PanelActions {
 export type ModalProps = Omit<DialogProps, 'onClose'> &
   PanelActions & { maximizable?: boolean; maximize?: boolean; width?: number; afterClose?: () => void };
 export type DrawerProps = Omit<OverlayProps, 'onClose'> &
-  PanelActions & { heading?: ReactNode; icon?: ReactNode; size?: 'default' | 'medium' | 'large'; extra?: ReactNode };
+  PanelActions & {
+    heading?: ReactNode;
+    icon?: ReactNode;
+    layout?: OverlayLayout;
+    fullscreen?: boolean;
+    customHeader?: boolean;
+    actions?: ReactNode;
+    size?: DrawerSize | 'default' | 'medium' | 'large';
+    extra?: ReactNode;
+  };
 function usePanel({
   open = true,
   onClose,
@@ -792,7 +807,7 @@ function usePanel({
       ),
   };
 }
-export function Drawer({ size = 'default', mask = false, extra, ...props }: DrawerProps) {
+export function Drawer({ size = 'default', mask = false, extra, actions, ...props }: DrawerProps) {
   const panel = usePanel(props);
   return panel.open ? (
     <Overlay
@@ -800,8 +815,8 @@ export function Drawer({ size = 'default', mask = false, extra, ...props }: Draw
       {...panel}
       drawer
       mask={mask}
-      actions={extra}
-      size={size === 'large' ? 'lg' : size === 'medium' ? 'md' : 'sm'}
+      actions={actions ?? extra}
+      size={size === 'large' ? 'lg' : size === 'medium' ? 'md' : size === 'default' ? 'sm' : size}
     />
   ) : null;
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Input, Select, Switch, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
+import { Alert, Button, Input, Select, Switch, ConfirmDialog, Drawer } from '@fasrun/ui';
 import type { RuntimeVariableView, RuntimeVariableInput } from '@fasrun/plugin-connect-common';
 export type { RuntimeVariableInput, RuntimeVariableView } from '@fasrun/plugin-connect-common';
 interface LibraryApi {
@@ -110,7 +110,9 @@ export function VariableLibrary({ api, team }: { api: LibraryApi; team?: string 
         </ConfirmDialog>
       )}
       {edit !== undefined && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
           title={edit?.key ?? '新增变量或密钥'}
           onClose={() => open(undefined)}
           closeDisabled={busy}
@@ -179,7 +181,7 @@ export function VariableLibrary({ api, team }: { api: LibraryApi; team?: string 
               保存
             </Button>
           </form>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </section>
   );

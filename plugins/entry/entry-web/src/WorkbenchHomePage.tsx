@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import homeCss from './Home.module.css';
 import {
   ExecutionSpinner,
@@ -21,7 +22,7 @@ import {
   Plus,
   History,
   RefreshCw,
-  SlideOverDrawer,
+  Drawer,
   WorkStatusBadge,
   formatDurationChinese,
 } from '@fasrun/ui';
@@ -479,7 +480,7 @@ function Content({
                     {msg('月度预算')} {spent != null ? '$' + spent.toFixed(2) + ' / ' : ''}${budget} ·{' '}
                     {Math.round(percent)}%
                   </small>
-                  <progress aria-label={msg('月度预算')} max={100} value={percent} />
+                  <Progress aria-label={msg('月度预算')} max={100} value={percent} />
                 </>
               )}
               <div className="hb-cost-bar" aria-hidden="true">
@@ -594,7 +595,7 @@ function Content({
             </strong>
             <small className="hb-end">{Math.round((pending * 100) / limit)}%</small>
           </div>
-          <progress
+          <Progress
             aria-label={msg('团队待决定水位')}
             data-tone={pending >= limit ? 'danger' : pending >= limit * 0.8 ? 'warning' : undefined}
             value={pending}
@@ -731,7 +732,7 @@ function Content({
               </small>
               {!!d?.max && (
                 <small>
-                  <progress aria-label={msg('并发槽位')} max={d.max} value={d.running} />
+                  <Progress aria-label={msg('并发槽位')} max={d.max} value={d.running} />
                   {d.running}/{d.max}
                 </small>
               )}
@@ -1372,7 +1373,14 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         ))}
       </div>
       {catalog && (
-        <SlideOverDrawer title={msg('编辑卡片')} onClose={() => setCatalog(false)} testId="home-card-editor">
+        <Drawer
+          mask
+          footer={null}
+          size="md"
+          title={msg('编辑卡片')}
+          onClose={() => setCatalog(false)}
+          testId="home-card-editor"
+        >
           <div className="hb-editor fr-drawer-form" data-fasrun-form="">
             <div className="hb-editor-fields fr-form-body">
               <section className="fr-form-card">
@@ -1472,7 +1480,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
             </div>
             {saveError && <p role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</p>}
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </div>
   );

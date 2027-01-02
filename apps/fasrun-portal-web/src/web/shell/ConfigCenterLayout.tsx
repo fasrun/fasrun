@@ -7,7 +7,7 @@ import {
   Users,
   ShieldCheck,
   Settings,
-  UserAvatar,
+  Avatar,
   Moon,
   Sun,
   ChevronRight,
@@ -335,7 +335,7 @@ export function ConfigCenterLayout({
             <Button aria-label="切换主题" onClick={toggleTheme}>
               {dark ? <Sun size={16} /> : <Moon size={16} />}
             </Button>
-            <UserAvatar name={name} memberId={member} />
+            <Avatar.Member name={name} memberId={member} />
             <Button onClick={logout} aria-label="退出登录" title="退出登录">
               退出
             </Button>

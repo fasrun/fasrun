@@ -178,7 +178,15 @@ export function OrganizationMemberDetail({
           <label htmlFor="om-manager">直属上级</label>
           {editable ? (
             <div className="om-manager">
-              {selected && <Avatar.Member size="option" name={selected.name} memberId={selected.id} decorative />}
+              {selected && (
+                <Avatar.Member
+                  className="member-field-face"
+                  size="option"
+                  name={selected.name}
+                  memberId={selected.id}
+                  decorative
+                />
+              )}
               <MemberSelect
                 id="om-manager"
                 aria-label="直属上级"

@@ -1,3 +1,4 @@
+import { showLayer } from './top-layer.js';
 import { useFasrunConfig } from './ConfigProvider.js';
 import { Input } from './Input.js';
 import {
@@ -12,7 +13,7 @@ import {
   type ReactNode,
   type CSSProperties,
 } from 'react';
-import { UserAvatar } from './UserAvatar.js';
+import { Avatar } from './UserAvatar.js';
 import { LoadingIndicator } from './Loading.js';
 import { Check, ChevronDown, X } from './icons.js';
 
@@ -164,7 +165,7 @@ function Combobox({
       list = menu.current;
     if (!open || !el || !list) return;
     // The top layer keeps the list out of scrolling/overflow containers, including modal dialogs.
-    list.showPopover?.();
+    showLayer(list);
     const control = el.closest('.fr-select-search') ?? el;
     function position() {
       if (!el || !list) return;
@@ -408,7 +409,7 @@ export function MemberSelect({
         const m = byId.get(id)!;
         return (
           <>
-            <UserAvatar size="option" name={m.name} memberId={id} decorative />
+            <Avatar.Member size="option" name={m.name} memberId={id} decorative />
             <span className="fr-member-name" title={m.name}>
               {m.name}
             </span>

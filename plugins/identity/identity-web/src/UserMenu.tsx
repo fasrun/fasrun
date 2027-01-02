@@ -146,7 +146,13 @@ export function UserMenu({
           <div className="fr-account-scroll">
             <section>
               <div className="fr-account-info">
-                <Avatar.Member decorative name={memberDisplayName} memberId={memberId} size="account" />
+                <Avatar.Member
+                  className="account-face"
+                  decorative
+                  name={memberDisplayName}
+                  memberId={memberId}
+                  size="account"
+                />
                 <strong>{memberDisplayName}</strong>
                 <span className="fr-id-role">{roleSummary}</span>
                 {memberEmail && (

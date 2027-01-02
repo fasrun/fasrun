@@ -15,15 +15,15 @@
 
 对文字使用完整的 `font: var(--fasrun-type-…)`。以下数值依次为字号、行高和字重。
 
-| 角色 | Token 后缀 | 规格 |
-| --- | --- | --- |
-| 页面标题 | `page-title` | 18 / 26 / 600 |
+| 角色     | Token 后缀      | 规格          |
+| -------- | --------------- | ------------- |
+| 页面标题 | `page-title`    | 18 / 26 / 600 |
 | 分区标题 | `section-title` | 16 / 24 / 600 |
-| 卡片标题 | `card-title` | 14 / 22 / 500 |
-| 正文 | `body` | 14 / 22 / 400 |
-| 小正文 | `body-sm` | 13 / 20 / 400 |
-| 表单标签 | `label` | 13 / 20 / 500 |
-| 说明 | `caption` | 12 / 18 / 400 |
+| 卡片标题 | `card-title`    | 14 / 22 / 500 |
+| 正文     | `body`          | 14 / 22 / 400 |
+| 小正文   | `body-sm`       | 13 / 20 / 400 |
+| 表单标签 | `label`         | 13 / 20 / 500 |
+| 说明     | `caption`       | 12 / 18 / 400 |
 
 指标数字另用 `--fasrun-type-metric`（20 / 28 / 600）和 `.fasrun-tabular-nums`。代码、日志和编号用 `.fasrun-mono`。
 
@@ -59,14 +59,14 @@ export function PluginPanel() {
 }
 ```
 
-插件包在 `src/css-modules.d.ts` 声明 `*.module.css` 的只读类名映射。将模块放在 `src/` 顶层，使用以下 `tsdown.config.mjs` 保留导入并复制文件，由门户 Rsbuild 生成局部类名。服务端需要的纯函数应使用独立入口，避免加载浏览器样式。
+插件包在 `src/css-modules.d.ts` 声明 `*.module.css` 的只读类名映射。将模块放在 `src/` 或其子目录，使用以下 `tsdown.config.mjs` 保留导入并复制文件，由门户 Rsbuild 生成局部类名。服务端需要的纯函数应使用独立入口，避免加载浏览器样式。
 
 ```js
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
   deps: { neverBundle: [/\.module\.css$/] },
-  copy: [{ from: 'src/*.module.css', to: 'dist', flatten: true }],
+  copy: [{ from: 'src/**/*.module.css', to: 'dist', flatten: false }],
 });
 ```
 
@@ -81,12 +81,18 @@ export default defineConfig({
 
 CI 必选检查 `design-system-gates` 依次检查静态产物、令牌、样式和隔离棘轮。`lint` 检查 JSX、元素工厂、动态导入和内联样式。`visual-regression` 构建组件库和门户生产包，执行组件测试与 13 条路由的双主题实机检查。CI 将隔离账本与目标提交比较，防止同一变更同时增加穿透和上限。构建后运行 `pnpm check:css-isolation --built`，检查所有生产 CSS 分块，包括路由回归未加载的异步样式。CI 找不到可执行的 Chrome 或 Chromium 时直接失败。浏览器逐表检查七层顺序、未分层规则、未注册层及 `@scope` 残留。
 
-| 触发条件 | 命令 | 验收内容 |
-| --- | --- | --- |
-| 修改 UI 样式源 | `pnpm --filter @fasrun/ui sync:tokens` | 同步提交生成的变量表与分层样式表 |
-| 修改样式或业务页面 | `pnpm check:design-tokens`、`pnpm lint:styles` | 全量检查含 JSX，样式检查聚焦 CSS 和样式源。两者校验静态产物同步，账本保持空对象 |
-| 修改页面或壳层 CSS | `pnpm check:css-isolation` | 禁止突破隔离边界，逐文件收紧五项存量 |
-| 修改前端导入、渲染或交互 | `pnpm lint` | `fasrun/no-deep-ui-import`、`fasrun/no-inline-style-tag`、`fasrun/no-raw-html-control`、`fasrun/no-inline-visual-style` |
+| 触发条件                   | 命令                                                     | 验收内容                                                                                                                                       |
+| -------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 修改 UI 样式源             | `pnpm --filter @fasrun/ui sync:tokens`                   | 同步提交生成的变量表与分层样式表                                                                                                               |
+| 修改样式或业务页面         | `pnpm check:design-tokens`、`pnpm lint:styles`           | 全量检查含 JSX，样式检查聚焦 CSS 和样式源。两者校验静态产物同步，账本保持空对象                                                                |
+| 修改页面或壳层 CSS         | `pnpm check:css-isolation`                               | 禁止突破隔离边界，逐文件收紧五项存量                                                                                                           |
+| 修改前端导入、渲染或交互   | `pnpm lint`                                              | `fasrun/no-deep-ui-import`、`fasrun/no-inline-style-tag`、`fasrun/no-raw-html-control`、`fasrun/no-inline-visual-style`                        |
 | 修改视觉、布局、路由或浮层 | `pnpm build`、`pnpm test`、`pnpm test:visual-regression` | 核对两种主题的实际布局、色彩、运行错误、样式层序与 axe 严重及关键违规。可用 `CHROME_BIN` 指定 Chrome，本地缺浏览器时跳过的测试不能计为实测通过 |
 
 原生控件仅在 UI 原语实现中免计数，其他维度同样执行零上限。遇到误报或缺失组件，提交最小复现、命令输出、受影响路由、双主题截图及所需组件能力，由设计系统维护者复核。优先补齐共享组件与回归测试。豁免请求需说明影响范围、负责人和退出条件，禁止自行增加豁免注释或抬高账本上限。
+
+## 组件调优与浮层
+
+组件专属的 L3 令牌默认引用 L2 语义令牌。调优单个组件时在 UI 包内调整对应槽位并复测双主题，业务页不得重写系统变量。使用 Drawer、Dialog、Avatar.Member 和 Progress，禁止导入旧别名或手写对话框和进度条。
+
+宿主根 FasrunConfigProvider 同步文档主题并托管唯一的消息栈。插件通过 PluginBoundary 继承浮层挂载点，用 toast 发送反馈。示例页独立加载样式。插件只导入静态 CSS Modules，在 package.json 中声明 CSS 副作用，递归保留子目录以避免同名文件覆盖。

@@ -1,16 +1,5 @@
 import { useState, useEffect } from 'react';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  ConfirmDialog,
-  Input,
-  Select,
-  Switch,
-  SlideOverDrawer,
-  Tag,
-  Textarea,
-} from '@fasrun/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, Input, Select, Switch, Drawer, Tag, Textarea } from '@fasrun/ui';
 import {
   CreateAssistantEmployeeSchema,
   type AssistantShortcutTask,
@@ -240,7 +229,14 @@ export function EmployeeManager({ api, teams }: { api: typeof portalApi; teams: 
         </ConfirmDialog>
       )}
       {d && (
-        <SlideOverDrawer title={edit?.id ? '编辑员工' : '新建员工'} onClose={close} closeDisabled={busy}>
+        <Drawer
+          mask
+          footer={null}
+          size="md"
+          title={edit?.id ? '编辑员工' : '新建员工'}
+          onClose={close}
+          closeDisabled={busy}
+        >
           <fieldset disabled={busy} className="ai-grid">
             <label>
               员工标识（slug）
@@ -391,7 +387,7 @@ export function EmployeeManager({ api, teams }: { api: typeof portalApi; teams: 
               保存员工
             </Button>
           </fieldset>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </section>
   );

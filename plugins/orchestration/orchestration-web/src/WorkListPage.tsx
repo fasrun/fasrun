@@ -8,7 +8,7 @@ import {
   Terminal,
   PenLine,
   Select,
-  SlideOverDrawer,
+  Drawer,
   Plus,
   AlertTriangle,
   X,
@@ -1191,7 +1191,7 @@ export function WorkListPage({
             canViewCost={canViewCost}
           />
         ) : (
-          <SlideOverDrawer title="工作快览" layout="panel" size="preview" onClose={closePreview}>
+          <Drawer mask footer={null} title="工作快览" layout="panel" size="preview" onClose={closePreview}>
             <Preview
               key={quick.work.id}
               context={renderContext?.(quick.work.id, '活动')}
@@ -1202,7 +1202,7 @@ export function WorkListPage({
               actions={actions}
               todos={pending.has(quick.work.id) ? openTodos : undefined}
             />
-          </SlideOverDrawer>
+          </Drawer>
         ))}
       {popup && (
         <div

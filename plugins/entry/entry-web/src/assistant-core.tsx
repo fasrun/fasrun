@@ -1,3 +1,4 @@
+import { Avatar } from '@fasrun/ui';
 import assistantCss from './Assistant.module.css';
 import {
   Select,
@@ -732,9 +733,7 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
   return (
     <div className="msg-row" data-testid="assistant-msg-assistant">
       <div className="msg-meta">
-        <span className="msg-avatar-ai">
-          <Sparkles size={14} />
-        </span>
+        <Avatar size={22} decorative color="blue" tooltipProps={false} icon={<Sparkles size={14} />} />
         Fasrun 助手
         {m.modelId && (
           <span className="msg-model-tag" title={m.modelProvider ?? undefined}>

@@ -156,9 +156,32 @@ describe('plugin test UI order', () => {
     writeFileSync(join(dir, 'src/panel.tsx'), 'export const Panel=()=> <div style={{color:"rgb(1,2,3)"}}>test</div>');
     expect(failures(dir)).toEqual(['no_hardcoded_theme_colors']);
   });
+  it.each(['.local, button', ':global(.other)', ':where(.local)', '[type=button]', '*', '.fr-item'])(
+    'blocks unsafe module branch %s',
+    (selector) => {
+      const dir = scaffold();
+      writeFileSync(join(dir, 'src/page.module.css'), '@layer fasrun.page { ' + selector + ' { color: inherit } }');
+      expect(failures(dir)).toEqual(['no_global_css_pollution']);
+    },
+  );
+  it.each([
+    '.page{}',
+    '@layer fasrun.ui{.page{}}',
+    '@layer fasrun.page{.page{--fasrun-a:1}}',
+    '@layer fasrun.page{.page{--fr-a:1}}',
+  ])('blocks layer or variable pollution %s', (css) => {
+    const dir = scaffold();
+    writeFileSync(join(dir, 'src/page.module.css'), css);
+    expect(failures(dir)).toEqual(['no_global_css_pollution']);
+  });
+  it.each(['oklch(60% 0.2 27)', 'rebeccapurple', 'RED'])('blocks literal paint %s', (value) => {
+    const dir = scaffold();
+    writeFileSync(join(dir, 'src/page.module.css'), '@layer fasrun.page{.card{color:' + value + '}}');
+    expect(failures(dir)).toEqual(['no_hardcoded_theme_colors']);
+  });
   it.each([':root', 'body', 'html', '[data-theme=dark]', '.fr-btn'])('blocks host selector %s', (selector) => {
     const dir = scaffold();
-    writeFileSync(join(dir, 'src/card.css'), selector + ' { color: var(--fasrun-color-primary); }');
+    writeFileSync(join(dir, 'src/card.module.css'), selector + ' { color: var(--fasrun-color-primary); }');
     expect(failures(dir)).toEqual(['no_global_css_pollution']);
   });
   it('checks CSS, inline styles, origins and slots together and clears failures on correction', () => {
@@ -166,7 +189,7 @@ describe('plugin test UI order', () => {
     const manifestPath = join(dir, 'fasrun-plugin.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
     writeFileSync(manifestPath, JSON.stringify({ ...manifest, extensions: [{ kind: 'page', surface: 'admin' }] }));
-    writeFileSync(join(dir, 'src/card.css'), '.example {color: #ffabba !important}');
+    writeFileSync(join(dir, 'src/card.module.css'), '.example {color: #ffabba !important}');
     writeFileSync(
       join(dir, 'src/ui.ts'),
       'export const css = ".fr-menu {display:none}"; export const url="https://cdn.example.org/assets/logo.png"',
@@ -178,7 +201,10 @@ describe('plugin test UI order', () => {
       'allowed_extension_slots',
       'declared_external_origins',
     ]);
-    writeFileSync(join(dir, 'src/card.css'), '.example {color:var(--fasrun-color-primary)}');
+    writeFileSync(
+      join(dir, 'src/card.module.css'),
+      '@layer fasrun.page { .example {color:var(--fasrun-color-primary); & button { color: inherit } } }',
+    );
     writeFileSync(
       join(dir, 'src/ui.ts'),
       '// https://example.test\nexport const url="https://cdn.example.org/assets/logo.png"',

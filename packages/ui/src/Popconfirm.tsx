@@ -1,3 +1,4 @@
+import { showLayer } from './top-layer.js';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './components.js';
 import { FASRUN_TONE_META, type FasrunTone } from './variants.js';
@@ -53,7 +54,7 @@ export function Popconfirm({
     const trigger = root.current,
       menu = panel.current;
     if (!open || !trigger || !menu) return;
-    menu.showPopover?.();
+    showLayer(menu);
     const position = () => {
       const box = trigger.getBoundingClientRect(),
         w = menu.offsetWidth,
@@ -83,8 +84,8 @@ export function Popconfirm({
       menu.dataset.arrow = side;
       menu.style.left = left + 'px';
       menu.style.top = top + 'px';
-      menu.style.setProperty('--pointer-x', Math.min(w - 16, Math.max(16, x - left)) + 'px');
-      menu.style.setProperty('--pointer-y', Math.min(h - 16, Math.max(16, y - top)) + 'px');
+      menu.style.setProperty('--fr-popconfirm-x', Math.min(w - 16, Math.max(16, x - left)) + 'px');
+      menu.style.setProperty('--fr-popconfirm-y', Math.min(h - 16, Math.max(16, y - top)) + 'px');
     };
     const outside = (e: Event) => {
       if (!busy && !trigger.contains(e.target as Node)) close(true, false);

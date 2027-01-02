@@ -3,7 +3,7 @@ import { Users, Star, Send, Check, Copy, Pencil, Inbox } from 'lucide-react';
 import { SpecimenCard } from './SpecimenCard.js';
 import { Avatar } from './UserAvatar.js';
 import { Steps } from './Steps.js';
-import { Button, Drawer, Modal, Card } from './components.js';
+import { Button, Drawer, Dialog, Card } from './components.js';
 import { Action } from './Action.js';
 import { Input } from './Input.js';
 import { Option } from './Transfer.js';
@@ -170,7 +170,8 @@ function MemberSamples() {
 }
 export function DisplaySamples() {
   const [busy, toggle] = useState(false),
-    [open, show] = useState(false);
+    [open, show] = useState(false),
+    [expanded, expand] = useState(false);
   return (
     <>
       <MemberSamples />
@@ -246,7 +247,7 @@ export function DisplaySamples() {
         </div>
       </SpecimenCard>
       <SpecimenCard
-        names={['Drawer', 'Modal', 'Popover', 'notification', 'toast']}
+        names={['Drawer', 'Dialog', 'Popover', 'notification', 'toast']}
         testId="specimen-messages"
         title="弹层与消息"
       >
@@ -281,14 +282,29 @@ export function DisplaySamples() {
           </Tooltip>
           <Button loading>保存中</Button>
         </Space>
-        <Modal title="版本详情" open={open} maximizable onClose={() => show(false)} footer={null}>
-          <Descriptions title="发布记录" column={2}>
-            <Descriptions.Item label="类型">常规更新</Descriptions.Item>
-            <Descriptions.Item label="状态">已发布</Descriptions.Item>
-          </Descriptions>
-          <Divider />
-          <Empty title="暂无回滚记录" compact />
-        </Modal>
+        {open && (
+          <Dialog
+            title="版本详情"
+            onClose={() => {
+              show(false);
+              expand(false);
+            }}
+            fullscreen={expanded}
+            actions={
+              <Button variant="rimless" size="sm" onClick={() => expand(!expanded)}>
+                {expanded ? '还原' : '最大化'}
+              </Button>
+            }
+            footer={null}
+          >
+            <Descriptions title="发布记录" column={2}>
+              <Descriptions.Item label="类型">常规更新</Descriptions.Item>
+              <Descriptions.Item label="状态">已发布</Descriptions.Item>
+            </Descriptions>
+            <Divider />
+            <Empty title="暂无回滚记录" compact />
+          </Dialog>
+        )}
       </SpecimenCard>
     </>
   );

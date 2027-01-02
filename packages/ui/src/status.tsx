@@ -397,7 +397,9 @@ export function WorkStatusBadge({ status, showPrimaryAction = false }: WorkStatu
       data-fasrun-tone={meta.tone}
       data-fasrun-icon={meta.iconName}
       className="fr-run-status"
-      style={{ '--status-ink': colors.fg, '--status-bg': colors.bg, '--status-icon': colors.icon } as CSSProperties}
+      style={
+        { '--fr-status-ink': colors.fg, '--fr-status-bg': colors.bg, '--fr-status-icon': colors.icon } as CSSProperties
+      }
     >
       {renderStatusIcon(meta.iconName)}
       <span>{meta.label}</span>
@@ -424,7 +426,9 @@ export function ExecutionStatusBadge({ status, showPrimaryAction = false }: Exec
       data-fasrun-icon={meta.iconName}
       data-fasrun-allow-retry={String(meta.allowRetry)}
       className="fr-run-status"
-      style={{ '--status-ink': colors.fg, '--status-bg': colors.bg, '--status-icon': colors.icon } as CSSProperties}
+      style={
+        { '--fr-status-ink': colors.fg, '--fr-status-bg': colors.bg, '--fr-status-icon': colors.icon } as CSSProperties
+      }
     >
       {renderStatusIcon(meta.iconName)}
       <span>{meta.label}</span>

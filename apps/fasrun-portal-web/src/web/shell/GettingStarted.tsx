@@ -205,7 +205,7 @@ export function GuideBar({ guide: g }: { guide: Guide }) {
   return (
     <details className="fr-guide-bar">
       <summary>
-        工作台启航向导 · {g.done.length}/4 <progress value={g.done.length} max="4" />
+        工作台启航向导 · {g.done.length}/4 <LinearProgress value={g.done.length} max={4} />
       </summary>
       {g.steps.map((s, i) => (
         <Button key={s.id} variant="ghost" onClick={() => g.open(i)}>

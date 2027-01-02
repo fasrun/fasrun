@@ -65,7 +65,7 @@ export function Grid({ columns = 1, minItemWidth, ...props }: GridProps) {
     props,
     'grid',
     minItemWidth && Number.isFinite(minItemWidth) && minItemWidth > 0
-      ? ({ '--grid-min': minItemWidth } as CSSProperties)
+      ? ({ '--fr-grid-min': minItemWidth } as CSSProperties)
       : { gridTemplateColumns: 'repeat(' + count + ', minmax(0, 1fr))' },
   );
 }

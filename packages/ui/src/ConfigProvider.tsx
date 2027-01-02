@@ -1,7 +1,9 @@
 import { MessageHost } from './Messages.js';
 import { createContext, useContext, useInsertionEffect, useState, type ReactNode } from 'react';
 import { FasrunLocaleContext, useFasrunLocale, type FasrunLocale } from './locale.js';
-import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
+import type { ResolvedTheme } from './tokens.js';
+// Static hosts define this constant to allow the bundler to remove the fallback import.
+declare const __FASRUN_STATIC_UI__: boolean;
 export interface FasrunThemeProviderProps {
   readonly theme: ResolvedTheme;
   readonly children: ReactNode;
@@ -62,12 +64,16 @@ let fallback: HTMLStyleElement | undefined;
 let owners = 0;
 function useStyles(nested: boolean) {
   useInsertionEffect(() => {
+    if (typeof __FASRUN_STATIC_UI__ !== 'undefined' && __FASRUN_STATIC_UI__) return;
     if (nested || typeof document === 'undefined') return;
     if (!fallback?.isConnected) {
       if (getComputedStyle(document.documentElement).getPropertyValue('--fasrun-ui-styles-loaded').trim()) return;
       fallback = document.createElement('style');
       fallback.dataset['fasrunUiStyles'] = 'fallback';
-      fallback.textContent = FASRUN_TOKENS_CSS;
+      const target = fallback;
+      void import('./tokens.js').then(({ FASRUN_TOKENS_CSS }) => {
+        if (target === fallback) target.textContent = FASRUN_TOKENS_CSS;
+      });
       document.head.append(fallback);
     }
     owners++;
@@ -79,6 +85,28 @@ function useStyles(nested: boolean) {
       }
     };
   }, [nested]);
+}
+// Multiple independent React roots may share a document.
+const themes = new Map<symbol, ResolvedTheme>();
+let previous: { theme: string | undefined; scheme: string };
+function useDocumentTheme(nested: boolean, theme: ResolvedTheme) {
+  useInsertionEffect(() => {
+    if (nested || typeof document === 'undefined') return;
+    const html = document.documentElement;
+    const owner = Symbol();
+    if (!themes.size) previous = { theme: html.dataset.theme, scheme: html.style.colorScheme };
+    themes.set(owner, theme);
+    html.dataset.theme = theme;
+    html.style.colorScheme = theme;
+    return () => {
+      themes.delete(owner);
+      const active = [...themes.values()].at(-1);
+      const restored = active ?? previous.theme;
+      if (restored === undefined) delete html.dataset.theme;
+      else html.dataset.theme = restored;
+      html.style.colorScheme = active ?? previous.scheme;
+    };
+  }, [nested, theme]);
 }
 export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
   const parent = useFasrunConfig();
@@ -94,6 +122,7 @@ export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
     density = parent.density,
     renderEmpty = parent.renderEmpty,
   } = props;
+  useDocumentTheme(nested, theme);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   return (
     <Config.Provider value={{ icons, getPopupContainer, theme, timeZone, density, renderEmpty }}>

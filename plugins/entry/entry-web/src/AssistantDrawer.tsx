@@ -1,5 +1,5 @@
 import { useEffect, useContext, useState, useLayoutEffect, useRef } from 'react';
-import { History, Plus, SlideOverDrawer, Sparkles, ArrowRight, Button } from '@fasrun/ui';
+import { History, Plus, Drawer, Sparkles, ArrowRight, Button } from '@fasrun/ui';
 import {
   AssistantProvider,
   AssistantContext,
@@ -143,10 +143,10 @@ function DrawerWidth() {
 export function ContextAssistantDrawer(props: ContextAssistantDrawerProps) {
   const session = useContext(AssistantContext);
   if (!props.open) return null;
-  const drawer = <Drawer onClose={props.onClose} expand={props.onExpandToPage} />;
+  const drawer = <AssistantPanel onClose={props.onClose} expand={props.onExpandToPage} />;
   return session ? drawer : <AssistantProvider {...props}>{drawer}</AssistantProvider>;
 }
-function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void) | undefined }) {
+function AssistantPanel({ onClose, expand }: { onClose: () => void; expand: (() => void) | undefined }) {
   const {
     host,
     locked,
@@ -165,7 +165,10 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
   const [listing, setListing] = useState(false);
   const visible = history.filter((c) => c.surface === surface || c.id === thread?.id);
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      size="md"
+      footer={null}
       title="Fasrun 助手"
       layout="panel"
       onClose={onClose}
@@ -262,7 +265,7 @@ function Drawer({ onClose, expand }: { onClose: () => void; expand: (() => void)
       ) : (
         <AssistantCore />
       )}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 /** Legacy M3 placeholder kept exported for backward compatibility; M4 portal mounts ContextAssistantDrawer. */

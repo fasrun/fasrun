@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import {
   Input,
@@ -579,7 +580,7 @@ function SessionInfo() {
         {canCost && budget && (
           <label>
             月度预算 ${budget.monthlyLimit} · {Math.round(budget.usagePct)}%
-            <progress max={100} value={budget.usagePct} />
+            <Progress max={100} value={budget.usagePct} />
           </label>
         )}
       </section>

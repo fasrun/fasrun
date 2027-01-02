@@ -1,4 +1,4 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { toast as feedback, useFasrunLocale } from '@fasrun/ui';
 import { messages } from '../messages.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ShellToast } from '@fasrun/ui';
@@ -12,7 +12,6 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
   const [popup, setPopup] = useState('');
   const [dialog, setDialog] = useState<Modal | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
-  const [toasts, setToasts] = useState<ShellToast[]>([]);
   const [dirty, setDirty] = useState(initialDirty);
   const [tasks, setTasks] = useState<string[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -50,10 +49,7 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
       }),
     [msg],
   );
-  const toast = useCallback(
-    (item: ShellToast) => setToasts((old) => [...old.filter((t) => t.id !== item.id), item].slice(-4)),
-    [],
-  );
+  const toast = useCallback((item: ShellToast) => feedback.show(item), []);
   // Transient feedback belongs to the toast stack. SystemBanner is reserved for ongoing conditions.
   const sequence = useRef(0);
   const notify = useCallback(
@@ -120,8 +116,6 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
     setDialog,
     shortcuts,
     setShortcuts,
-    toasts,
-    setToasts,
     toast,
     notify,
     dirty,

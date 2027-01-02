@@ -208,6 +208,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         title="邀请成员"
         size="medium"
         className="om-invite"
+        style={{ width: 650 }}
         closeDisabled={disabled}
         onClose={close}
         footer={
@@ -361,6 +362,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
           <Dialog
             title={sent ? '邀请邮件已发送' : '邀请结果（' + receipts.length + '）'}
             className="om-receipts"
+            style={{ width: 500 }}
             size="medium"
             closeDisabled={disabled}
             onClose={dismissResults}

@@ -40,7 +40,7 @@
     grid-template-rows: var(--fasrun-topbar-h) 1fr;
     height: 100vh;
     width: 100vw;
-    transition: grid-template-columns var(--fasrun-shell-transition, 200ms) var(--fasrun-ease);
+    transition: grid-template-columns var(--shell-transition, 200ms) var(--fasrun-ease);
   }
   .fr-shell.sidebar-collapsed {
     grid-template-columns: var(--fasrun-sidebar-w-collapsed) 1fr;
@@ -52,7 +52,7 @@
     background: var(--fasrun-bg-surface);
     display: flex;
     align-items: center;
-    z-index: 40;
+    z-index: var(--fasrun-z-sticky);
     user-select: none;
   }
   .fr-shell[data-toolbar='none'][data-mobile='false'] .topbar {
@@ -92,7 +92,7 @@
     align-content: center;
     height: 100%;
     padding: 0 15px;
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     font-size: 16px;
     font-weight: 500;
     background: var(--fasrun-bg-subtle);
@@ -117,7 +117,7 @@
   }
   .fr-shell .works-toolbar > nav > button:not([aria-current]):hover {
     background: var(--fasrun-bg-subtle);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
   }
   .fr-shell .works-toolbar > button {
     display: grid;
@@ -130,7 +130,7 @@
     border-radius: var(--fasrun-radius, 3px);
   }
   .fr-shell .works-toolbar > button:hover {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     border-color: currentColor;
     background: var(--fasrun-brand-50);
   }
@@ -164,7 +164,7 @@
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    transition: width var(--fasrun-shell-transition, 200ms) var(--fasrun-ease);
+    transition: width var(--shell-transition, 200ms) var(--fasrun-ease);
   }
   .fr-shell.sidebar-collapsed .topbar-brand-zone {
     width: var(--fasrun-sidebar-w-collapsed);
@@ -205,7 +205,7 @@
   .fr-shell .brand-edition-pill {
     font-size: var(--fasrun-font-size-2xs);
     font-weight: 500;
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     background: var(--fasrun-brand-50);
     border: 1px solid var(--fasrun-brand-100);
     padding: 1.5px 7px;
@@ -282,7 +282,7 @@
     padding: 0.5px 5px;
     border-radius: var(--fasrun-radius, 3px);
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     border: 1px solid var(--fasrun-brand-100);
     flex-shrink: 0;
     line-height: 1.4;
@@ -535,7 +535,7 @@
   }
   .fr-shell .tool-icon-btn.ai-active {
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
   }
   .fr-shell .notif-badge {
     position: absolute;
@@ -554,7 +554,7 @@
     min-height: 0;
     position: relative;
     overflow: visible;
-    z-index: 35;
+    z-index: calc(var(--fasrun-z-sticky) - 5);
     user-select: none;
   }
   .fr-shell .sidebar-edge-wrap {
@@ -562,7 +562,7 @@
     top: 50%;
     right: -11px;
     transform: translateY(-50%);
-    z-index: 38;
+    z-index: calc(var(--fasrun-z-sticky) - 2);
     display: flex;
     align-items: center;
   }
@@ -597,8 +597,8 @@
   }
   .fr-shell .sidebar-edge-btn:hover,
   .fr-shell .sidebar-edge-btn:focus-visible {
-    border-color: var(--fasrun-brand-600);
-    color: var(--fasrun-brand-600);
+    border-color: var(--fasrun-color-primary-text);
+    color: var(--fasrun-color-primary-text);
     background: var(--fasrun-brand-50);
     box-shadow: var(--fasrun-shadow-overflow);
   }
@@ -681,7 +681,7 @@
   }
   .fr-shell .nav-item:is(.active, [aria-expanded='true']) {
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     font-weight: 500;
     box-shadow: inset 3px 0 var(--fasrun-brand-600);
   }
@@ -826,7 +826,7 @@
     overflow: auto;
     background: var(--fasrun-bg-surface);
     box-shadow: var(--fasrun-shadow-md);
-    z-index: 62;
+    z-index: var(--fasrun-z-dropdown);
     white-space: normal;
     animation: fr-in 0.15s;
   }
@@ -852,7 +852,7 @@
   .fr-shell .fr-body > .fr-progress {
     position: absolute;
     top: 0;
-    z-index: 39;
+    z-index: calc(var(--fasrun-z-sticky) - 1);
     pointer-events: none;
   }
   .fr-workbench-alerts {
@@ -880,11 +880,10 @@
     text-underline-offset: 3px;
   }
   .fr-shell .fr-body > main {
-    --fasrun-workspace-gap: 10px;
     min-height: 0;
     overflow: auto;
     flex: 1;
-    padding: var(--fasrun-workspace-gap);
+    padding: 10px;
   }
   .fr-shell .fr-content {
     min-width: 0;
@@ -919,7 +918,7 @@
   .fr-shell .fr-list button {
     padding: 6px 8px;
     border-radius: var(--fasrun-radius, 3px);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     text-align: left;
   }
   .fr-shell .fr-list button:hover,
@@ -950,7 +949,7 @@
     white-space: nowrap;
     font-size: 12px;
     position: relative;
-    z-index: 30;
+    z-index: calc(var(--fasrun-z-sticky) - 10);
     gap: 12px;
   }
   .fr-shell .status-left {
@@ -988,8 +987,8 @@
   .fr-shell .warning strong {
     color: var(--fasrun-color-warning-text);
   }
-  .fr-shell[data-theme='dark'] .status-left .warning,
-  .fr-shell[data-theme='dark'] .warning strong {
+  .fr-shell .status-left .warning,
+  .fr-shell .warning strong {
     color: var(--fasrun-color-warning-text);
   }
   .fr-shell .statusbar .refresh-btn {
@@ -1013,9 +1012,9 @@
     left: 12px;
     max-width: min(440px, 92vw);
   }
-  .fr-shell[data-theme='dark'] :is(.brand-edition-pill, .role-mini-badge, .kbd-cap) {
+  .fr-shell :is(.brand-edition-pill, .role-mini-badge, .kbd-cap) {
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     border-color: var(--fasrun-brand-100);
   }
   .fr-shell[data-mobile='true'] {
@@ -1105,7 +1104,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .fr-shell {
-      --fasrun-shell-transition: 0ms;
+      --shell-transition: 0ms;
     }
     .fr-shell * {
       animation-duration: 1ms;
@@ -1234,12 +1233,12 @@
     gap: 6px;
   }
   .fr-shell .fr-scope > button[aria-pressed='true'] {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     background: var(--fasrun-brand-50);
     font-weight: 500;
   }
   .fr-shell .fr-scope .fr-create-team {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     font-weight: 500;
   }
   .fr-shell .fr-quick > button {
@@ -1288,7 +1287,7 @@
     text-align: center;
     overflow-wrap: anywhere;
   }
-  .fr-shell .fr-account-info [data-user-avatar] {
+  .fr-shell .fr-account-info .account-face {
     margin-bottom: 6px;
   }
   .fr-shell .fr-account-info strong {
@@ -1433,7 +1432,7 @@
     overflow-wrap: anywhere;
   }
   .fr-shell .fr-team-options > button[aria-pressed='true'] {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     font-weight: 500;
   }
   .fr-shell .fr-team-options svg {
@@ -1461,7 +1460,7 @@
     border-top: 1px solid var(--fasrun-border-subtle);
   }
   .fr-shell .fr-team-options .fr-create-team {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
   }
   @media (max-width: 815px) {
     .fr-shell .fr-team-flyout {
@@ -1556,7 +1555,7 @@
     cursor: pointer;
   }
   .fr-shell .fr-notice-filters button:hover {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     border-color: var(--fasrun-brand-300);
   }
   .fr-shell .fr-notice-filters button[aria-pressed='true'] {
@@ -1652,7 +1651,7 @@
   }
   .fr-shell .fr-notifications article:is(:hover, :focus-within) .fr-notice-link,
   .fr-shell .fr-notifications article header button:is(:hover, :focus-visible) {
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
   }
   @media (hover: hover) and (pointer: fine) {
     .fr-shell .fr-notifications article:not(:hover, :focus-within) :is(header button, .fr-notice-link svg),
@@ -1721,7 +1720,7 @@
   }
   .fr-shell .fr-palette [role='option'][aria-selected='true'] {
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
   }
   .fr-shell .fr-palette [role='option'] span {
     flex: 1;
@@ -1745,7 +1744,7 @@
   .fr-shell[data-surface='admin']:not([data-mobile='true']) .fr-body > main:has(> .fr-content > .c9-connectors) {
     overflow: hidden;
   }
-  [data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
+  .fr-body > main:has(> .fr-content > .c9-connectors) {
     background: var(--fasrun-bg-canvas);
   }
   .fr-shell
@@ -1764,14 +1763,11 @@
   /* Opt in on the right-hand title actions only. Direct children keep menus,
    inline filters, table actions and drawer controls outside this contract.
    Button metrics and palettes may also be supplied inline by the UI kit. */
-  .fr-shell [data-fasrun-page-actions] {
-    --fasrun-page-action-height: var(--fasrun-control-height);
-  }
   .fr-shell [data-fasrun-page-actions] > :is(button, select, .cap, .wl-scope, .ip-switch, .ip-period) {
     box-sizing: border-box;
-    height: var(--fasrun-page-action-height);
-    min-height: var(--fasrun-page-action-height);
-    border-radius: var(--fasrun-page-action-radius, var(--fasrun-radius, 3px));
+    height: var(--fasrun-control-height);
+    min-height: var(--fasrun-control-height);
+    border-radius: var(--fasrun-radius-control);
     font-size: 12px;
   }
   .fr-shell [data-fasrun-page-actions] > :is(button, .cap) {
@@ -1780,30 +1776,8 @@
     white-space: nowrap;
   }
   .fr-shell [data-fasrun-page-actions] > button[data-icon-only] {
-    width: var(--fasrun-page-action-height);
+    width: var(--fasrun-control-height);
     padding: 0;
-  }
-  /* Pair each solid fill with the foreground of the active theme. */
-  .fr-shell [data-fasrun-page-actions] > button.btn-primary:not(.fr-btn) {
-    --fasrun-page-action-bg: var(--fasrun-color-primary);
-    --fasrun-page-action-hover: var(--fasrun-color-primary-hover);
-    --fasrun-page-action-fg: var(--fasrun-color-accent-contrast);
-    --fasrun-page-action-weight: 600;
-    --fasrun-page-action-shadow: var(--fasrun-shadow-brand);
-  }
-  .fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select) {
-    background: var(--fasrun-page-action-bg, var(--fasrun-bg-surface));
-    color: var(--fasrun-page-action-fg, var(--fasrun-color-text-secondary));
-    border: 1px solid var(--fasrun-page-action-border, var(--fasrun-page-action-bg, var(--fasrun-border-control)));
-    font-weight: var(--fasrun-page-action-weight, 500);
-  }
-  .fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select):not(:focus-visible) {
-    box-shadow: var(--fasrun-page-action-shadow, none);
-  }
-  .fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select):enabled:hover {
-    border-color: var(--fasrun-page-action-hover, var(--fasrun-border-hover));
-    background: var(--fasrun-page-action-hover, var(--fasrun-bg-hover));
-    color: var(--fasrun-page-action-fg, var(--fasrun-color-text-primary));
   }
   .fr-shell [data-fasrun-page-actions] > :is(.wl-scope, .ip-switch, .ip-period) {
     flex-wrap: nowrap;
@@ -1831,7 +1805,7 @@
   .fr-shell .fr-slot-header span {
     font-size: 11px;
     background: var(--fasrun-brand-50);
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     padding: 2px 8px;
     border-radius: 999px;
   }
@@ -1869,7 +1843,7 @@
   .fr-shell .fr-blueprint button,
   .fr-shell .fr-slot-header button {
     cursor: pointer;
-    color: var(--fasrun-brand-600);
+    color: var(--fasrun-color-primary-text);
     font-size: 12px;
     border: 1px solid var(--fasrun-border-default);
     border-radius: var(--fasrun-radius, 3px);

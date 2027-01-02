@@ -3,31 +3,25 @@
     "uiInternalPiercing": 99
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/directory.css": {
-    "uiInternalPiercing": 22,
-    "tokenOverrides": 5
+    "uiInternalPiercing": 18
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/layout.css": {
     "uiInternalPiercing": 25
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/organization.css": {
-    "uiInternalPiercing": 18,
-    "tokenOverrides": 1
+    "uiInternalPiercing": 18
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/platform.css": {
     "uiInternalPiercing": 2
   },
   "apps/fasrun-portal-web/src/web/shell/config-center/team.css": {
-    "uiInternalPiercing": 13,
-    "rawHighZIndex": 1,
-    "tokenOverrides": 2
+    "uiInternalPiercing": 13
   },
   "apps/fasrun-portal-web/src/web/shell/execution.css": {
-    "uiInternalPiercing": 5,
-    "tokenOverrides": 1
+    "uiInternalPiercing": 5
   },
   "apps/fasrun-portal-web/src/web/shell/getting-started.css": {
-    "uiInternalPiercing": 66,
-    "rawHighZIndex": 2
+    "uiInternalPiercing": 66
   },
   "apps/fasrun-portal-web/src/web/shell/page-skeleton.css": {
     "uiInternalPiercing": 5
@@ -39,37 +33,29 @@
     "uiInternalPiercing": 1
   },
   "apps/fasrun-portal-web/src/web/shell/shell.css": {
-    "uiInternalPiercing": 371,
-    "rawHighZIndex": 6,
-    "tokenOverrides": 8
+    "uiInternalPiercing": 366
   },
   "packages/frontend-app/src/shell.module.css": {
     "uiInternalPiercing": 1
   },
   "plugins/connect/connect-web/src/ConnectorWorkspace.module.css": {
-    "unscopedGlobalSelectors": 209,
-    "scopedGlobalSelectors": 87,
-    "uiInternalPiercing": 18,
-    "rawHighZIndex": 1,
-    "tokenOverrides": 2
+    "unscopedGlobalSelectors": 203,
+    "scopedGlobalSelectors": 84,
+    "uiInternalPiercing": 15
   },
   "plugins/connect/connect-web/src/Connectors.module.css": {
-    "scopedGlobalSelectors": 205,
-    "uiInternalPiercing": 8,
-    "tokenOverrides": 2
+    "scopedGlobalSelectors": 199,
+    "uiInternalPiercing": 8
   },
   "plugins/entry/entry-web/src/Assistant.module.css": {
-    "unscopedGlobalSelectors": 158,
-    "uiInternalPiercing": 144,
-    "scopedGlobalSelectors": 9,
-    "rawHighZIndex": 2
+    "unscopedGlobalSelectors": 157,
+    "uiInternalPiercing": 143,
+    "scopedGlobalSelectors": 9
   },
   "plugins/entry/entry-web/src/Home.module.css": {
-    "unscopedGlobalSelectors": 275,
+    "unscopedGlobalSelectors": 270,
     "scopedGlobalSelectors": 65,
-    "tokenOverrides": 1,
-    "uiInternalPiercing": 3,
-    "rawHighZIndex": 1
+    "uiInternalPiercing": 3
   },
   "plugins/entry/entry-web/src/Inbox.module.css": {
     "unscopedGlobalSelectors": 2,
@@ -96,11 +82,10 @@
   },
   "plugins/environment/environment-web/src/Join.module.css": {
     "scopedGlobalSelectors": 126,
-    "rawHighZIndex": 1,
     "unscopedGlobalSelectors": 1
   },
   "plugins/environment/environment-web/src/Machines.module.css": {
-    "scopedGlobalSelectors": 306,
+    "scopedGlobalSelectors": 304,
     "uiInternalPiercing": 4,
     "unscopedGlobalSelectors": 1
   },
@@ -108,12 +93,6 @@
     "unscopedGlobalSelectors": 91,
     "uiInternalPiercing": 11,
     "scopedGlobalSelectors": 130
-  },
-  "plugins/identity/identity-web/src/ScopeSwitcher.module.css": {
-    "rawHighZIndex": 1
-  },
-  "plugins/identity/identity-web/src/UserMenu.module.css": {
-    "rawHighZIndex": 1
   },
   "plugins/insight/insight-web/src/Reports.module.css": {
     "scopedGlobalSelectors": 313,
@@ -123,13 +102,11 @@
   "plugins/knowledge/knowledge-web/src/Knowledge.module.css": {
     "scopedGlobalSelectors": 327,
     "uiInternalPiercing": 5,
-    "tokenOverrides": 6,
     "unscopedGlobalSelectors": 1
   },
   "plugins/knowledge/knowledge-web/src/Repositories.module.css": {
     "scopedGlobalSelectors": 213,
     "uiInternalPiercing": 11,
-    "tokenOverrides": 1,
     "unscopedGlobalSelectors": 2
   },
   "plugins/orchestration/orchestration-web/src/ComposerLayout.module.css": {
@@ -139,7 +116,6 @@
   },
   "plugins/orchestration/orchestration-web/src/ComposerMarkdown.module.css": {
     "unscopedGlobalSelectors": 78,
-    "rawHighZIndex": 1,
     "scopedGlobalSelectors": 1
   },
   "plugins/orchestration/orchestration-web/src/ComposerNodes.module.css": {
@@ -151,27 +127,24 @@
     "uiInternalPiercing": 3
   },
   "plugins/orchestration/orchestration-web/src/ExecutionDetail.module.css": {
-    "scopedGlobalSelectors": 139,
-    "rawHighZIndex": 1
+    "scopedGlobalSelectors": 139
   },
   "plugins/orchestration/orchestration-web/src/Inspector.module.css": {
     "scopedGlobalSelectors": 262,
-    "unscopedGlobalSelectors": 138,
-    "uiInternalPiercing": 7,
-    "tokenOverrides": 2
+    "unscopedGlobalSelectors": 136,
+    "uiInternalPiercing": 5
   },
   "plugins/orchestration/orchestration-web/src/InspectorDetail.module.css": {
     "unscopedGlobalSelectors": 48,
     "uiInternalPiercing": 2,
-    "scopedGlobalSelectors": 364,
-    "tokenOverrides": 1
+    "scopedGlobalSelectors": 360
   },
   "plugins/orchestration/orchestration-web/src/MergeRules.module.css": {
     "unscopedGlobalSelectors": 25,
     "scopedGlobalSelectors": 1
   },
   "plugins/orchestration/orchestration-web/src/Proactive.module.css": {
-    "unscopedGlobalSelectors": 208,
+    "unscopedGlobalSelectors": 203,
     "scopedGlobalSelectors": 17,
     "uiInternalPiercing": 3
   },
@@ -182,8 +155,7 @@
   "plugins/orchestration/orchestration-web/src/WorkCreate.module.css": {
     "unscopedGlobalSelectors": 3,
     "uiInternalPiercing": 9,
-    "scopedGlobalSelectors": 78,
-    "tokenOverrides": 3
+    "scopedGlobalSelectors": 78
   },
   "plugins/orchestration/orchestration-web/src/WorkDetail.module.css": {
     "scopedGlobalSelectors": 7,
@@ -192,13 +164,10 @@
   "plugins/orchestration/orchestration-web/src/WorkList.module.css": {
     "scopedGlobalSelectors": 122,
     "unscopedGlobalSelectors": 185,
-    "tokenOverrides": 1,
-    "uiInternalPiercing": 9,
-    "rawHighZIndex": 1
+    "uiInternalPiercing": 9
   },
   "plugins/spec/spec-web/src/LivingSpecs.module.css": {
-    "scopedGlobalSelectors": 441,
-    "rawHighZIndex": 2,
+    "scopedGlobalSelectors": 439,
     "uiInternalPiercing": 9,
     "unscopedGlobalSelectors": 2
   },

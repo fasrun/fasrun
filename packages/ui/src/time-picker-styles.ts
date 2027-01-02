@@ -1,5 +1,5 @@
 export const TIME_PICKER_CSS = `
-.fr-time{position:relative;display:inline-flex;box-sizing:border-box;align-items:center;vertical-align:middle;gap:8px;min-width:0;width:160px;max-width:100%;padding:0 8px;height:var(--fasrun-control-height);border:1px solid var(--fr-input-border);border-radius:var(--fasrun-radius);color:var(--fasrun-color-text-primary);background:var(--fasrun-color-surface);font-size:14px;font-variant-numeric:tabular-nums}
+.fr-time{position:relative;display:inline-flex;box-sizing:border-box;align-items:center;vertical-align:middle;gap:8px;min-width:0;width:160px;max-width:100%;padding:0 8px;height:var(--fasrun-control-height);border:1px solid var(--fasrun-border-control);border-radius:var(--fasrun-radius);color:var(--fasrun-color-text-primary);background:var(--fasrun-color-surface);font-size:14px;font-variant-numeric:tabular-nums}
 .fr-time[data-range]{width:300px}
 .fr-time:not([data-disabled]):hover{border-color:var(--fasrun-border-hover)}
 .fr-time:not([data-disabled]):focus-within{border-color:var(--fasrun-border-focus)}
@@ -14,8 +14,8 @@ export const TIME_PICKER_CSS = `
 .fr-time>button{display:grid;place-items:center;flex:none}
 .fr-time .fr-time-clear{color:var(--fasrun-color-text-inverse);background:var(--fasrun-color-text-muted);border-radius:50%;height:13px;width:13px;visibility:hidden}
 .fr-time:is(:hover,:focus-within,[data-invalid]) .fr-time-clear{visibility:visible}
-.fr-time-panel{position:absolute;left:-1px;top:calc(100% + 3px);z-index:var(--fasrun-z-dropdown);width:100%;min-width:148px;border:1px solid var(--fasrun-color-border);border-radius:var(--fasrun-radius);background:var(--fasrun-color-surface);box-shadow:var(--fasrun-shadow-overflow)}
-.fr-time-panel[data-above=true]{bottom:calc(100% + 3px);top:auto}
+.fr-time-panel{position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box;color:inherit;max-width:calc(100vw - 12px);max-height:var(--fr-floating-height);overflow:auto;z-index:var(--fasrun-z-dropdown);width:100%;min-width:148px;border:1px solid var(--fasrun-color-border);border-radius:var(--fasrun-radius);background:var(--fasrun-color-surface);box-shadow:var(--fasrun-shadow-overflow)}
+
 .fr-time-columns{display:flex;padding:10px 0}
 .fr-time-columns>span{flex:1;position:relative;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;max-height:min(210px,35vh)}
 .fr-time-columns button{display:block;width:100%;height:var(--fasrun-control-height-md)}

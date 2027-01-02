@@ -517,44 +517,6 @@
     min-width: 0;
     flex: 1;
   }
-  .page :global(.platform-avatar) {
-    width: 42px;
-    height: 42px;
-    border-radius: var(--fasrun-radius-panel);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    border: 1px solid var(--fasrun-border-subtle);
-    background: var(--fasrun-bg-canvas);
-    margin-top: 2px;
-  }
-  .page
-    :global(.platform-avatar):is(
-      :global(.gitlab),
-      :global(.gitee),
-      :global(.custom),
-      :global(.feishu),
-      :global(.jira),
-      :global(.routeguard)
-    ) {
-    background: var(--fasrun-bg-surface);
-    border-color: var(--fasrun-border-default);
-  }
-  .page :global(.platform-avatar):global(.github) {
-    background: var(--fasrun-bg-subtle);
-    color: var(--fasrun-color-text-primary);
-  }
-  .page :global(.platform-avatar):global(.mcp) {
-    background: var(--fasrun-color-discovery-bg);
-    color: var(--fasrun-color-discovery-text);
-    border-color: var(--fasrun-color-discovery-bg);
-  }
-  .page :global(.platform-avatar):global(.mcp-disabled) {
-    background: var(--fasrun-color-danger-bg);
-    color: var(--fasrun-color-danger-text);
-    border-color: var(--fasrun-color-danger-border);
-  }
   .page :global(.connector-info) {
     display: flex;
     flex-direction: column;
@@ -959,11 +921,6 @@
   .page :global(.drawer-footer) :global(.connector-actions) {
     margin-left: auto;
   }
-  .page :global(.platform-option) :global(.platform-avatar) {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--fasrun-radius-card);
-  }
   .page :global(.platform-option):has(:checked) {
     border-color: var(--fasrun-brand-500);
     background: var(--fasrun-brand-50);
@@ -1103,8 +1060,8 @@
     line-height: 1.7;
   }
   .page [data-testid='c9-disable'] footer [data-fasrun-button-variant='primary'] {
-    --fasrun-color-accent: var(--fasrun-bg-surface);
-    --fasrun-color-accent-contrast: var(--fasrun-color-danger);
+    background: var(--fasrun-bg-surface);
+    color: var(--fasrun-color-danger-text);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fasrun-color-danger) 35%, transparent);
   }
   .page :global(.search-box) :global(.field-input) {

@@ -43,6 +43,7 @@ const segmenter =
 
 export interface UserAvatarProps {
   readonly name: string;
+  readonly className?: string | undefined;
   readonly color?: AvatarColor;
   readonly placeholder?: boolean;
   readonly memberId?: string | undefined;
@@ -79,11 +80,12 @@ type AvatarStyle = {
   bordered?: boolean;
   shadow?: boolean;
   shape?: 'circle' | 'square';
-  className?: string;
+  className?: string | undefined;
   style?: CSSProperties;
   tooltipProps?: Hint;
 };
 export interface AvatarProps extends AvatarStyle {
+  decorative?: boolean;
   content?: string;
   description?: string;
   src?: string | undefined;
@@ -107,6 +109,7 @@ function withHint(child: ReactNode, props: Hint | undefined, content: ReactNode)
 }
 
 function Face({
+  decorative,
   content = '',
   description,
   size = 'default',
@@ -150,7 +153,7 @@ function Face({
   const tag = label || description || (locale === 'en' ? 'Avatar' : locale === 'zh-TW' ? '頭像' : '头像');
   const interactive = !!onClick;
   const Root = interactive ? 'button' : 'span';
-  const hidden = member && (member.decorative || !label);
+  const hidden = decorative || (member && (member.decorative || !label));
   // Sidebar buttons already include the full accessible name. Paint their
   // decorative initials separately from the button's text label.
   const decorativeInitials = member?.decorative && member.size === 'sidebar' && !isIcon && !showPhoto && !placeholder;
@@ -173,9 +176,9 @@ function Face({
         {
           width: diameter,
           height: diameter,
-          '--avatar-font': fontSize + 'px',
-          '--avatar-ink': resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
-          '--avatar-fill':
+          '--fr-avatar-font': fontSize + 'px',
+          '--fr-avatar-ink': resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
+          '--fr-avatar-fill':
             placeholder || showPhoto ? 'transparent' : resolvedColor ? swatch(resolvedColor) : 'var(--fr-avatar-muted)',
           ...style,
         } as CSSProperties
@@ -212,7 +215,7 @@ function Face({
         <span
           className="fr-avatar-dot"
           aria-hidden="true"
-          style={{ '--avatar-dot-fill': swatch(subscript) } as CSSProperties}
+          style={{ '--fr-avatar-dot-fill': swatch(subscript) } as CSSProperties}
         />
       )}
     </Root>
@@ -228,6 +231,7 @@ export function UserAvatar(props: UserAvatarProps) {
 function MemberFace(props: UserAvatarProps) {
   return (
     <Face
+      className={props.className}
       member={{ ...props, size: props.size ?? 'member' }}
       size={sizes[props.size ?? 'member']}
       content={props.name.trim().replace(/^(?:—|未设置姓名)$/, '')}

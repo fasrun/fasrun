@@ -10,7 +10,11 @@ export interface PopoverProps {
   children: ReactNode;
   content: ReactNode;
   title?: ReactNode;
-  trigger?: 'hover' | 'click';
+  /** Controlled manual flyouts can keep their panel inline with the trigger. */
+  placementMode?: 'floating' | 'inline';
+  ariaLabel?: string;
+  testId?: string;
+  trigger?: 'hover' | 'click' | 'manual';
   open?: boolean;
   defaultOpen?: boolean;
   disabled?: boolean;
@@ -32,6 +36,9 @@ export function Popover({
   children,
   content,
   title,
+  placementMode,
+  ariaLabel,
+  testId,
   trigger = 'click',
   open,
   defaultOpen = false,
@@ -54,9 +61,10 @@ export function Popover({
     en = config.locale === 'en';
   const [shown, show] = useState(defaultOpen);
   const visible = !disabled && (open ?? shown);
+  const inline = placementMode === 'inline' && trigger === 'manual';
   const id = useId();
   const { anchor, panel } = useFloatingPanel(
-    visible,
+    visible && !inline,
     placement === 'bottomLeft' ? 'bottom' : placement === 'topLeft' ? 'top' : placement,
     placement.endsWith('Left'),
   );
@@ -73,7 +81,7 @@ export function Popover({
     anchor.current?.querySelector<HTMLElement>('button,a,input,[tabindex]')?.focus();
   }
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || inline) return;
     const outside = (e: Event) => {
       if (!anchor.current?.contains(e.target as Node) && !panel.current?.contains(e.target as Node)) toggle(false);
     };
@@ -91,15 +99,35 @@ export function Popover({
       document.removeEventListener('focusin', outside, true);
       document.removeEventListener('keydown', escape, true);
     };
-  }, [visible, onOpenChange, anchor, panel]);
+  }, [visible, onOpenChange, anchor, panel, inline]);
   const container =
     visible && anchor.current ? (getPopupContainer ?? config.getPopupContainer)?.(anchor.current) : undefined;
+  const label = ariaLabel ?? (typeof title === 'string' ? title : en ? 'Options' : '选项');
+  if (inline)
+    return (
+      <>
+        {children}
+        {visible && (
+          <div
+            id={id}
+            role="dialog"
+            aria-label={label}
+            data-testid={testId}
+            className={overlayClassName}
+            style={overlayStyle}
+          >
+            {content}
+          </div>
+        )}
+      </>
+    );
   const floating = visible ? (
     <span
       id={id}
       popover="manual"
       role="dialog"
-      aria-label={typeof title === 'string' ? title : en ? 'Options' : '选项'}
+      aria-label={label}
+      data-testid={testId}
       ref={panel}
       className={['fr-popover', overlayClassName].filter(Boolean).join(' ')}
       data-arrow={arrow ? placement : undefined}

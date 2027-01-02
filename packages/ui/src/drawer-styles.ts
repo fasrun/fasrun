@@ -6,7 +6,7 @@ const standard = (selector: string) =>
 const drawer = (selector: string) => ':where(.fr-drawer) ' + selector + ':not(:where(.fr-drawer .fr-dialog *))';
 
 export const FASRUN_DRAWER_CSS = `
-/* SlideOverDrawer is the only drawer shell.
+/* Drawer is the only drawer shell.
    Always set the local variables on each root so nested drawers start fresh. */
 .fr-drawer {
   --fr-slide-offset:100%;

@@ -1,5 +1,5 @@
 import { TraceSteps } from './RuleRuns.js';
-import { Button, SlideOverDrawer, Dialog } from '@fasrun/ui';
+import { Button, Drawer, Dialog } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
 import { groups, operators } from './RuleConditions.js';
 import { degradationLabel, estimatedUsd, formatTime } from './proactive-shared.js';
@@ -156,7 +156,7 @@ export function ProactiveDetails({
   const o = data.observations?.find((o) => o.id === detail.id);
   const rule = data.rules?.find((r) => r.id === o?.ruleId);
   return (
-    <SlideOverDrawer title="观察记录详情" size="md" onClose={close}>
+    <Drawer mask footer={null} title="观察记录详情" size="md" onClose={close}>
       {o ? (
         <>
           <TraceSteps value={o.payload?.traceSteps} />
@@ -200,6 +200,6 @@ export function ProactiveDetails({
       ) : (
         <p>记录已更新，请关闭后重新查看。</p>
       )}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

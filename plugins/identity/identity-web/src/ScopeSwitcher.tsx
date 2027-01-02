@@ -1,5 +1,17 @@
 import sheet from './ScopeSwitcher.module.css';
-import { Inline, Stack, useFasrunLocale, Button, Check, ChevronRight, ChevronsUpDown, Layers, X } from '@fasrun/ui';
+import {
+  Avatar,
+  Popover,
+  Inline,
+  Stack,
+  useFasrunLocale,
+  Button,
+  Check,
+  ChevronRight,
+  ChevronsUpDown,
+  Layers,
+  X,
+} from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared Organization & Team Scope Switcher for Workbench & Admin Console (SF-7 T008, D-2, D-8, 1.6 Figma 范围切换).
 import { useEffect, useRef, useState } from 'react';
@@ -203,203 +215,205 @@ export function ScopeSwitcher({
           : undefined
       }
     >
-      {account ? (
-        <Button
-          variant="rimless"
-          embedded
-          ref={trigger}
-          type="button"
-          role="menuitem"
-          className="fr-team-trigger"
-          data-testid={prefix + '-trigger'}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse' && window.innerWidth > 815) setOpen(true);
-          }}
-          onClick={() => setOpen(window.innerWidth > 815 || !open)}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowRight') return;
-            event.preventDefault();
-            setOpen(true);
-            requestAnimationFrame(() => {
-              const list = trigger.current?.parentElement?.querySelector('[role="dialog"]');
-              (
-                list?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
-                list?.querySelector<HTMLButtonElement>('button:enabled')
-              )?.focus();
-            });
-          }}
-        >
-          <small>{org}</small>
-          <span>{team}</span>
-          <ChevronRight size={16} />
-        </Button>
-      ) : variant !== 'default' ? (
-        <Button
-          variant="rimless"
-          embedded
-          type="button"
-          ref={trigger}
-          className={card ? 'workspace-card' : 'breadcrumb-parent'}
-          data-testid={prefix + '-trigger'}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label={collapsed ? label : undefined}
-          onClick={() => setOpen(!open)}
-        >
-          <span aria-hidden="true" className="fr-sr" data-testid={prefix + '-label'}>
-            {label}
-          </span>
-          {card ? (
+      <Popover
+        placementMode="inline"
+        trigger="manual"
+        open={open}
+        ariaLabel={msg('切换组织与团队范围')}
+        testId={prefix + '-popover'}
+        overlayClassName={variant === 'default' ? sheet['popover']! : account ? 'fr-team-flyout' : 'shell-pop fr-scope'}
+        content={
+          variant !== 'default' ? (
+            account ? (
+              <div className="fr-team-options">{options}</div>
+            ) : (
+              options
+            )
+          ) : (
             <>
-              <span className="workspace-avatar">{org[0]}</span>
-              {!collapsed && (
-                <>
-                  <span className="workspace-meta">
-                    <span className="workspace-title">{team}</span>
-                    <span className="workspace-sub-row">
-                      <span className="workspace-sub">{org}</span>
-                      <span className="role-mini-badge">
-                        {roleLabel ?? formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronsUpDown size={14} />
-                </>
+              <Inline gap="0" justify="space-between" align="center">
+                <strong className={sheet['name']}>
+                  {surface === 'admin'
+                    ? msg('配置中心范围（仅列出有管理角色的范围）')
+                    : msg('工作范围切换（先选组织，再选团队）')}
+                </strong>
+                <Button variant="ghost" aria-label={msg('关闭范围切换器')} onClick={() => setOpen(false)}>
+                  <X size={14} aria-hidden="true" />
+                </Button>
+              </Inline>
+
+              {availableOrgs.length === 0 ? (
+                <div className={sheet['caption']}>{msg('当前账号在此视图暂无可切换的授权范围。')}</div>
+              ) : (
+                availableOrgs.map((org) => {
+                  const isOrgSelected = org.orgId === currentOrgId;
+                  return (
+                    <div key={org.orgId} data-scope-org-id={org.orgId} className={sheet['panel']}>
+                      <Inline gap="2" justify="space-between" align="center">
+                        <span className={sheet['organization']}>{org.name}</span>
+                        {org.orgRoles.length > 0 ? (
+                          <span className={sheet['scopeMeta']}>
+                            {formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')}
+                          </span>
+                        ) : null}
+                      </Inline>
+
+                      <Stack gap="1">
+                        {org.allTeamsOption ? (
+                          <Button
+                            variant="rimless"
+                            embedded
+                            type="button"
+                            data-testid={`scope-option-${org.orgId}-all`}
+                            aria-pressed={isOrgSelected && currentTeamId === null}
+                            onClick={() => {
+                              onSelectScope(org.orgId, null);
+                              setOpen(false);
+                            }}
+                            className={[sheet['team'], isOrgSelected && currentTeamId === null && sheet['selected']]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            <span>
+                              {msg('全部团队')} {isOrgSelected && teamHint?.(null)}
+                            </span>
+                            <span className={sheet['role']}>
+                              {org.orgRoles.length > 0
+                                ? formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')
+                                : msg('跨团队视图')}
+                            </span>
+                          </Button>
+                        ) : null}
+
+                        {org.teams.map((team) => {
+                          const selected = isOrgSelected && currentTeamId === team.teamId;
+                          return (
+                            <Button
+                              variant="rimless"
+                              embedded
+                              key={team.teamId}
+                              type="button"
+                              data-testid={`scope-option-${org.orgId}-${team.teamId}`}
+                              aria-pressed={selected}
+                              onClick={() => {
+                                onSelectScope(org.orgId, team.teamId);
+                                setOpen(false);
+                              }}
+                              className={[sheet['organizationEntry'], selected && sheet['selected']]
+                                .filter(Boolean)
+                                .join(' ')}
+                            >
+                              <span>
+                                {team.name} {isOrgSelected && teamHint?.(team.teamId)}
+                              </span>
+                              <span className={sheet['scopeMeta']}>
+                                {formatRoleListZh(team.roles).split(' · ').map(msg).join(' · ')}
+                              </span>
+                            </Button>
+                          );
+                        })}
+                      </Stack>
+                    </div>
+                  );
+                })
               )}
             </>
-          ) : (
-            <>
-              {surface === 'admin' && !activeTeam ? org + ' · ' : ''}
-              {team}
-              <ChevronsUpDown size={12} />
-            </>
-          )}
-        </Button>
-      ) : (
-        <Button
-          variant="rimless"
-          embedded
-          type="button"
-          data-testid="scope-switcher-trigger"
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          onClick={() => setOpen(!open)}
-          className={sheet['scope-switcher-trigger']}
-        >
-          <Layers size={15} aria-hidden="true" />
-          <span data-testid="scope-switcher-label">
-            {activeOrg?.name ?? msg('选择组织')} / {activeTeam ? activeTeam.name : msg('全部团队')}
-          </span>
-          <span className={sheet['label']}>{formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}</span>
-        </Button>
-      )}
-
-      {open && variant !== 'default' ? (
-        <div
-          role="dialog"
-          aria-label={msg('切换组织与团队范围')}
-          data-testid={prefix + '-popover'}
-          className={account ? 'fr-team-flyout' : 'shell-pop fr-scope'}
-        >
-          {account ? <div className="fr-team-options">{options}</div> : options}
-        </div>
-      ) : open ? (
-        <div
-          role="dialog"
-          aria-label={msg('切换组织与团队范围')}
-          data-testid={prefix + '-popover'}
-          className={sheet['popover']}
-        >
-          <Inline gap="0" justify="space-between" align="center">
-            <strong className={sheet['name']}>
-              {surface === 'admin'
-                ? msg('配置中心范围（仅列出有管理角色的范围）')
-                : msg('工作范围切换（先选组织，再选团队）')}
-            </strong>
-            <Button variant="ghost" aria-label={msg('关闭范围切换器')} onClick={() => setOpen(false)}>
-              <X size={14} aria-hidden="true" />
-            </Button>
-          </Inline>
-
-          {availableOrgs.length === 0 ? (
-            <div className={sheet['caption']}>{msg('当前账号在此视图暂无可切换的授权范围。')}</div>
-          ) : (
-            availableOrgs.map((org) => {
-              const isOrgSelected = org.orgId === currentOrgId;
-              return (
-                <div key={org.orgId} data-scope-org-id={org.orgId} className={sheet['panel']}>
-                  <Inline gap="2" justify="space-between" align="center">
-                    <span className={sheet['organization']}>{org.name}</span>
-                    {org.orgRoles.length > 0 ? (
-                      <span className={sheet['scopeMeta']}>
-                        {formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')}
+          )
+        }
+      >
+        {account ? (
+          <Button
+            variant="rimless"
+            embedded
+            ref={trigger}
+            type="button"
+            role="menuitem"
+            className="fr-team-trigger"
+            data-testid={prefix + '-trigger'}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse' && window.innerWidth > 815) setOpen(true);
+            }}
+            onClick={() => setOpen(window.innerWidth > 815 || !open)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              setOpen(true);
+              requestAnimationFrame(() => {
+                const list = trigger.current?.parentElement?.querySelector('[role="dialog"]');
+                (
+                  list?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
+                  list?.querySelector<HTMLButtonElement>('button:enabled')
+                )?.focus();
+              });
+            }}
+          >
+            <small>{org}</small>
+            <span>{team}</span>
+            <ChevronRight size={16} />
+          </Button>
+        ) : variant !== 'default' ? (
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            ref={trigger}
+            className={card ? 'workspace-card' : 'breadcrumb-parent'}
+            data-testid={prefix + '-trigger'}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={collapsed ? label : undefined}
+            onClick={() => setOpen(!open)}
+          >
+            <span aria-hidden="true" className="fr-sr" data-testid={prefix + '-label'}>
+              {label}
+            </span>
+            {card ? (
+              <>
+                <Avatar decorative shape="square" size={32} content={org[0] ?? ''} color="blue" tooltipProps={false} />
+                {!collapsed && (
+                  <>
+                    <span className="workspace-meta">
+                      <span className="workspace-title">{team}</span>
+                      <span className="workspace-sub-row">
+                        <span className="workspace-sub">{org}</span>
+                        <span className="role-mini-badge">
+                          {roleLabel ?? formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}
+                        </span>
                       </span>
-                    ) : null}
-                  </Inline>
-
-                  <Stack gap="1">
-                    {org.allTeamsOption ? (
-                      <Button
-                        variant="rimless"
-                        embedded
-                        type="button"
-                        data-testid={`scope-option-${org.orgId}-all`}
-                        aria-pressed={isOrgSelected && currentTeamId === null}
-                        onClick={() => {
-                          onSelectScope(org.orgId, null);
-                          setOpen(false);
-                        }}
-                        className={[sheet['team'], isOrgSelected && currentTeamId === null && sheet['selected']]
-                          .filter(Boolean)
-                          .join(' ')}
-                      >
-                        <span>
-                          {msg('全部团队')} {isOrgSelected && teamHint?.(null)}
-                        </span>
-                        <span className={sheet['role']}>
-                          {org.orgRoles.length > 0
-                            ? formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')
-                            : msg('跨团队视图')}
-                        </span>
-                      </Button>
-                    ) : null}
-
-                    {org.teams.map((team) => {
-                      const selected = isOrgSelected && currentTeamId === team.teamId;
-                      return (
-                        <Button
-                          variant="rimless"
-                          embedded
-                          key={team.teamId}
-                          type="button"
-                          data-testid={`scope-option-${org.orgId}-${team.teamId}`}
-                          aria-pressed={selected}
-                          onClick={() => {
-                            onSelectScope(org.orgId, team.teamId);
-                            setOpen(false);
-                          }}
-                          className={[sheet['organizationEntry'], selected && sheet['selected']]
-                            .filter(Boolean)
-                            .join(' ')}
-                        >
-                          <span>
-                            {team.name} {isOrgSelected && teamHint?.(team.teamId)}
-                          </span>
-                          <span className={sheet['scopeMeta']}>
-                            {formatRoleListZh(team.roles).split(' · ').map(msg).join(' · ')}
-                          </span>
-                        </Button>
-                      );
-                    })}
-                  </Stack>
-                </div>
-              );
-            })
-          )}
-        </div>
-      ) : null}
+                    </span>
+                    <ChevronsUpDown size={14} />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                {surface === 'admin' && !activeTeam ? org + ' · ' : ''}
+                {team}
+                <ChevronsUpDown size={12} />
+              </>
+            )}
+          </Button>
+        ) : (
+          <Button
+            variant="rimless"
+            embedded
+            type="button"
+            data-testid="scope-switcher-trigger"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={() => setOpen(!open)}
+            className={sheet['scope-switcher-trigger']}
+          >
+            <Layers size={15} aria-hidden="true" />
+            <span data-testid="scope-switcher-label">
+              {activeOrg?.name ?? msg('选择组织')} / {activeTeam ? activeTeam.name : msg('全部团队')}
+            </span>
+            <span className={sheet['label']}>{formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}</span>
+          </Button>
+        )}
+      </Popover>
     </div>
   );
 }

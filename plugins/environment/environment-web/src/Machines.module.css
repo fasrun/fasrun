@@ -1696,13 +1696,6 @@
     overflow: hidden;
     accent-color: var(--fasrun-color-primary);
   }
-  .page :global(.machine-slots) progress::-webkit-progress-bar {
-    background: var(--fasrun-bg-hover);
-  }
-  .page :global(.machine-slots) progress::-webkit-progress-value {
-    background: var(--fasrun-color-primary);
-    border-radius: var(--fasrun-radius-card);
-  }
   .page :global(.machine-executor) {
     background: var(--fasrun-bg-subtle);
     margin-top: 10px;

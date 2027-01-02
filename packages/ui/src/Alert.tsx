@@ -19,7 +19,7 @@ export function Alert({
   return (
     <div
       className={['fr-alert', className].filter(Boolean).join(' ')}
-      style={{ '--alert-icon': base, '--alert-bg': bg, '--alert-border': border, ...style } as CSSProperties}
+      style={{ '--fr-alert-icon': base, '--fr-alert-bg': bg, '--fr-alert-border': border, ...style } as CSSProperties}
       data-tone={tone}
       role={tone === 'danger' ? 'alert' : 'note'}
     >

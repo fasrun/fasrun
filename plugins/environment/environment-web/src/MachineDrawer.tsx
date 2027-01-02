@@ -12,7 +12,7 @@ import {
   Play,
   Info,
   MessageSquare,
-  SlideOverDrawer,
+  Drawer,
   Dialog,
   ArrowLeft,
   Check,
@@ -537,7 +537,9 @@ export function MachineDrawer({
     back(true);
   };
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       title={n.hostname}
       layout="panel"
       size="lg"
@@ -993,6 +995,6 @@ export function MachineDrawer({
           </div>
         </Dialog>
       )}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

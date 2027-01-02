@@ -1,4 +1,4 @@
-import { Button, Input, List, Search, Select, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Input, List, Search, Select, Drawer } from '@fasrun/ui';
 import poolStyles from './ComposerNodes.module.css';
 import { useState, useEffect } from 'react';
 import type { WorkCreateOptions, WorkExecutor, WorkLaunch } from '@fasrun/plugin-orchestration-common';
@@ -207,7 +207,10 @@ function NodePicker({
       />
       {drawer && (
         <div className="wc-pool-drawer" onKeyDown={(e) => e.stopPropagation()}>
-          <SlideOverDrawer
+          <Drawer
+            mask
+            footer={null}
+            size="md"
             title={'执行节点全览（' + nodes.length + ' 台）'}
             subtitle={summary + ' · 点击在线节点即回填第 2 步'}
             layout="panel"
@@ -230,7 +233,7 @@ function NodePicker({
                 完成选择
               </Button>
             </div>
-          </SlideOverDrawer>
+          </Drawer>
         </div>
       )}
       {warning && (

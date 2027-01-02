@@ -1,34 +1,61 @@
 import { createConfig } from '@fasrun/eslint-config';
 
+const overlaySyntax = [
+  {
+    selector: "JSXAttribute[name.name='aria-modal']",
+    message: 'Use the shared @fasrun/ui overlay for modal interactions.',
+  },
+  {
+    selector: "JSXOpeningElement[name.name='dialog']",
+    message: 'Use Dialog, ConfirmDialog or Drawer from @fasrun/ui.',
+  },
+  {
+    selector: "CallExpression[callee.property.name='showModal']",
+    message: 'Open the shared @fasrun/ui overlay through React state.',
+  },
+  {
+    selector: "CallExpression[callee.property.name='createElement'][arguments.0.value='dialog']",
+    message: 'Use @fasrun/ui overlays.',
+  },
+];
+const business = [
+  'apps/*/src/**/*.{ts,tsx,js,jsx}',
+  'plugins/*/*-{web,react,web-module-*}/src/**/*.{ts,tsx,js,jsx}',
+  'packages/frontend-app/src/**/*.{ts,tsx,js,jsx}',
+];
 export default [
   ...createConfig({ tsconfigRootDir: import.meta.dirname }),
   {
-    files: [
-      'apps/*/src/**/*.{ts,tsx}',
-      'plugins/*/*-{web,react,web-module-*}/src/**/*.{ts,tsx}',
-      'packages/frontend-app/src/**/*.{ts,tsx}',
-      'packages/ui/src/**/*.{ts,tsx}',
-    ],
+    files: ['packages/ui/src/**/*.{ts,tsx}'],
     ignores: ['packages/ui/src/components.tsx'],
     rules: {
       'no-alert': 'error',
-      'no-restricted-syntax': [
+      'no-restricted-syntax': ['error', ...overlaySyntax],
+    },
+  },
+  {
+    files: business,
+    rules: {
+      'no-alert': 'error',
+      'no-restricted-imports': [
         'error',
         {
-          selector: "JSXAttribute[name.name='aria-modal']",
-          message: 'Use the shared @fasrun/ui overlay for modal interactions.',
+          paths: [
+            {
+              name: '@fasrun/ui',
+              importNames: ['SlideOverDrawer', 'Modal', 'UserAvatar'],
+              message: 'Use Drawer, Dialog or Avatar.Member from @fasrun/ui.',
+            },
+          ],
         },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        ...overlaySyntax,
         {
-          selector: "JSXOpeningElement[name.name='dialog']",
-          message: 'Use Dialog, ConfirmDialog or SlideOverDrawer from @fasrun/ui.',
-        },
-        {
-          selector: "CallExpression[callee.property.name='showModal']",
-          message: 'Open the shared @fasrun/ui overlay through React state.',
-        },
-        {
-          selector: "CallExpression[callee.property.name='createElement'][arguments.0.value='dialog']",
-          message: 'Use @fasrun/ui overlays.',
+          selector:
+            "JSXAttribute[name.name='role'] :matches(Literal[value=/^(alert)?dialog$/], TemplateElement[value.raw=/^(alert)?dialog$/])",
+          message: 'Use Dialog, Drawer or Popover from @fasrun/ui.',
         },
       ],
     },

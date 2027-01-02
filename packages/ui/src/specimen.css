@@ -1,8 +1,9 @@
-export const SPECIMEN_CSS = `
-.ds-type{font:var(--sample-type)}
-.ds-ramp i,.ds-chips i{background:var(--sample-swatch)}
-.ds-tones strong{color:var(--sample-ink)}
-.ds-scale span{border-radius:var(--sample-radius,var(--fasrun-radius));box-shadow:var(--sample-shadow,none)}
+@layer fasrun.page {
+
+.ds-type{font:var(--fr-sample-type)}
+.ds-ramp i,.ds-chips i{background:var(--fr-sample-swatch)}
+.ds-tones strong{color:var(--fr-sample-ink)}
+.ds-scale span{border-radius:var(--fr-sample-radius,var(--fasrun-radius));box-shadow:var(--fr-sample-shadow,none)}
 .ds-date-invalid{color:var(--fasrun-color-danger-text)}
 .ds-inverse{background:var(--fasrun-color-primary)}
 .ds-sample-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fasrun-space-2)}
@@ -10,7 +11,7 @@ export const SPECIMEN_CSS = `
 .ds-variant{display:grid;min-width:120px}
 .ds-row,.ds-scale,.ds-ramp,.ds-tones{display:grid;gap:12px;align-items:center;margin-top:16px}
 .ds-row{grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
-.ds-row :is(.fr-select,.fr-date-picker){width:100%}
+.ds-row .ds-row-field{width:100%}
 .ds-scale{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
 .ds-ramp{grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:6px}
 .ds-ramp i,.ds-chips i{display:block;box-shadow:inset 0 0 0 1px var(--fasrun-border-subtle);height:32px;border-radius:var(--fasrun-radius)}
@@ -22,4 +23,5 @@ export const SPECIMEN_CSS = `
 .ds-scale+.ds-scale{margin-top:20px}
 .ds-scale:last-child{margin-bottom:12px}
 @media(max-width:740px){.ds-row{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-row>strong{grid-column:1/-1}}
-`;
+
+}

@@ -2,6 +2,10 @@ import { useFasrunLocale } from './locale.js';
 
 export interface ProgressProps {
   value?: number;
+  /** Display a measured quantity in its original units instead of a percentage. */
+  max?: number;
+  'data-risk'?: string;
+  'data-tone'?: string | undefined;
   percent?: number;
   showInfo?: boolean;
   type?: 'line' | 'circle';
@@ -20,6 +24,9 @@ export interface ProgressProps {
 }
 
 export function Progress({
+  max,
+  'data-risk': risk,
+  'data-tone': tone,
   percent: amountProp,
   value = amountProp ?? 0,
   type,
@@ -38,6 +45,20 @@ export function Progress({
   'aria-label': label,
 }: ProgressProps) {
   const locale = useFasrunLocale();
+  if (max !== undefined) {
+    const limit = Number.isFinite(max) && max > 0 ? max : 1;
+    return (
+      <progress
+        className={['fr-quantity', className].filter(Boolean).join(' ')}
+        aria-label={label ?? (locale === 'en' ? 'Progress' : '进度')}
+        max={limit}
+        value={Number.isFinite(value) ? Math.min(limit, Math.max(0, value)) : 0}
+        data-risk={risk}
+        data-tone={tone}
+        style={style}
+      />
+    );
+  }
   const status = inputStatus === 'exception' ? 'failed' : inputStatus;
   const amount = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
   const state = status ?? (amount === 100 ? 'success' : amount === 0 ? 'pending' : 'active');
@@ -53,7 +74,7 @@ export function Progress({
       role="progressbar"
       aria-label={label ?? (locale === 'en' ? 'Progress' : '进度')}
       data-custom-stroke={!!strokeColor || undefined}
-      style={{ '--progress-stroke': strokeColor, ...style } as React.CSSProperties}
+      style={{ '--fr-progress-stroke': strokeColor, ...style } as React.CSSProperties}
       data-position={progressPosition}
       aria-valuemin={0}
       aria-valuemax={100}
@@ -66,7 +87,7 @@ export function Progress({
     >
       {ring ? (
         <svg aria-hidden="true" viewBox="0 0 100 100" fill="none" strokeWidth="7" className="fr-meter-ring">
-          <circle cx="50" cy="50" r="46" stroke="var(--rail)" />
+          <circle cx="50" cy="50" r="46" stroke="var(--fr-quantity-rail)" />
           {pct > 0 && (
             <circle
               cx="50"

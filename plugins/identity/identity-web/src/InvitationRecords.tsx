@@ -161,7 +161,7 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
   );
   const states = links ? { ...labels, pending: '使用中', accepted: '已用完' } : labels;
   return (
-    <Dialog title="邀请记录" size="wide" className="om-records" onClose={onClose}>
+    <Dialog title="邀请记录" size="wide" className="om-records" style={{ width: 1040 }} onClose={onClose}>
       <div className="om-records-team">
         <strong>目标团队</strong>
         <Select aria-label="目标团队" value={team} disabled={!!teamOnly} onValueChange={choose}>

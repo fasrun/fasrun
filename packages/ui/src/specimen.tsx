@@ -1,3 +1,5 @@
+import { SystemBanner } from './components.js';
+import { TablePagination, usePagination } from './TablePagination.js';
 import { Action } from './Action.js';
 import {
   DetailDrawer,
@@ -31,7 +33,7 @@ import { Loading } from './Loading.js';
 import { Input } from './Input.js';
 import { Tag, TAG_COLORS } from './Tag.js';
 import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
-import { AVATAR_COLORS, Avatar, UserAvatar } from './UserAvatar.js';
+import { AVATAR_COLORS, Avatar } from './UserAvatar.js';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Button, Card, CostDisplay, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
@@ -330,12 +332,18 @@ function AlignmentRow({ size }: { size: 'md' | 'lg' }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <Select aria-label={size + ' 工作状态'} value={status} onValueChange={setStatus}>
+      <Select className="ds-row-field" aria-label={size + ' 工作状态'} value={status} onValueChange={setStatus}>
         <option value="all">全部状态</option>
         <option value="open">进行中</option>
         <option value="closed">已完成</option>
       </Select>
-      <DatePicker aria-label={size + ' 日期'} placeholder="选择日期" value={date} onValueChange={setDate} />
+      <DatePicker
+        className="ds-row-field"
+        aria-label={size + ' 日期'}
+        placeholder="选择日期"
+        value={date}
+        onValueChange={setDate}
+      />
       <Button
         variant="primary"
         size={size}
@@ -369,7 +377,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-ramp">
           {[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => (
             <div key={n}>
-              <i style={{ '--sample-swatch': 'var(--fasrun-primitive-brand-' + n + ')' } as CSSProperties} />
+              <i style={{ '--fr-sample-swatch': 'var(--fasrun-primitive-brand-' + n + ')' } as CSSProperties} />
               {n}
               <small>{tokens['--fasrun-primitive-brand-' + n]}</small>
             </div>
@@ -389,7 +397,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
             'color-text-muted': '辅助文本',
           }).map(([key, label]) => (
             <div key={key}>
-              <i style={{ '--sample-swatch': 'var(--fasrun-' + key + ')' } as CSSProperties} />
+              <i style={{ '--fr-sample-swatch': 'var(--fasrun-' + key + ')' } as CSSProperties} />
               {label}
               <small>{tokens['--fasrun-' + key]}</small>
             </div>
@@ -398,7 +406,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-tones">
           {semanticColors.map(([name, label]) => (
             <div key={name}>
-              <strong style={{ '--sample-ink': 'var(--fasrun-color-' + name + '-text)' } as CSSProperties}>
+              <strong style={{ '--fr-sample-ink': 'var(--fasrun-color-' + name + '-text)' } as CSSProperties}>
                 {label}
               </strong>
               <div className="ds-chips">
@@ -414,7 +422,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
                   const token = '--fasrun-color-' + name + suffix;
                   return (
                     <div key={suffix} title={token}>
-                      <i style={{ '--sample-swatch': 'var(' + token + ')' } as CSSProperties} />
+                      <i style={{ '--fr-sample-swatch': 'var(' + token + ')' } as CSSProperties} />
                       {role}
                       <small>{tokens[token]}</small>
                     </div>
@@ -435,14 +443,14 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         </div>
         <div className="ds-scale">
           {['', '-xs', '-sm', '-md', '-lg', '-full'].map((key) => (
-            <span key={key} style={{ '--sample-radius': 'var(--fasrun-radius' + key + ')' } as CSSProperties}>
+            <span key={key} style={{ '--fr-sample-radius': 'var(--fasrun-radius' + key + ')' } as CSSProperties}>
               {key.slice(1) || '默认'} · {tokens['--fasrun-radius' + key]}
             </span>
           ))}
         </div>
         <div className="ds-scale">
           {['xs', 'sm', 'md', 'lg', 'overflow'].map((key) => (
-            <span key={key} style={{ '--sample-shadow': 'var(--fasrun-shadow-' + key + ')' } as CSSProperties}>
+            <span key={key} style={{ '--fr-sample-shadow': 'var(--fasrun-shadow-' + key + ')' } as CSSProperties}>
               shadow-{key}
             </span>
           ))}
@@ -538,24 +546,24 @@ function AvatarSamples() {
   }));
   return (
     <SpecimenCard
-      names={['UserAvatar', 'Avatar', 'Avatar.Group', 'AvatarGroup', 'AvatarIdentity']}
+      names={['Avatar.Member', 'Avatar', 'Avatar.Group', 'AvatarGroup', 'AvatarIdentity']}
       title="成员头像"
       testId="specimen-avatars"
     >
       <div style={{ display: 'grid', gap: 16 }}>
         <div style={row}>
           {people.map((m) => (
-            <UserAvatar key={m.memberId} {...m} />
+            <Avatar.Member key={m.memberId} {...m} />
           ))}
-          <UserAvatar name="" />
+          <Avatar.Member name="" />
           <AvatarIdentity name="林夏" label="团队负责人" />
         </div>
         <div style={row}>
           {(['option', 'compact', 'sidebar', 'member', 'large'] as const).map((size) => (
             <div key={size} style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
-              <UserAvatar size={size} name="" placeholder />
-              <UserAvatar name="简繁" color="blue" size={size} />
-              <UserAvatar name="WW" color="blue" size={size} />
+              <Avatar.Member size={size} name="" placeholder />
+              <Avatar.Member name="简繁" color="blue" size={size} />
+              <Avatar.Member name="WW" color="blue" size={size} />
             </div>
           ))}
         </div>
@@ -690,6 +698,7 @@ function PrimitiveSamples() {
 }
 
 function PatternSamples() {
+  const pagination = usePagination();
   const [detail, openDetail] = useState(false);
   const [query, search] = useState('');
   const rows = [
@@ -709,6 +718,9 @@ function PatternSamples() {
         'PageShell',
         'StatusBadge',
         'PageSkeleton',
+        'TablePagination',
+        'SystemBanner',
+        'PageHeader',
         'DetailDrawer',
         'MetricCard',
         'StatStrip',
@@ -719,6 +731,9 @@ function PatternSamples() {
         'Action.Group',
       ]}
     >
+      <PageHeader title="发布记录" subtitle="查看近期版本与审批进度" />
+      <SystemBanner title="维护提醒">维护期间已提交的任务将继续排队。</SystemBanner>
+      <TablePagination total={86} {...pagination} />
       <Box radius="card" border surface="canvas">
         <PageShell
           title="自动化任务"
@@ -797,7 +812,7 @@ function PatternSamples() {
                       <span
                         key={role}
                         className="ds-type"
-                        style={{ '--sample-type': 'var(--fasrun-type-' + role + ')' } as CSSProperties}
+                        style={{ '--fr-sample-type': 'var(--fasrun-type-' + role + ')' } as CSSProperties}
                       >
                         {role} · 迭代任务 123
                       </span>

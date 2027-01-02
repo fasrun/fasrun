@@ -5,7 +5,7 @@ import {
   useFasrunLocale,
   Button,
   ConfirmDialog,
-  SlideOverDrawer,
+  Drawer,
   Inbox,
   Eye,
   MessageCircleQuestion,
@@ -452,7 +452,9 @@ function Decision({
         )}
       </article>
       {detail && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
           size="preview"
           title={msg('待办详情')}
           testId="home-decision-drawer"
@@ -544,7 +546,7 @@ function Decision({
               </Button>
             </div>
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {confirm && (
         <ConfirmDialog

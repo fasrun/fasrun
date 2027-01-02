@@ -1,6 +1,7 @@
+import { Progress } from '@fasrun/ui';
 import autopilotCss from './Autopilot.module.css';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Dialog, Input, SlideOverDrawer, Tag, Textarea } from '@fasrun/ui';
+import { Alert, Button, Dialog, Input, Drawer, Tag, Textarea } from '@fasrun/ui';
 import { LockKeyhole, GitBranch, ShieldCheck } from 'lucide-react';
 import {
   gain,
@@ -320,7 +321,7 @@ function Ratchet({
         {play && (
           <div className="ar-line">
             回放中 · #{last?.attemptNo}
-            <progress aria-label="回放进度" value={rows.length} max={play.frames.length} />
+            <Progress aria-label="回放进度" value={rows.length} max={play.frames.length} />
           </div>
         )}
       </div>
@@ -440,7 +441,9 @@ function Ratchet({
         </div>
       </div>
       {drawer !== undefined && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
           title={'#' + drawer + ' · 差异与验证日志'}
           size="lg"
           onClose={() => {
@@ -457,7 +460,7 @@ function Ratchet({
           ) : (
             <p role="status">正在加载差异与验证日志…</p>
           )}
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {dialog && (
         <Dialog

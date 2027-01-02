@@ -8,7 +8,7 @@ import type {
   CreateProactiveRulePayload,
 } from '@fasrun/plugin-orchestration-common';
 import { type ReactNode, useId, useState } from 'react';
-import { Button, Dialog, Input, Select, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Dialog, Input, Select, Drawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
 import { degradationLabel, RuleValidationError, type ActionNotice, type Run } from './proactive-shared.js';
@@ -503,7 +503,9 @@ export function AutomationEditor({
       {fields}
     </Dialog>
   ) : (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       title={title}
       layout="panel"
       size="lg"
@@ -512,6 +514,6 @@ export function AutomationEditor({
       onClose={close}
     >
       {fields}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

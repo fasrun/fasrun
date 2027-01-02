@@ -48,8 +48,8 @@ function Counter({
         title={overflow ? String(count) : undefined}
         style={
           {
-            '--badge-fill': swatch(color),
-            '--badge-ink': swatch(color, 'on-fill'),
+            '--fr-badge-fill': swatch(color),
+            '--fr-badge-ink': swatch(color, 'on-fill'),
             ...(offset ? { marginLeft: offset[0], marginTop: offset[1] } : {}),
             ...style,
           } as CSSProperties
@@ -77,7 +77,9 @@ function Ribbon({ children, color = 'blue', count, overflowCount = 99, className
       <span
         className={className}
         title={String(count)}
-        style={{ '--badge-fill': swatch(color), '--badge-ink': swatch(color, 'on-fill'), ...style } as CSSProperties}
+        style={
+          { '--fr-badge-fill': swatch(color), '--fr-badge-ink': swatch(color, 'on-fill'), ...style } as CSSProperties
+        }
       >
         {count > overflowCount ? overflowCount + '+' : count}
       </span>

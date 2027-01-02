@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { List as ListIcon, CheckCircle2, TriangleAlert, CircleX, Info } from 'lucide-react';
 import { Link, type LinkProps } from './Link.js';
-import { Modal } from './components.js';
+import { Dialog } from './components.js';
 import { Empty } from './Primitives.js';
 import { useFasrunLocale } from './locale.js';
 import { LoadingIndicator } from './Loading.js';
@@ -119,9 +119,9 @@ export const Result = Object.assign(ResultView, {
     ...props
   }: ResultProps & { modalTitle: string; open: boolean; onClose: () => void }) =>
     open ? (
-      <Modal title={modalTitle} onClose={onClose}>
+      <Dialog title={modalTitle} onClose={onClose}>
         <ResultView {...props} />
-      </Modal>
+      </Dialog>
     ) : null,
 });
 export interface PercentProps extends Base {
@@ -151,7 +151,7 @@ export function Percent({
       className={['fr-percent', className].filter(Boolean).join(' ')}
       data-effect={effect}
       title={!total ? emptyText : undefined}
-      style={{ height, '--segments-empty-fill': total ? undefined : swatch(emptyColor), ...style } as CSSProperties}
+      style={{ height, '--fr-segments-empty-fill': total ? undefined : swatch(emptyColor), ...style } as CSSProperties}
     >
       {parts.map((d) => {
         const label = d.name + ' ' + d.count + ' (' + Number(((100 * d.count) / total).toFixed(2)) + '%)';
@@ -161,7 +161,7 @@ export function Percent({
             role="img"
             aria-label={label}
             title={tooltip ? label : undefined}
-            style={{ flex: d.count, '--segments-part-fill': swatch(d.color) } as CSSProperties}
+            style={{ flex: d.count, '--fr-segments-part-fill': swatch(d.color) } as CSSProperties}
           />
         );
       })}
@@ -176,7 +176,7 @@ export interface TimelineItemProps extends Base {
 function EventItem({ color = 'blue', label, children, dot, className, style }: TimelineItemProps) {
   return (
     <li className={className} style={style}>
-      <span className="fr-timeline-dot" style={{ '--timeline-dot-ink': swatch(color) } as CSSProperties}>
+      <span className="fr-timeline-dot" style={{ '--fr-timeline-dot-ink': swatch(color) } as CSSProperties}>
         {dot ?? <i />}
       </span>
       <div>

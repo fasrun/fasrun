@@ -6,13 +6,12 @@ import { workTracePath } from '@fasrun/plugin-orchestration-web';
 import {
   MemberSearchOnly,
   Dialog,
-  SlideOverDrawer,
+  Drawer,
   PageToolbar,
   useFasrunLocale,
   FASRUN_EDITION,
   FasrunBrandMark,
   TopProgressBar,
-  ToastStack,
   SystemBanner,
   Badge,
   Button,
@@ -3156,10 +3155,6 @@ function Workspace({
             login={loginWithDraft}
           />
         )}
-        <ToastStack
-          items={shell.toasts}
-          onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
-        />
       </WorkbenchProviders>
     );
   }
@@ -3792,7 +3787,9 @@ function Workspace({
           {!isMobile
             ? sidebar
             : drawerOpen && (
-                <SlideOverDrawer
+                <Drawer
+                  mask
+                  footer={null}
                   title={msg('导航')}
                   size="navigation"
                   layout="panel"
@@ -3800,7 +3797,7 @@ function Workspace({
                   onClose={closeFooterMenu}
                 >
                   {sidebar}
-                </SlideOverDrawer>
+                </Drawer>
               )}
           {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
             <Tooltip
@@ -4297,10 +4294,6 @@ function Workspace({
               }}
             />
           )}
-          <ToastStack
-            items={shell.toasts}
-            onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
-          />
           <CommandPaletteModal
             open={commandPaletteOpen}
             commands={commands}

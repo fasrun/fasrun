@@ -2,7 +2,7 @@ export const LAYOUT_CSS = [
   `.fr-layout{box-sizing:border-box;min-width:0}
 .fr-layout.fr-inline,.fr-layout.fr-stack{display:flex}
 .fr-layout.fr-stack{flex-direction:column}
-.fr-layout.fr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--grid-min)*1px)),1fr))}
+.fr-layout.fr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--fr-grid-min)*1px)),1fr))}
 .fr-layout.fr-bordered{border:1px solid var(--fasrun-border-default)}`,
   ...[0, 1, 2, 3, 4, 5, 6, 8].map(
     (n) =>

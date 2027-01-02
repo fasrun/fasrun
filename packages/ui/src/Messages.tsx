@@ -92,14 +92,21 @@ export const notification = {
   close: notices.close,
   destroy: notices.destroy,
 };
+function showToast(item: ShellToast & { onClose?: () => void }) {
+  const entries = toasts.get();
+  if (entries.has(item.id)) toasts.close(item.id);
+  if (toasts.get().size >= 4) toasts.close(toasts.get().keys().next().value!);
+  return toasts.add(item.id, item);
+}
 function feedback(tone: ShellToast['tone']) {
   return (arg: ToastArgs | string, duration = 3000, closable = false) => {
     const { key, title, ...props } = typeof arg === 'string' ? { title: arg, key: undefined } : arg;
     const id = key ?? 'toast-' + ++counter;
-    return toasts.add(id, { id, tone, message: title, duration, closable, ...props });
+    return showToast({ id, tone, message: title, duration, closable, ...props });
   };
 }
 export const toast = {
+  show: showToast,
   success: feedback('success'),
   info: feedback('info'),
   error: feedback('error'),

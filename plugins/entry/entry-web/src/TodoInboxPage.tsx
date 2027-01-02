@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Check,
   ConfirmDialog,
-  SlideOverDrawer,
+  Drawer,
   Button,
   Textarea,
   Select,
@@ -1467,7 +1467,7 @@ export function TodoInboxPage({
               </article>
             </div>
             {context && (
-              <SlideOverDrawer size="preview" title="工作上下文" onClose={() => setContext(false)}>
+              <Drawer mask footer={null} size="preview" title="工作上下文" onClose={() => setContext(false)}>
                 <section className="ib-block">
                   <strong>{todo.title}</strong>
                   <p>{[todo.repository ?? work?.repository, work?.triggerMemberName].filter(Boolean).join(' · ')}</p>
@@ -1491,7 +1491,7 @@ export function TodoInboxPage({
                     <Button onClick={() => onOpenWork(todo.workId)}>查看工作详情</Button>
                   )}
                 </section>
-              </SlideOverDrawer>
+              </Drawer>
             )}
             {confirm?.id === todo.id && (
               <ConfirmDialog

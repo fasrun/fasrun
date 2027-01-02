@@ -25,9 +25,6 @@
     container-type: inline-size;
     overflow-wrap: anywhere;
     & :global(.fr-form-body) {
-      --fasrun-control-height: 38px;
-      --fasrun-control-radius: 9px;
-      --fasrun-control-font: var(--fasrun-font-size-sm);
       display: flex;
       flex-direction: column;
     }

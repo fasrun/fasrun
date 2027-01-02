@@ -1,4 +1,4 @@
-import { Textarea, SectionCard, Button, Dialog, ConfirmDialog, Loading, SlideOverDrawer } from '@fasrun/ui';
+import { Textarea, SectionCard, Button, Dialog, ConfirmDialog, Loading, Drawer } from '@fasrun/ui';
 import workStyles from './TenantWorks.module.css';
 import { SafeFilterBar } from '@fasrun/frontend-app';
 import { governanceShortcuts } from './config-window.js';
@@ -1208,13 +1208,13 @@ export function TenantWorks({
       </div>
       {triage.dialog}
       {path === '/works/detail' && !work && (
-        <SlideOverDrawer title="工作详情" onClose={() => navigate('/works')}>
+        <Drawer mask footer={null} size="md" title="工作详情" onClose={() => navigate('/works')}>
           {!detailId || !canView || lookup?.id === detailId ? (
             <p role="alert">找不到该工作或无权查看。</p>
           ) : (
             <Loading direction="vertical" size={32} label="正在加载工作详情…" />
           )}
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {work && (
         <div hidden={!!draft?.edit}>

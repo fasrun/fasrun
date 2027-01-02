@@ -1,4 +1,4 @@
-import { DataTable, Alert, Button, Input, Select, SlideOverDrawer, Textarea, Plus } from '@fasrun/ui';
+import { DataTable, Alert, Button, Input, Select, Drawer, Textarea, Plus } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import {
   CreatePlatformReleaseInputSchema,
@@ -203,7 +203,10 @@ export function PlatformReleasesPage({
         {!latest && <p>暂无发布记录</p>}
       </section>
       {open && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          size="md"
+          footer={null}
           title="登记发布候选"
           onClose={() => {
             if (!busy) {
@@ -258,7 +261,7 @@ export function PlatformReleasesPage({
               提交发布候选
             </Button>
           </form>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </div>
   );

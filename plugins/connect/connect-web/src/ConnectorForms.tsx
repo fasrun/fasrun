@@ -4,7 +4,7 @@ import {
   Checkbox,
   Input,
   Select,
-  SlideOverDrawer,
+  Drawer,
   KeyRound,
   RefreshCw,
   Check,
@@ -426,7 +426,7 @@ export function CredentialDrawer({
                       }
                     }}
                   >
-                    <PlatformIcon provider={p} />
+                    <PlatformIcon size={36} provider={p} />
                     <span>
                       <span className="platform-option-title">{platformLabel(p)}</span>
                       <span className="platform-option-desc">{msg(platformDescriptions[p])}</span>
@@ -435,7 +435,7 @@ export function CredentialDrawer({
                 ))}
             </div>
             <div className="platform-pending" data-provider="routeguard">
-              <PlatformIcon provider="routeguard" />
+              <PlatformIcon size={36} provider="routeguard" />
               <span>
                 <strong className="platform-option-title">RouteGuard · {msg('组织级凭据')}</strong>
                 <span className="platform-option-desc">
@@ -678,7 +678,9 @@ export function CredentialDrawer({
     </form>
   );
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       layout="panel"
       size="lg"
       className="cx-drawer"
@@ -689,7 +691,7 @@ export function CredentialDrawer({
       onClose={close}
     >
       {form}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 

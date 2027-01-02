@@ -201,6 +201,8 @@ export function TeamMemberPicker({
       title="添加成员"
       size="wide"
       className="team-picker-dialog"
+      style={{ width: 1024 }}
+      bodyStyle={{ padding: 0 }}
       closeDisabled={busy}
       onClose={onClose}
       footer={

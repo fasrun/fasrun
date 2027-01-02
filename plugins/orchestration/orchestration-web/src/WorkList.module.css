@@ -89,7 +89,6 @@
     margin: 0;
   }
   :global(.wl-header) {
-    --fasrun-page-action-radius: 3px;
     color: var(--fasrun-color-text-secondary);
   }
   :global(.wl-views),
@@ -441,7 +440,7 @@
   :global(.wl-pop),
   :global(.wl-notice) {
     position: fixed;
-    z-index: 55;
+    z-index: var(--fasrun-z-dropdown);
   }
   :global(.wl-notice) {
     bottom: 40px;

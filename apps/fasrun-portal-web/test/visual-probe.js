@@ -30,6 +30,8 @@ async function measure() {
     throw Error(id + ' missing ' + location.pathname + ' ' + document.body.innerText.slice(-120));
   const root = document.querySelector('[data-fasrun-theme-root]');
   check(root.dataset.theme === theme && getComputedStyle(root).colorScheme === theme, 'theme ' + root.dataset.theme);
+  const html = document.documentElement;
+  check(html.dataset.theme === theme && getComputedStyle(html).colorScheme === theme, 'document theme');
   const dark = theme === 'dark';
   const shell = document.querySelector('[data-testid="fasrun-portal-shell"]');
   check(
@@ -140,6 +142,51 @@ async function measure() {
             .join(' | '),
       );
     }
+  if (id === 'ui-specimen-page') {
+    const messages = page().querySelector('[data-testid="specimen-messages"]');
+    const click = async (label, container = messages) => {
+      const button = [...container.querySelectorAll('button,[role="menuitem"]')].find(
+        (el) => el.textContent.trim() === label,
+      );
+      if (!button) throw Error('missing trigger ' + label);
+      button.click();
+      await wait(60);
+    };
+    const time = page().querySelector('[data-testid="specimen-time"] .fr-time input');
+    time.scrollIntoView({ block: 'center' });
+    time.closest('.fr-time').style.overflow = 'hidden';
+    time.focus();
+    await wait(60);
+    const panel = document.querySelector('.fr-time-panel:popover-open');
+    check(panel && Math.abs(panel.offsetWidth - time.closest('.fr-time').offsetWidth) <= 1, 'time panel anchor width');
+    time.blur();
+    await click('表单', page());
+    const form = document.querySelector('.fr-backdrop:popover-open .fr-dialog');
+    form.querySelector('.fr-form-help').style.overflow = 'hidden';
+    form.querySelector('.fr-form-help button').focus();
+    await wait(60);
+    const tip = form.querySelector('[role="tooltip"]:popover-open');
+    check(tip && tip.offsetWidth > 0 && tip.getBoundingClientRect().top >= 0, 'form label popover');
+    form.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait(60);
+    await click('全局提示');
+    await click('成功', document.querySelector('[role="menu"]:popover-open'));
+    await click('气泡卡片');
+    check(document.querySelector('.fr-popover:popover-open'), 'floating popover');
+    await click('版本详情');
+    check(document.querySelector('.fr-backdrop:popover-open [role="dialog"]'), 'modal top layer');
+    const stacks = document.querySelectorAll('[data-testid="toast-stack"]');
+    check(
+      stacks.length === 1 && stacks[0].matches(':popover-open') && stacks[0].textContent.includes('已保存设置'),
+      'single toast top layer',
+    );
+    const toast = stacks[0].firstElementChild;
+    const rect = toast.getBoundingClientRect();
+    check(
+      toast.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+      'toast occluded by dialog',
+    );
+  }
 }
 window.addEventListener('load', async () => {
   try {

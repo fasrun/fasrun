@@ -1,7 +1,7 @@
 import { SpecimenCard } from './SpecimenCard.js';
 import { useState } from 'react';
 import { Pencil, ChevronDown, Trash2 } from 'lucide-react';
-import { Button, ConfirmDialog, Modal } from './components.js';
+import { Button, ConfirmDialog, Dialog } from './components.js';
 import { Filter, type FilterGroup, type FilterField } from './Filter.js';
 import { Input } from './Input.js';
 import { FormLabel } from './FormLabel.js';
@@ -170,7 +170,7 @@ export function ActionSamples() {
       <SpecimenCard names={['Filter']} title="筛选器">
         <Filter fields={fields} value={groups} onValueChange={change} resultCount={0} />
       </SpecimenCard>
-      <SpecimenCard names={['Modal', 'ConfirmDialog', 'Popconfirm']} title="模态对话框与气泡确认">
+      <SpecimenCard names={['Dialog', 'ConfirmDialog', 'Popconfirm']} title="模态对话框与气泡确认">
         <div style={line}>
           {['表单', '查看详情', '信息', '警告', '删除', '最高警示'].map((m) => (
             <Button key={m} onClick={() => show(m)}>
@@ -192,7 +192,7 @@ export function ActionSamples() {
         </div>
       </SpecimenCard>
       {modal === '表单' ? (
-        <Modal
+        <Dialog
           title="重命名"
           onClose={close}
           footer={
@@ -208,11 +208,11 @@ export function ActionSamples() {
             名称
           </FormLabel>
           <Input id="rename" required defaultValue="内容" data-initial-focus="" />
-        </Modal>
+        </Dialog>
       ) : modal === '查看详情' ? (
-        <Modal title={modal} size="large" pagination={{ current: page, total: 20, onChange: setPage }} onClose={close}>
+        <Dialog title={modal} size="large" pagination={{ current: page, total: 20, onChange: setPage }} onClose={close}>
           第 {page} 项
-        </Modal>
+        </Dialog>
       ) : modal ? (
         <ConfirmDialog
           title={modal}

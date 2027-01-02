@@ -3,7 +3,7 @@ import {
   Checkbox,
   Input,
   Loading,
-  UserAvatar,
+  Avatar,
   ArrowRight,
   Button,
   ConfirmDialog,
@@ -19,7 +19,7 @@ import {
   Plus,
   Select,
   Shield,
-  SlideOverDrawer,
+  Drawer,
   Sun,
   Terminal,
   useFasrunLocale,
@@ -290,7 +290,7 @@ export function ProfileCenter(props: Props) {
     <div className="pc-heading">
       <strong>{title}</strong>
       <span className="pc-pill">
-        <UserAvatar decorative name={name} memberId={props.memberId} size="sidebar" />
+        <Avatar.Member decorative name={name} memberId={props.memberId} size="sidebar" />
         <span>
           {name} · {summary}
         </span>
@@ -399,7 +399,7 @@ export function ProfileCenter(props: Props) {
         <>
           <section className="pc-card" data-testid="settings-tab-profile">
             <div className="pc-item fr-setting-row">
-              <UserAvatar decorative name={name} memberId={props.memberId} size="profile" />
+              <Avatar.Member decorative name={name} memberId={props.memberId} size="profile" />
               <div>
                 <b>{name}</b> <span className="pc-blue">{summary}</span>
                 <small>{email}</small>
@@ -937,7 +937,10 @@ export function ProfileCenter(props: Props) {
     </>
   );
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
+      size="md"
       title={title}
       heading={heading}
       fullscreen={full}
@@ -1004,7 +1007,7 @@ export function ProfileCenter(props: Props) {
         </footer>
       )}
       {dialogs}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 

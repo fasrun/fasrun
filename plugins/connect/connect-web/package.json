@@ -4,6 +4,9 @@
   "description": "Connect plugin, web package (C9 External Integrations Health & MCP Pre-Registered Clients)",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "@fasrun/source": "./src/index.ts",

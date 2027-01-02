@@ -951,12 +951,6 @@
       height: 7px;
       accent-color: var(--fasrun-color-success);
     }
-    & :global(.wd-tasks) progress::-webkit-progress-bar {
-      background: var(--wd-subtle);
-    }
-    & :global(.wd-tasks) progress::-webkit-progress-value {
-      background: var(--fasrun-color-success);
-    }
     & :global(.wd-task) input {
       appearance: none;
       width: 13px;
@@ -1920,13 +1914,6 @@
       overflow: hidden;
       accent-color: var(--wd-accent);
     }
-    & :global(.wr-stats) progress::-webkit-progress-bar {
-      background: var(--wd-subtle);
-    }
-    & :global(.wr-stats) progress::-webkit-progress-value {
-      background: var(--wd-accent);
-      border-radius: 6px;
-    }
     & :global(.wr-counts) {
       display: flex;
       flex-wrap: wrap;
@@ -1996,7 +1983,7 @@
       --orch-paper: var(--fasrun-terminal-surface);
       --orch-ink: var(--fasrun-terminal-fg);
       --orch-muted: var(--fasrun-terminal-muted);
-      --fasrun-color-text-secondary: var(--fasrun-terminal-fg);
+      color: var(--fasrun-terminal-fg);
       color-scheme: dark;
     }
     & :global(.wr-panel):has(:global(.wr-output):not(:global(.wr-chat))) :global(.wr-toolbar) {

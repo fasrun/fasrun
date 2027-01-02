@@ -832,12 +832,6 @@
   :global(.wi-heading)[data-full='false'] :global(.wi-actions) {
     align-items: center;
   }
-  :global(.fr-drawer)[data-size='preview'] > header {
-    --fr-drawer-close-top: calc(var(--fr-drawer-header-y) + 1px);
-  }
-  :global(.fr-drawer)[data-size='preview'] > header:has(:global(.wi-ticket)) {
-    --fr-drawer-close-top: calc(var(--fr-drawer-header-y) + 13px);
-  }
   .inspector[data-full='false'] {
     --subtle: var(--fasrun-bg-canvas);
     --orch-accent: var(--fasrun-color-primary-text);

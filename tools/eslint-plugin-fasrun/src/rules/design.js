@@ -17,6 +17,12 @@ export const noDeepUiImport = {
         const path = literal(candidate);
         if (
           typeof path === 'string' &&
+          relative(root, ctx.filename).split(sep)[0] === 'plugins' &&
+          /(?<!\.module)\.css(?:[?#]|$)/i.test(path)
+        )
+          ctx.report({ node, message: '插件样式必须使用 *.module.css' });
+        if (
+          typeof path === 'string' &&
           path.startsWith('@fasrun/ui/') &&
           !exported.includes('.' + path.slice('@fasrun/ui'.length))
         )
@@ -34,9 +40,39 @@ export const noDeepUiImport = {
     };
   },
 };
+// Only the defining UI primitive may bind its runtime data slots.
+const slots = new Map(
+  Object.entries({
+    'packages/ui/src/DatePicker.tsx': ['--fr-date-pointer'],
+    'packages/ui/src/Progress.tsx': ['--fr-progress-stroke'],
+    'packages/ui/src/Content.tsx': ['--fr-segments-empty-fill', '--fr-segments-part-fill', '--fr-timeline-dot-ink'],
+    'packages/ui/src/Tooltip.tsx': ['--fr-tooltip-depth'],
+    'packages/ui/src/Alert.tsx': ['--fr-alert-bg', '--fr-alert-border', '--fr-alert-icon'],
+    'packages/ui/src/Popconfirm.tsx': ['--fr-popconfirm-x', '--fr-popconfirm-y'],
+    'packages/ui/src/layout.tsx': ['--fr-grid-min'],
+    'packages/ui/src/status.tsx': ['--fr-status-bg', '--fr-status-icon', '--fr-status-ink'],
+    'packages/ui/src/Badge.tsx': ['--fr-badge-fill', '--fr-badge-ink'],
+    'packages/ui/src/specimen.tsx': [
+      '--fr-sample-ink',
+      '--fr-sample-radius',
+      '--fr-sample-shadow',
+      '--fr-sample-swatch',
+      '--fr-sample-type',
+    ],
+    'packages/ui/src/UserAvatar.tsx': [
+      '--fr-avatar-dot-fill',
+      '--fr-avatar-fill',
+      '--fr-avatar-font',
+      '--fr-avatar-ink',
+    ],
+    'packages/ui/src/patterns/Page.tsx': ['--fr-status-bg', '--fr-status-icon', '--fr-status-text'],
+    'packages/ui/src/patterns/Detail.tsx': ['--fr-metric-delta'],
+  }),
+);
 const controls = new Map(
   Object.entries({
     button: 'Button',
+    progress: 'Progress',
     input: 'Input',
     textarea: 'Textarea',
     select: 'Select',
@@ -213,7 +249,8 @@ export function designRule(dimension, measure = false) {
           for (const style of properties(propValue(prop))) {
             const name = keyOf(style);
             if (typeof name !== 'string') continue;
-            if (/^--(?:fasrun|fr)-/.test(name)) flag(node, '禁止内联覆写系统变量 ' + name);
+            if (/^--(?:fasrun|fr)-/.test(name) && !slots.get(file)?.includes(name))
+              flag(node, '禁止内联覆写系统变量 ' + name);
             else if (
               visual.has(name.replace(/-([a-z])/g, (_, /** @type {string} */ ch) => ch.toUpperCase())) &&
               !/^var\(--fasrun-[\w-]+\)$/.test(String(literal(propValue(style))).trim())

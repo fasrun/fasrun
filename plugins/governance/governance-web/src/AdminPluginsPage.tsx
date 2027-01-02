@@ -3,7 +3,7 @@ import type { SyncResult } from './PluginSync.js';
 import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
 import type { SecretActions } from './PluginSecretField.js';
 import { useEffect, useState, useMemo } from 'react';
-import { Button, Check, Inbox, ConfirmDialog, Alert, TabBar, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Check, Inbox, ConfirmDialog, Alert, TabBar, Drawer } from '@fasrun/ui';
 import type {
   PluginInstallationRecord as Installation,
   PluginReviewRequestRecord as Review,
@@ -402,10 +402,10 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       )}
       {typeof drawer === 'object' && <PluginConfigDrawer {...props} item={drawer} onClose={close} />}
       {drawer === 'upload' && (
-        <SlideOverDrawer title="上传 / 提交插件申请" onClose={close} closeDisabled={busy} size="detail">
+        <Drawer mask footer={null} title="上传 / 提交插件申请" onClose={close} closeDisabled={busy} size="detail">
           {message}
           {!api ? <p>连接组织后可管理插件。</p> : <PluginUpload submit={submit} busy={busy} />}
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {remove && (
         <ConfirmDialog

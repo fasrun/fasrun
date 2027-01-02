@@ -1,3 +1,4 @@
+import { useFloatingPanel } from './useFloatingPanel.js';
 import { useId, useState, type ReactNode } from 'react';
 import { CircleHelp } from './icons.js';
 import { useFasrunLocale } from './locale.js';
@@ -16,6 +17,7 @@ export function FormLabel({ children, htmlFor, id, required, optional, help }: F
   const locale = useFasrunLocale();
   const tip = useId();
   const [open, setOpen] = useState(false);
+  const { anchor, panel } = useFloatingPanel(open && !!help, 'top');
   const Label = htmlFor ? 'label' : 'span';
   const suffix =
     typeof optional === 'string' ? optional : { 'zh-CN': '（选填）', 'zh-TW': '（選填）', en: '(optional)' }[locale];
@@ -31,7 +33,12 @@ export function FormLabel({ children, htmlFor, id, required, optional, help }: F
         {optional && <span className="fr-form-optional">{suffix}</span>}
       </Label>
       {help && (
-        <span className="fr-form-help" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+        <span
+          ref={anchor}
+          className="fr-form-help"
+          onMouseEnter={() => setOpen(true)}
+          onMouseLeave={() => setOpen(false)}
+        >
           <button
             type="button"
             aria-label={{ 'zh-CN': '查看说明', 'zh-TW': '檢視說明', en: 'Help' }[locale]}
@@ -49,9 +56,11 @@ export function FormLabel({ children, htmlFor, id, required, optional, help }: F
           >
             <CircleHelp size={16} aria-hidden="true" />
           </button>
-          <span id={tip} role="tooltip" hidden={!open}>
-            {help}
-          </span>
+          {open && (
+            <span id={tip} ref={panel} popover="manual" role="tooltip">
+              {help}
+            </span>
+          )}
         </span>
       )}
     </span>

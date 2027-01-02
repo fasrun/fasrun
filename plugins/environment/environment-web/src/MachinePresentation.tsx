@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Server } from '@fasrun/ui';
 import { DEFAULT_CONCURRENCY_LIMITS } from '@fasrun/plugin-environment-common';
@@ -99,7 +100,7 @@ export function Slots({ used, total }: { used: number; total: number }) {
   if (!total) return <span>暂无可用槽位</span>;
   return (
     <div className="machine-slots">
-      <progress aria-label="并发槽位" max={total} value={used} />
+      <Progress aria-label="并发槽位" max={total} value={used} />
       <b>
         {used}/{total}
       </b>

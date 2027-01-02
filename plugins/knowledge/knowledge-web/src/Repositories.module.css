@@ -280,7 +280,6 @@
     min-width: 0;
     flex-wrap: nowrap;
     gap: 8px;
-    --fasrun-control-height: 34px;
     max-width: 100%;
   }
   .page :global(.repo-query) {

@@ -428,6 +428,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
       {modal && (
         <Dialog
           className="org-mail-dialog"
+          style={{ width: 1040 }}
           title="发信服务配置"
           size="wide"
           layout="panel"

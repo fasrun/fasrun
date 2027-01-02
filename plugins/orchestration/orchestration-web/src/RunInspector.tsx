@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import {
   Button,
   Input,
@@ -392,7 +393,7 @@ export function RunBody(
             </dl>
             {usage && prompt != null && completion != null && (
               <>
-                <progress aria-label="Prompt 用量占比" value={prompt} max={prompt + completion || 1} />
+                <Progress aria-label="Prompt 用量占比" value={prompt} max={prompt + completion || 1} />
                 <div
                   className="wr-counts"
                   title={'输入 ' + prompt.toLocaleString() + ' · 输出 ' + completion.toLocaleString() + ' tokens'}

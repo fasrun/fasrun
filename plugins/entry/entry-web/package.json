@@ -4,6 +4,9 @@
   "description": "Entry plugin, web package (B1 Chrome, B2 Workbench Home, B16 Todo Inbox, B17 Notifications, B18 Command Palette & Search, B7 Assistant Placeholder)",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "@fasrun/source": "./src/index.ts",

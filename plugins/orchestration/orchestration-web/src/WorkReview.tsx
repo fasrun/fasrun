@@ -6,7 +6,7 @@ import {
   Tag,
   PullRequestLink,
   Input,
-  UserAvatar,
+  Avatar,
   ExecutionSpinner,
   Select,
   Check,
@@ -64,7 +64,7 @@ export function People({ work, layers, context, review = false }: Props & { revi
       <div>
         {Array.from(people, ([id, person]) => (
           <div className="wi-person" key={id}>
-            <UserAvatar decorative size="sidebar" name={person.name} memberId={person.memberId} />
+            <Avatar.Member decorative size="sidebar" name={person.name} memberId={person.memberId} />
             <div>
               <strong>
                 {person.name}{' '}

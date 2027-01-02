@@ -1,4 +1,4 @@
-import { Select, Input, Checkbox, Button, Textarea, Loading, SlideOverDrawer } from '@fasrun/ui';
+import { Select, Input, Checkbox, Button, Textarea, Loading, Drawer } from '@fasrun/ui';
 import { PluginSync, syncPlugin } from './PluginSync.js';
 import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
@@ -187,7 +187,7 @@ export function PluginConfigDrawer({
     }
   }
   return (
-    <SlideOverDrawer title="配置与权限点" onClose={onClose} closeDisabled={busy} size="detail">
+    <Drawer mask footer={null} title="配置与权限点" onClose={onClose} closeDisabled={busy} size="detail">
       <section className="ext-form">
         <h2>{typeof item.manifest['displayName'] === 'string' ? item.manifest['displayName'] : item.pluginName}</h2>
         <div>
@@ -417,6 +417,6 @@ export function PluginConfigDrawer({
           </Button>
         )}
       </section>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

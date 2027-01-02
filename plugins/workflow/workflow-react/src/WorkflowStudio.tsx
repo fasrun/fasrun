@@ -1,6 +1,6 @@
 import studioCss from './Studio.module.css';
 import { useEffect, useState, useRef } from 'react';
-import { Alert, Button, Dialog, Empty, Input, SlideOverDrawer, TabBar, Tag, Textarea } from '@fasrun/ui';
+import { Alert, Button, Dialog, Empty, Input, Drawer, TabBar, Tag, Textarea } from '@fasrun/ui';
 import {
   ExecutableGraphSchema,
   graphLayers,
@@ -393,7 +393,10 @@ export function WorkflowStudio({ api, teams, teamId, onDirtyChange }: WorkflowSt
             </Dialog>
           )}
           {(dialog === 'run' || dialog === 'debug') && (
-            <SlideOverDrawer
+            <Drawer
+              mask
+              footer={null}
+              size="md"
               title={dialog === 'run' ? '手动试跑 · 已发布 v' + def?.version : '单节点调试 · ' + node?.id}
               onClose={close}
               closeDisabled={busy}
@@ -414,7 +417,7 @@ export function WorkflowStudio({ api, teams, teamId, onDirtyChange }: WorkflowSt
                 </Button>
                 {debug && <WorkflowRunInspector nodes={[]} debugResult={debug} />}
               </div>
-            </SlideOverDrawer>
+            </Drawer>
           )}
         </>
       ) : tab === 'history' ? (

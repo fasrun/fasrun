@@ -2,7 +2,7 @@ import {
   Button,
   Input,
   Dialog,
-  SlideOverDrawer,
+  Drawer,
   TablePagination,
   usePagedRows,
   Copy,
@@ -215,7 +215,9 @@ export function Sheet({
       {content}
     </Dialog>
   ) : (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       {...props}
       size="lg"
       layout="panel"
@@ -229,7 +231,7 @@ export function Sheet({
     >
       {content}
       <footer className="drawer-footer">{footer}</footer>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 export function Source({ title, value }: { title: string; value: string }) {

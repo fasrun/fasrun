@@ -1,6 +1,6 @@
 import { FeishuGroupSettings } from './FeishuGroupSettings.js';
 import { useState } from 'react';
-import { Button, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Drawer } from '@fasrun/ui';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
 import { sourceInfo, sourceReady, type Source } from './ProactiveOverview.js';
 import type { ProactiveNotify, Run } from './proactive-shared.js';
@@ -35,7 +35,7 @@ export function EventSourceDrawer({ api, source, data: { sources, repos }, busy,
     }
   }
   return (
-    <SlideOverDrawer title={'信号详情 · ' + name} size="md" onClose={close} closeDisabled={busy}>
+    <Drawer mask footer={null} title={'信号详情 · ' + name} size="md" onClose={close} closeDisabled={busy}>
       <div className="pw-form">
         <p>复用组织「系统集成」与「账号集成」连接，团队按需接收并配置过滤规则。</p>
         <dl className="pw-detail">
@@ -96,6 +96,6 @@ export function EventSourceDrawer({ api, source, data: { sources, repos }, busy,
           )
         )}
       </div>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

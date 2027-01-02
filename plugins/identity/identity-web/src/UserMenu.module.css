@@ -22,7 +22,7 @@
   }
   .popover {
     position: absolute;
-    z-index: 60;
+    z-index: var(--fasrun-z-dropdown);
     width: 256px;
     max-height: 80dvh;
     overflow-y: auto;

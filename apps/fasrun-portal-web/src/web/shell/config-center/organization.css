@@ -914,13 +914,13 @@
     width: 100%;
     min-width: 0;
   }
-  .om-manager > [data-user-avatar] {
+  .om-manager > .member-field-face {
     position: absolute;
     left: 10px;
     z-index: 1;
     pointer-events: none;
   }
-  .om-manager:has(> [data-user-avatar]) .fr-select-search {
+  .om-manager:has(> .member-field-face) .fr-select-search {
     padding-left: 30px;
   }
   .om-member-roles {
@@ -1125,7 +1125,6 @@
     margin-left: 6px;
   }
   .fr-dialog.om-records {
-    --fasrun-dialog-wide-width: 1040px;
     height: min(900px, calc(100dvh - 40px));
   }
   .om-records-team {
@@ -1482,9 +1481,6 @@
   .audit-team .fr-select {
     width: 100%;
   }
-  [data-theme='dark'] .audit-page {
-    color-scheme: dark;
-  }
   .audit-period {
     width: 125px;
   }
@@ -1674,9 +1670,6 @@
   }
   .audit-meta dt {
     margin-bottom: 5px;
-  }
-  .audit-meta dd [data-user-avatar] {
-    vertical-align: middle;
   }
   .audit-data {
     background: var(--fasrun-bg-surface);

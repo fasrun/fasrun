@@ -12,9 +12,16 @@ import type { useAdminBindings } from './TenantPage.js';
 import type { PortalAuthSession } from '../auth.js';
 import { SafeFilterBar } from '@fasrun/frontend-app';
 import { createFrontendPlugin, createNavItemExtension, createPageExtension } from '@fasrun/frontend-plugin-api';
-import { UiSpecimenPage } from '@fasrun/ui';
+import { useEffect } from 'react';
+import { UiSpecimenPage, type UiSpecimenPageProps } from '@fasrun/ui';
 import { createGovernanceWebPlugin } from '@fasrun/plugin-governance-web';
 import { createConnectWebPlugin } from '@fasrun/plugin-connect-web';
+function SpecimenRoute(props: UiSpecimenPageProps) {
+  useEffect(() => {
+    void import('@fasrun/ui/specimen.css');
+  }, []);
+  return <UiSpecimenPage {...props} />;
+}
 interface ConfigOptions {
   center: ReturnType<typeof configWindow>;
   teamAdmin: boolean;
@@ -165,7 +172,7 @@ export function configCenterPages({
         path: '/specimen',
         title: '组件样张',
         requiredPermissions: [],
-        render: (ctx) => <UiSpecimenPage embedded initialTheme={ctx.theme} />,
+        render: (ctx) => <SpecimenRoute embedded initialTheme={ctx.theme} />,
       }),
     ],
   });

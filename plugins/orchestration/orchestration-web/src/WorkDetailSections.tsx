@@ -1,9 +1,10 @@
+import { Progress } from '@fasrun/ui';
 import {
   Button,
   Checkbox,
   PullRequestLink,
   Input,
-  UserAvatar,
+  Avatar,
   ExecutionSpinner,
   ChevronDown,
   MessageSquare,
@@ -259,7 +260,7 @@ export function SpecContent({
               )}
               {l.reviewers?.map((r, i) => (
                 <small key={i} title={layerNames[l.layer] + '评审人 · ' + (r.approved ? '已确认' : '待确认')}>
-                  <UserAvatar decorative size="sidebar" name={r.name} memberId={r.memberId} /> {r.name}{' '}
+                  <Avatar.Member decorative size="sidebar" name={r.name} memberId={r.memberId} /> {r.name}{' '}
                   {r.approved && l.approvedAt && ' · ' + time(l.approvedAt)}
                 </small>
               ))}
@@ -279,7 +280,7 @@ export function SpecContent({
                   )}
                 </p>
               )}
-              {known && <progress value={done} max={total} aria-label="任务完成进度" />}
+              {known && <Progress value={done} max={total} aria-label="任务完成进度" />}
             </div>
           )}
           {l.content && (
@@ -615,7 +616,7 @@ export function ActivityRecords({
             <article key={e.category + e.key} className={'wi-card' + (e.layer ? ' wi-layer' : '')}>
               <span aria-hidden="true" className="wd-initial" data-role={role}>
                 {role === '成员' || role === '评审人' ? (
-                  <UserAvatar decorative size="sidebar" name={actor} />
+                  <Avatar.Member decorative size="sidebar" name={actor} />
                 ) : (
                   actor[0]
                 )}

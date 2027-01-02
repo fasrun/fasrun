@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Select, Upload, Alert, SlideOverDrawer, Textarea, ConfirmDialog } from '@fasrun/ui';
+import { Button, Select, Upload, Alert, Drawer, Textarea, ConfirmDialog } from '@fasrun/ui';
 import type { ConfigBundleDiff } from '@fasrun/plugin-governance-common';
 export type { ConfigBundleDiff } from '@fasrun/plugin-governance-common';
 import type { ConfigBundleStrategy } from '@fasrun/plugin-governance-common';
@@ -172,7 +172,7 @@ export function ConfigBundlePanel({ api }: { api: BundleApi }) {
       )}
       {!open && error && warning}
       {open && (
-        <SlideOverDrawer title="导入治理配置" size="detail" closeDisabled={busy} onClose={() => show(false)}>
+        <Drawer mask footer={null} title="导入治理配置" size="detail" closeDisabled={busy} onClose={() => show(false)}>
           <div className="pa-form">
             <Alert tone="warning">
               按团队名称匹配，未匹配的条目将跳过。工作流写入草稿，变更的主动工作规则将停用。安全策略变更将进入双人复核队列。
@@ -274,7 +274,7 @@ export function ConfigBundlePanel({ api }: { api: BundleApi }) {
               </ConfirmDialog>
             )}
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </section>
   );

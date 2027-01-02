@@ -1,4 +1,4 @@
-import { Checkbox, Alert, Button, DatePicker, Input, Select, SlideOverDrawer, Switch, Textarea } from '@fasrun/ui';
+import { Checkbox, Alert, Button, DatePicker, Input, Select, Drawer, Switch, Textarea } from '@fasrun/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BACKUP_STALE_THRESHOLD_HOURS,
@@ -123,7 +123,10 @@ function BackupEditor({
     }
   }
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
+      size="md"
       title={drill ? '登记六步恢复演练' : '更新备份巡检状态'}
       onClose={() => {
         if (!busy) onClose();
@@ -191,7 +194,7 @@ function BackupEditor({
           {drill ? '提交演练记录' : '保存巡检状态'}
         </Button>
       </form>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 export function PlatformBackupsPage({

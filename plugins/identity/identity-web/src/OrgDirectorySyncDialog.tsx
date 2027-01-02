@@ -107,6 +107,7 @@ export function OrgDirectorySyncDialog({
     <Dialog
       size="wide"
       className="ods-dialog"
+      style={{ width: 900 }}
       layout="panel"
       title="组织架构数据同步"
       onClose={close}
@@ -368,6 +369,7 @@ export function OrgDirectorySyncDialog({
         {secret && (
           <Dialog
             className="ods-secret"
+            style={{ width: 460 }}
             size="medium"
             title="同步令牌已生成"
             onClose={() => reveal('')}

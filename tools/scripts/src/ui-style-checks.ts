@@ -28,7 +28,9 @@ export function checkUiStyles(
         /^(?:300|450|550|650|700)(?:\s|!|$)/.test(value)
       )
         issue('disallowedWeights', pos, '请使用 400、500 或 600 字重');
-      const background = /^(?:background|background-color|backgroundColor|--toast|AVATAR_COLORS)$/.test(name);
+      const background = /^(?:background|background-color|backgroundColor|--toast|--fr-toast-fill|AVATAR_COLORS)$/.test(
+        name,
+      );
       if (background && ink.test(value))
         issue('invalidBackgroundTokens', pos, name + ' 不可使用文字色作背景，请使用语义底色或调色板 -fill');
       hasPrimary ||= primary.test(value);

@@ -367,15 +367,17 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('[data-user-avatar]'));
       expect(
-        avatars.slice(0, 3).map((e) => [e.style.width, e.style.getPropertyValue('--avatar-font'), e.dataset['shape']]),
+        avatars
+          .slice(0, 3)
+          .map((e) => [e.style.width, e.style.getPropertyValue('--fr-avatar-font'), e.dataset['shape']]),
       ).toEqual([
         ['24px', '8px', 'circle'],
         ['30px', '11px', 'circle'],
         ['32px', '12px', 'circle'],
       ]);
       expect(avatars.map((e) => e.textContent)).toEqual(['远洋', '林夏', '初夏', 'AL', '👩‍💻李', '']);
-      expect(avatars[0]!.style.getPropertyValue('--avatar-fill')).toBe(
-        avatars[1]!.style.getPropertyValue('--avatar-fill'),
+      expect(avatars[0]!.style.getPropertyValue('--fr-avatar-fill')).toBe(
+        avatars[1]!.style.getPropertyValue('--fr-avatar-fill'),
       );
       expect(avatars[0]!.getAttribute('aria-label')).toBe('陈远洋');
       expect(avatars[1]!.getAttribute('aria-hidden')).toBe('true');
@@ -397,7 +399,10 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('.fr-avatar'));
       expect(
-        avatars.map(({ style }) => [style.getPropertyValue('--avatar-fill'), style.getPropertyValue('--avatar-ink')]),
+        avatars.map(({ style }) => [
+          style.getPropertyValue('--fr-avatar-fill'),
+          style.getPropertyValue('--fr-avatar-ink'),
+        ]),
       ).toEqual(
         ['yellow', 'yellow', 'yellow', 'green'].map((color) => [
           'var(--fasrun-palette-' + color + '-fill)',
@@ -1081,9 +1086,9 @@ describe('Shared form controls and feedback', () => {
       for (const tone of ['info', 'success', 'warning', 'danger']) {
         const alert = container.querySelector<HTMLElement>('.fr-alert[data-tone=' + tone + ']')!;
         const token = '--fasrun-color-' + (tone === 'info' ? 'primary' : tone);
-        expect(alert.style.getPropertyValue('--alert-bg')).toBe('var(' + token + '-bg)');
-        expect(alert.style.getPropertyValue('--alert-border')).toBe('var(' + token + '-border)');
-        expect(alert.style.getPropertyValue('--alert-icon')).toBe('var(' + token + ')');
+        expect(alert.style.getPropertyValue('--fr-alert-bg')).toBe('var(' + token + '-bg)');
+        expect(alert.style.getPropertyValue('--fr-alert-border')).toBe('var(' + token + '-border)');
+        expect(alert.style.getPropertyValue('--fr-alert-icon')).toBe('var(' + token + ')');
       }
       expect(container.querySelector('[role=alert]')?.textContent).toBe('危险');
       const bars = Array.from(container.querySelectorAll('[role=progressbar]'));
@@ -1492,6 +1497,18 @@ describe('DS-1 design invariants', () => {
                     </Button>
                   </div>
                 ))}
+                <div data-contrast-sample="">
+                  <Button variant="primary">保存</Button>
+                  <Button variant="primary" disabled>
+                    保存
+                  </Button>
+                  <span />
+                  {(['info', 'success', 'warning', 'danger'] as const).map((tone) => (
+                    <Alert key={tone} tone={tone}>
+                      {tone}
+                    </Alert>
+                  ))}
+                </div>
                 <PageHeader
                   title="设置"
                   subtitle="测试组件"
@@ -1653,10 +1670,39 @@ describe('DS-1 design invariants', () => {
      button.blur();
      return {normal,focused,borders};
    });
+   const ratios=[];
+   const luminance=rgb=>rgb.match(/[0-9.]+/g).slice(0,3).reduce((sum,channel,i)=>{
+     const c=Number(channel)/255;
+     return sum+[0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+   },0);
+   for(const root of document.querySelectorAll('[data-contrast-sample]')){
+     const button=root.querySelector('button');
+     const style=getComputedStyle(button);
+     const chip=root.querySelector('span');
+     const color=prop=>{chip.style.color='var(--fasrun-'+prop+')';return getComputedStyle(chip).color};
+     const check=(label,fg,bg,min=4.5)=>{
+       const x=luminance(fg),y=luminance(bg);
+       ratios.push([root.closest('[data-theme]').dataset.theme+' '+label,(Math.max(x,y)+0.05)/(Math.min(x,y)+0.05),min]);
+     };
+     check('primary',style.color,style.backgroundColor);
+     check('hover',color('color-primary-hover-text'),color('btn-primary-hover'));
+     button.focus();
+     check('focus',style.outlineColor,color('btn-surface'),3);
+     button.blur();
+     const disabled=getComputedStyle(root.querySelector(':disabled'));
+     check('disabled',disabled.color,disabled.backgroundColor);
+     check('selected',color('tab-active'),color('card-bg'));
+     check('error',color('color-danger-text'),color('color-danger-bg'));
+     for (const alert of root.querySelectorAll('.fr-alert')){
+       const bg=getComputedStyle(alert).backgroundColor;
+       check(alert.dataset.tone+' text',getComputedStyle(alert).color,bg);
+       check(alert.dataset.tone+' icon',getComputedStyle(alert.querySelector('svg')).color,bg,3);
+     }
+   }
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({overlay,rows,ghosts,failures,checks,tabShadows,heights,accents,dots,headings,toasts}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({ratios,overlay,rows,ghosts,failures,checks,tabShadows,heights,accents,dots,headings,toasts}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1694,10 +1740,13 @@ describe('DS-1 design invariants', () => {
           accents: string[][];
           dots: string[];
           tabShadows: string[];
+          ratios: [string, number, number][];
           ghosts: { normal: string[]; focused: string[]; borders: string[] }[];
           failures: string[];
           checks: number;
         };
+        expect(result.ratios).toHaveLength(28);
+        for (const [name, ratio, min] of result.ratios) expect(ratio, name).toBeGreaterThanOrEqual(min);
         expect(result.failures).toEqual([]);
         expect(result.checks).toBeGreaterThan(10);
         const rgb = (hex: string) =>

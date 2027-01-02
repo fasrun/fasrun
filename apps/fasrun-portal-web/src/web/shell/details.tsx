@@ -1,4 +1,5 @@
-import { Button, useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
+import { Progress } from '@fasrun/ui';
+import { Button, useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, Drawer } from '@fasrun/ui';
 import type { NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
 import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
@@ -275,7 +276,9 @@ export function NotificationDrawer({
     filterList?.(params.toString());
   }, [filterList, category, alertsOnly]);
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       title={msg('通知中心')}
       size="notifications"
       layout="panel"
@@ -376,7 +379,7 @@ export function NotificationDrawer({
           </Button>
         </footer>
       </div>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }
 
@@ -401,7 +404,10 @@ export function QuotaDrawer({
 }) {
   const msg = messages(useFasrunLocale());
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
+      size="md"
       title={scope ? msg('团队与个人配额') : admin ? `${FASRUN_EDITION} 版订阅` : '团队算力配额'}
       testId="quota-drawer"
       onClose={close}
@@ -412,7 +418,7 @@ export function QuotaDrawer({
             {scope} · {msg('API 月度预算')}
             {percent !== undefined && (
               <p>
-                {msg('已用')} {percent}% <progress aria-label={msg('API 月度预算')} max={100} value={percent} />
+                {msg('已用')} {percent}% <Progress aria-label={msg('API 月度预算')} max={100} value={percent} />
               </p>
             )}
           </article>
@@ -420,7 +426,7 @@ export function QuotaDrawer({
           <article>
             执行节点 · {online} / {total} 在线
             <p>
-              <progress aria-label="在线节点占比" max={total || 1} value={online} />
+              <Progress aria-label="在线节点占比" max={total || 1} value={online} />
             </p>
           </article>
         )}
@@ -440,6 +446,6 @@ export function QuotaDrawer({
           {msg('个人订阅仅记录调用与用量，不折算金额。')}
         </article>
       </div>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

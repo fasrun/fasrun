@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import { Button } from '@fasrun/ui';
 import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 import type { TenantData } from './api/portal-api.js';
@@ -88,7 +89,7 @@ export function RuntimeOverview({
                   {nodes.some(
                     (n) => n.mtlsCertExpiresAt && Date.parse(n.mtlsCertExpiresAt) < Date.now() + 7 * 86400000,
                   ) && '证书即将到期'}
-                  <progress value={online} max={nodes.length || 1} />
+                  <Progress value={online} max={nodes.length || 1} />
                 </Button>
               );
             })}
@@ -111,7 +112,7 @@ export function RuntimeOverview({
                 {teams.find((t) => t.teamId === b.teamId)?.name ?? b.teamId} · ${b.spent.toFixed(2)} / $
                 {b.limit.toFixed(2)}{' '}
                 {b.limit > 0 && b.spent * 100 >= b.limit * threshold && `已达 ${threshold}% 降级阈值`}
-                <progress max={b.limit || 1} value={b.spent} />
+                <Progress max={b.limit || 1} value={b.spent} />
               </Button>
             ))}
           </article>

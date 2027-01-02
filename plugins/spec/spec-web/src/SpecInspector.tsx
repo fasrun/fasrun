@@ -1,16 +1,4 @@
-import {
-  Button,
-  Input,
-  SlideOverDrawer,
-  Copy,
-  FileText,
-  Check,
-  Plus,
-  Eye,
-  ArrowRight,
-  X,
-  AlertTriangle,
-} from '@fasrun/ui';
+import { Button, Input, Drawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
 import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
@@ -234,7 +222,9 @@ export function SpecInspector({
     confirmed: true as const,
   };
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       layout="panel"
       size="lg"
       className="drawer"
@@ -684,6 +674,6 @@ export function SpecInspector({
       {delta && submit && (
         <ConfirmChange delta={delta} submit={submit} cancel={() => setDelta(undefined)} done={close} />
       )}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

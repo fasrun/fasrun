@@ -1,5 +1,5 @@
 import sheet from './MemberManagement.module.css';
-import { Checkbox, Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
+import { Checkbox, Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, Drawer } from '@fasrun/ui';
 import { OrgSyncManual } from './OrgSyncManual.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
@@ -735,7 +735,7 @@ function MemberWorkspace({
         </MemberDirectory>
       )}
       {panel === '成员详情' && person && (
-        <SlideOverDrawer title={panel} onClose={() => open(null)}>
+        <Drawer mask footer={null} size="md" title={panel} onClose={() => open(null)}>
           <div className="mi mi-panel">
             <MemberDetails
               person={person}
@@ -745,7 +745,7 @@ function MemberWorkspace({
               badges={<p>{person.roles.map((r) => roleLabelZh(r.roleCode) + ' · ' + r.scopeName).join('、')}</p>}
             />
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {panel === '新建团队' && admin && (
         <TeamCreateDialog
@@ -807,7 +807,10 @@ function MemberWorkspace({
         </ConfirmDialog>
       )}
       {panel && !['新建团队', '撤销邀请', '邀请成员', '编辑团队', '成员详情'].includes(panel) && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
+          size="md"
           title={panel}
           onClose={() => {
             if (!busy) open(null);
@@ -990,7 +993,7 @@ function MemberWorkspace({
               </footer>
             </form>
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </section>
   );

@@ -34,7 +34,13 @@ export function TeamEditDialog({
   const dirty = name !== team.name || lead !== (team.leadMemberId ?? '');
   const disabled = busy || !name.trim() || !Object.keys(changes).length;
   const avatar = (id: string) => (
-    <Avatar.Member size="option" name={members.find((m) => m.id === id)?.name ?? ''} memberId={id} decorative />
+    <Avatar.Member
+      className="member-field-face"
+      size="option"
+      name={members.find((m) => m.id === id)?.name ?? ''}
+      memberId={id}
+      decorative
+    />
   );
   return (
     <Dialog

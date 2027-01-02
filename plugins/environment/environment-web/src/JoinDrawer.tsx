@@ -14,7 +14,7 @@ import {
   Terminal,
   Users,
   Dialog,
-  SlideOverDrawer,
+  Drawer,
 } from '@fasrun/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
@@ -338,7 +338,10 @@ export function JoinContent({
     <p className="callout-info">当前仅可预览接入计划。</p>
   );
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
+      size="md"
       title="接入一台新机器"
       onClose={close}
       layout="panel"
@@ -619,6 +622,6 @@ export function JoinContent({
         {notice?.text}
       </div>
       {preview && guide && <Guide viaPortal={!!options.controlPlane} url={guide} close={() => setPreview(false)} />}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

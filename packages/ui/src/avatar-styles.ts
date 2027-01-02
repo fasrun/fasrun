@@ -1,11 +1,11 @@
 export const AVATAR_CSS = `
 .fr-avatar,.fr-avatar-rest{border-radius:50%}
 :is(.fr-avatar,.fr-avatar-rest)[data-shape=square]{border-radius:var(--fasrun-radius)}
-.fr-avatar{font-size:var(--avatar-font);color:var(--avatar-ink);background-color:var(--avatar-fill)}
+.fr-avatar{font-size:var(--fr-avatar-font);color:var(--fr-avatar-ink);background-color:var(--fr-avatar-fill)}
 .fr-avatar[data-initials]::before{content:attr(data-initials)}
 .fr-avatar[data-member]{box-shadow:var(--fasrun-shadow-xs)}
 .fr-avatar-rest[data-size=default]{font-size:var(--fasrun-font-size-lg)}
-.fr-avatar-dot{background-color:var(--avatar-dot-fill)}
+.fr-avatar-dot{background-color:var(--fr-avatar-dot-fill)}
 
 .fr-avatar,.fr-avatar-rest{position:relative;display:inline-grid;place-items:center;vertical-align:middle;flex:none;box-sizing:border-box;padding:0;border:0;line-height:1;font-weight:400;font-family:inherit;letter-spacing:0;white-space:nowrap;isolation:isolate}
 .fr-avatar img,.fr-avatar::after{border-radius:inherit}

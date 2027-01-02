@@ -611,7 +611,7 @@
     font-size: var(--fasrun-font-size-sm);
     font-weight: 500;
     box-shadow: var(--fasrun-shadow-md);
-    z-index: 90;
+    z-index: var(--fasrun-z-modal);
     opacity: 0;
     pointer-events: none;
     display: flex;

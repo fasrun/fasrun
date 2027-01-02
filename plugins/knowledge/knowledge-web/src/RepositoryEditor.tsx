@@ -10,7 +10,7 @@ import {
   ConfirmDialog,
   Info,
   Select,
-  SlideOverDrawer,
+  Drawer,
   ShieldCheck,
   useFasrunLocale,
   ProviderLogo,
@@ -252,7 +252,10 @@ export function RepositoryEditor({
   const modeLabel = msg(!item ? '新增仓库' : editing ? '编辑配置' : '仓库详情');
   return (
     <>
-      <SlideOverDrawer
+      <Drawer
+        mask
+        size="md"
+        footer={null}
         title={item ? modeLabel : msg('接入代码仓库')}
         heading={
           <ProviderDrawerHeading
@@ -744,7 +747,7 @@ export function RepositoryEditor({
             </form>
           )}
         </div>
-      </SlideOverDrawer>
+      </Drawer>
       {discard && (
         <ConfirmDialog
           title={msg('存在未保存的仓库设置')}

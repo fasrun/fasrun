@@ -1,17 +1,5 @@
 import sheet from './AdminSecurityPoliciesPage.module.css';
-import {
-  DataTable,
-  Alert,
-  Button,
-  FormLabel,
-  Input,
-  Link,
-  Plus,
-  Select,
-  SlideOverDrawer,
-  TabBar,
-  Textarea,
-} from '@fasrun/ui';
+import { DataTable, Alert, Button, FormLabel, Input, Link, Plus, Select, Drawer, TabBar, Textarea } from '@fasrun/ui';
 import { useState, type FormEvent } from 'react';
 import type { ProposeSecurityPolicyInput, SecurityPolicyCategory as Category } from '@fasrun/plugin-governance-common';
 import type { SecurityPolicyView as Policy, SecurityPolicyProposalView as Proposal } from './types.js';
@@ -303,7 +291,14 @@ function PolicyDrawer({
     }
   }
   return (
-    <SlideOverDrawer title={target ? '提议修订' : '新增策略提议'} size="detail" onClose={close} closeDisabled={busy}>
+    <Drawer
+      mask
+      footer={null}
+      title={target ? '提议修订' : '新增策略提议'}
+      size="detail"
+      onClose={close}
+      closeDisabled={busy}
+    >
       <form className="ext-form" onSubmit={(e) => void submit(e)}>
         {actor && <div>提出人 · {actor}</div>}
         <div className="form-field">
@@ -397,6 +392,6 @@ function PolicyDrawer({
           </Button>
         </div>
       </form>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

@@ -6,7 +6,7 @@ import {
   DataTable,
   Input,
   Dialog,
-  SlideOverDrawer,
+  Drawer,
   ExecutionSpinner,
   ListPageHeader,
   PageCreateAction,
@@ -873,12 +873,23 @@ function SpecsContent({
               </section>
             )}
             {showHistory && !evidence && !hasPending && (
-              <SlideOverDrawer layout="panel" className="drawer" title="漂移记录" onClose={() => setShowHistory(false)}>
+              <Drawer
+                mask
+                footer={null}
+                size="md"
+                layout="panel"
+                className="drawer"
+                title="漂移记录"
+                onClose={() => setShowHistory(false)}
+              >
                 <div className="drawer-body">{panel}</div>
-              </SlideOverDrawer>
+              </Drawer>
             )}
             {evidence && (
-              <SlideOverDrawer
+              <Drawer
+                mask
+                footer={null}
+                size="md"
                 layout="panel"
                 className="drawer"
                 title={evidence.title}
@@ -927,7 +938,7 @@ function SpecsContent({
                     </Button>
                   )}
                 </div>
-              </SlideOverDrawer>
+              </Drawer>
             )}
             <div className="main-card">
               <aside className="tree-pane">

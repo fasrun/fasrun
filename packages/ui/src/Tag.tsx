@@ -2,7 +2,7 @@ import { Tooltip, type TooltipProps } from './Tooltip.js';
 import type { CSSProperties, MouseEventHandler, ReactNode } from 'react';
 import { ChevronDown, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
-import { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
+import { Avatar, type UserAvatarProps } from './UserAvatar.js';
 
 import { FASRUN_PALETTE_COLORS } from './variants.js';
 export const TAG_COLORS = FASRUN_PALETTE_COLORS;
@@ -74,7 +74,7 @@ function TagBody(props: TagProps) {
     return (
       <span {...base} data-invalid={props.invalid || undefined}>
         {props.avatar ? (
-          <UserAvatar {...props.avatar} size="option" decorative />
+          <Avatar.Member {...props.avatar} size="option" decorative />
         ) : (
           props.icon && (
             <span aria-hidden="true" className="fr-tag-icon">

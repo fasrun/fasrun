@@ -444,14 +444,6 @@
   :global(.cx-sha) svg {
     flex: none;
   }
-  :global(.cx-identity) :global(.platform-avatar) {
-    width: 32px;
-    height: 32px;
-    flex: none;
-    border-radius: var(--fasrun-radius);
-    border: 1px solid var(--fasrun-border-default);
-    background: var(--fasrun-bg-canvas);
-  }
   :global(.cx-scope) code {
     font-size: var(--fasrun-font-size-sm);
   }
@@ -594,7 +586,7 @@
   }
   :global(.cx-menu) > div {
     position: fixed;
-    z-index: 45;
+    z-index: var(--fasrun-z-dropdown);
     width: 160px;
     padding: 5px;
     background: var(--fasrun-bg-surface);
@@ -656,10 +648,6 @@
   }
   .workspace :global(.mapping-settings) {
     gap: 16px;
-  }
-  .workspace :global(.fr-drawer):global(.cx-drawer) {
-    --fr-drawer-action-size: 30px;
-    --fr-drawer-action-radius: var(--fasrun-radius);
   }
   :global(.cx-drawer) :global(.c9-form) {
     min-height: 0;
@@ -746,31 +734,9 @@
     border-color: var(--fasrun-color-primary);
     box-shadow: none;
   }
-  :global(.c9) :global(.cx-platforms) :global(.platform-avatar) {
-    width: 36px;
-    height: 36px;
-    border-radius: var(--fasrun-radius);
-    margin: 0;
-  }
   :global(.c9) :global(.cx-platforms) :global(.platform-option-desc) {
     color: var(--fasrun-color-text-muted);
     line-height: 1.45;
-  }
-  [data-theme='light'] :global(.cx-platforms) :global(.platform-avatar):global(.github) {
-    background: var(--fasrun-bg-canvas);
-    border-color: var(--fasrun-border-default);
-  }
-  [data-theme='light'] :global(.cx-platforms) :global(.platform-avatar):global(.jira) {
-    background: var(--fasrun-color-primary-bg);
-    border-color: var(--fasrun-color-primary-bg-hover);
-  }
-  [data-theme='light'] :global(.cx-platforms) :global(.platform-avatar):global(.feishu) {
-    background: var(--fasrun-color-info-bg);
-    border-color: var(--fasrun-color-info-border);
-  }
-  [data-theme='light'] :global(.cx-platforms) :global(.platform-avatar):global(.gitlab) {
-    background: var(--fasrun-palette-orange-bg);
-    border-color: var(--fasrun-color-warning-border);
   }
   .workspace :global(.guide-title) {
     cursor: pointer;
@@ -878,14 +844,6 @@
   .workspace :global(.mapping-heading) {
     border-top: 1px solid var(--fasrun-border-subtle);
     padding-top: 12px;
-  }
-  .workspace :global(.fr-provider-heading) :global(.platform-avatar) {
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--fasrun-border-default);
-  }
-  .workspace :global(.fr-provider-heading) :global(.platform-avatar):global(.github) {
-    background: var(--fasrun-bg-canvas);
   }
   :global(.cx-tabs) {
     padding: 0 var(--fr-drawer-inset, 22px);

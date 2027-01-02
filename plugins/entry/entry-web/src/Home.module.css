@@ -90,7 +90,6 @@
     min-height: 22px;
   }
   :global(.hb-heading) :global(.hb-end) {
-    --fasrun-page-action-radius: 3px;
     gap: 10px;
   }
   :global(.hb-heading) :global(.hb-end) > button[data-fasrun-button-variant='primary'] {
@@ -1324,7 +1323,7 @@
     background: var(--fasrun-color-surface);
     color: var(--fasrun-color-text-primary);
     cursor: default;
-    z-index: 20;
+    z-index: 2;
   }
   :global(.hb-option-panel) :global(.hb-panel-heading),
   .page :global(.hb-option-panel) :global(.hb-panel-footer) {
@@ -1542,17 +1541,6 @@
     border-radius: var(--fasrun-radius-control);
     overflow: hidden;
   }
-  :global(.hb-card-body) progress::-webkit-progress-bar {
-    background: var(--fasrun-border-default, var(--fasrun-color-border));
-  }
-  :global(.hb-card-body) progress::-webkit-progress-value {
-    background: var(--bar-color, var(--fasrun-color-primary));
-    border-radius: var(--fasrun-radius-control);
-  }
-  :global(.hb-card-body) progress::-moz-progress-bar {
-    background: var(--bar-color, var(--fasrun-color-primary));
-    border-radius: var(--fasrun-radius-control);
-  }
   :global(.hb-card-body) :global(.hb-line) small {
     display: block;
     margin-top: 3px;
@@ -1731,12 +1719,6 @@
     width: 54px;
     margin-right: 6px;
     vertical-align: middle;
-  }
-  :global(.hb-card-body) progress[data-tone='warning'] {
-    --bar-color: var(--fasrun-color-warning);
-  }
-  :global(.hb-card-body) progress[data-tone='danger'] {
-    --bar-color: var(--fasrun-color-danger);
   }
   :global(.hb-personal) {
     border-top: 1px solid var(--fasrun-border-default, var(--fasrun-color-border));

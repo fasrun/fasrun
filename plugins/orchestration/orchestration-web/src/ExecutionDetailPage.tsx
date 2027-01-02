@@ -2,7 +2,7 @@ import {
   Button,
   Input,
   Dialog,
-  UserAvatar,
+  Avatar,
   ExecutionSpinner,
   Activity,
   ArrowLeft,
@@ -253,7 +253,7 @@ function Execution({
           <span className="tel-label">执行器与委托人</span>
           <strong className="tel-val">{e.agentDisplayName}</strong>
           <span className="tel-sub">
-            <UserAvatar decorative size="compact" name={e.actingForMemberName} /> 代表 {e.actingForMemberName}
+            <Avatar.Member decorative size="compact" name={e.actingForMemberName} /> 代表 {e.actingForMemberName}
           </span>
         </div>
         <div className="tel-cell">

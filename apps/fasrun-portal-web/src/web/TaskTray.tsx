@@ -2,7 +2,7 @@ import { useMemo, useEffect, useState } from 'react';
 import type { PortalAuthSession } from '../auth.js';
 import { adminApi, workbenchApi } from './api/portal-api.js';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
-import { Alert, Button, Clock, Progress, SlideOverDrawer, Badge, Tag } from '@fasrun/ui';
+import { Alert, Button, Clock, Progress, Drawer, Badge, Tag } from '@fasrun/ui';
 import { LoginRedirect, ScopeChanged } from './api/login.js';
 function accessLost(error: unknown) {
   return (
@@ -106,7 +106,7 @@ export function TaskTray({
         {count > 0 && <Badge count={count} size="small" />}
       </Button>
       {open && (
-        <SlideOverDrawer title="任务进度" size="detail" onClose={() => show(false)}>
+        <Drawer mask footer={null} title="任务进度" size="detail" onClose={() => show(false)}>
           <div className="fr-panel-stack">
             <div className="pa-actions">
               <strong>最近任务 · {count} 项进行中</strong>
@@ -140,7 +140,7 @@ export function TaskTray({
               </section>
             ))}
           </div>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </>
   );

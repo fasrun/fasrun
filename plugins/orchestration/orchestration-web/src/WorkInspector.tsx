@@ -7,7 +7,7 @@ import {
   AlertTriangle,
   MessageSquare,
   Check,
-  SlideOverDrawer,
+  Drawer,
   Terminal,
   X,
   overflowTooltip,
@@ -1224,7 +1224,9 @@ export function WorkInspector({
     </Button>
   ) : null;
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       title={inRun ? '执行详情' : full ? '工作详情' : '工作快览'}
       size={full ? 'detail' : 'preview'}
       layout="panel"
@@ -1800,6 +1802,6 @@ export function WorkInspector({
           </div>
         )}
       </div>
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

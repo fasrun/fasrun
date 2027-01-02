@@ -428,7 +428,6 @@
     margin-bottom: 16px;
   }
   .ext-filters {
-    --fasrun-control-height: 30px;
     flex: 1;
     min-width: 0;
     flex-wrap: wrap;

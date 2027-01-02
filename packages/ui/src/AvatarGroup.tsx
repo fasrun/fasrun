@@ -1,7 +1,7 @@
 import { Tooltip } from './Tooltip.js';
 import { Plus } from './icons.js';
 import { useFasrunLocale } from './locale.js';
-import { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
+import { Avatar, type UserAvatarProps } from './UserAvatar.js';
 
 export function AvatarIdentity({
   label,
@@ -9,7 +9,7 @@ export function AvatarIdentity({
 }: Omit<UserAvatarProps, 'size' | 'decorative'> & { label?: string }) {
   return (
     <span className="fr-avatar-identity">
-      <UserAvatar {...member} decorative />
+      <Avatar.Member {...member} decorative />
       <span>
         <strong>{member.name}</strong>
         {label && <small>{label}</small>}
@@ -50,7 +50,7 @@ export function AvatarGroup({
   return (
     <span className="fr-avatar-group" role="group" aria-label={label ?? people}>
       {visible.map((m) => (
-        <UserAvatar key={m.memberId ?? m.name} {...m} size="sidebar" />
+        <Avatar.Member key={m.memberId ?? m.name} {...m} size="sidebar" />
       ))}
       {remaining > 0 && (
         <Tooltip
@@ -60,7 +60,7 @@ export function AvatarGroup({
           overlayClassName="fr-avatar-menu"
           content={members.slice(visible.length).map((m) => (
             <span className="fr-avatar-member" key={m.memberId ?? m.name}>
-              <UserAvatar {...m} decorative size="option" />
+              <Avatar.Member {...m} decorative size="option" />
               {m.name}
             </span>
           ))}

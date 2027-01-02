@@ -1,3 +1,4 @@
+import { Progress } from '@fasrun/ui';
 import {
   Button,
   Checkbox,
@@ -5,7 +6,7 @@ import {
   PullRequestLink,
   Input,
   WorkDetailLink,
-  SlideOverDrawer,
+  Drawer,
   Dialog,
   Plus,
   Select,
@@ -225,7 +226,7 @@ function MainlineChange({ change, actions }: { change: SpecRepoChangeView; actio
         <code>{changeDir}</code>
       </header>
       <div className="repo-progress">
-        <progress value={doneCount} max={totalCount || 1} aria-label="任务进度" />
+        <Progress value={doneCount} max={totalCount || 1} aria-label="任务进度" />
         已完成 {doneCount} / {totalCount} 项
       </div>
       {tasks.map((task, index) => (
@@ -308,7 +309,9 @@ export function Changes({
         </article>
       ))}
       {item && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
           className="drawer"
           layout="panel"
           size="lg"
@@ -391,7 +394,7 @@ export function Changes({
               关闭
             </Button>
           </footer>
-        </SlideOverDrawer>
+        </Drawer>
       )}
     </section>
   );
@@ -601,7 +604,9 @@ export function Editor({
   const label = spec ? '编辑现行规格' : '新增现行规格';
   const next = useRef(Math.max(0, ...fields.map((f) => Number(f.key.split('.S')[1]) || 0)) + 1);
   return (
-    <SlideOverDrawer
+    <Drawer
+      mask
+      footer={null}
       layout="panel"
       className="drawer"
       size="lg"
@@ -1024,6 +1029,6 @@ export function Editor({
         </Dialog>
       )}
       {delta && <ConfirmChange delta={delta} submit={submit} done={done} cancel={() => setDelta(undefined)} />}
-    </SlideOverDrawer>
+    </Drawer>
   );
 }

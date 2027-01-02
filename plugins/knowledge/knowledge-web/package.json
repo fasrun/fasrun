@@ -4,6 +4,9 @@
   "description": "Knowledge plugin, web package (B9 Knowledge, Process/Spec Templates & Read-Only Fasfile; B10 Repository Settings)",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "@fasrun/source": "./src/index.ts",

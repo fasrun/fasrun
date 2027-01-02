@@ -7,7 +7,7 @@ import {
   Card,
   Alert,
   DateRangePicker,
-  UserAvatar,
+  Avatar,
   Activity,
   User,
   Shield,
@@ -802,7 +802,7 @@ function AuditChainPage({
                         <div>
                           <dt>操作者</dt>
                           <dd>
-                            <UserAvatar name={actor} memberId={row.actorId} size="option" decorative /> {actor}
+                            <Avatar.Member name={actor} memberId={row.actorId} size="option" decorative /> {actor}
                           </dd>
                         </div>
                         <div>

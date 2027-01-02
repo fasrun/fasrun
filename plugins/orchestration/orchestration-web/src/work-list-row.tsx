@@ -1,13 +1,5 @@
 import { workStages } from './work-stages.js';
-import {
-  Button,
-  Tag,
-  UserAvatar,
-  ExecutionSpinner,
-  MessageSquare,
-  formatCostDisplay,
-  WORK_STATUS_META,
-} from '@fasrun/ui';
+import { Button, Tag, Avatar, ExecutionSpinner, MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
 const colors = [
@@ -79,7 +71,7 @@ export function StatusGlyph({ status }: { status: string }) {
 export function Initiator({ name, memberId }: { name: string; memberId?: string | undefined }) {
   return (
     <span className="wl-initiator" title={name}>
-      <UserAvatar decorative size="sidebar" name={name} memberId={memberId} />
+      <Avatar.Member decorative size="sidebar" name={name} memberId={memberId} />
       <span>{name}</span>
     </span>
   );

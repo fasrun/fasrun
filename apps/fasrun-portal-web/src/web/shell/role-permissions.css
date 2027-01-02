@@ -54,7 +54,7 @@
     font-size: var(--fasrun-font-size-2xs);
     line-height: 1.5;
   }
-  [data-theme='light'] .prm-banner > div span {
+  .prm-banner > div span {
     background: var(--fasrun-color-primary-weak);
     color: var(--fasrun-color-primary);
     border-color: var(--fasrun-brand-200);
@@ -139,21 +139,21 @@
     padding: 0 6px;
     white-space: nowrap;
   }
-  [data-theme='light'] .prm-group button[data-granted='false'] {
+  .prm-group button[data-granted='false'] {
     background: var(--fasrun-bg-canvas);
     border-color: var(--fasrun-border-default);
   }
-  [data-theme='light'] .prm-group button[data-granted='false'] code {
+  .prm-group button[data-granted='false'] code {
     color: var(--fasrun-color-text-muted);
   }
-  [data-theme='light'] .prm-group button[data-granted='false'] :is(small, i) {
+  .prm-group button[data-granted='false'] :is(small, i) {
     background: var(--fasrun-bg-subtle);
     border-color: var(--fasrun-border-default);
   }
-  [data-theme='light'] .prm-group button[data-granted='false'] i {
+  .prm-group button[data-granted='false'] i {
     color: var(--fasrun-color-text-muted);
   }
-  [data-theme='light'] .prm-group button[data-granted='false'] :is(small, span > span) {
+  .prm-group button[data-granted='false'] :is(small, span > span) {
     color: var(--fasrun-color-text-muted);
   }
   .prm-group button > span {
@@ -201,7 +201,7 @@
     background: var(--fasrun-color-primary-weak);
     box-shadow: none;
   }
-  [data-theme='dark'] .prm-group button:is(:hover, :focus:not(:focus-visible)) {
+  .prm-group button:is(:hover, :focus:not(:focus-visible)) {
     background: var(--fasrun-brand-50);
     border-color: var(--fasrun-brand-500);
   }

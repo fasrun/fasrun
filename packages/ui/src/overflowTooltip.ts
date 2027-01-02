@@ -1,3 +1,4 @@
+import { showLayer } from './top-layer.js';
 let closeActive: (() => void) | undefined;
 
 // React callback ref. Keep the full accessible text in place and put the visual
@@ -76,7 +77,7 @@ export function overflowTooltip(node: HTMLElement | null) {
       overflow: 'auto',
     });
     document.body.append(tip);
-    tip.showPopover?.();
+    showLayer(tip);
     const center = box.left + box.width / 2;
     const left = Math.max(12, Math.min(center - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 12));
     const above = box.top >= tip.offsetHeight + 21 || box.top > innerHeight - box.bottom;

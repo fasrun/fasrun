@@ -1,5 +1,5 @@
 import connectorsCss from './Connectors.module.css';
-import { Button, Plus, Plug, ShieldCheck, SlideOverDrawer, ConfirmDialog } from '@fasrun/ui';
+import { Button, Plus, Plug, ShieldCheck, Drawer, ConfirmDialog } from '@fasrun/ui';
 import { useState } from 'react';
 import { useManagementPage, type PageProps } from './management-page.js';
 import { ClientForm, groups } from './ConnectorForms.js';
@@ -94,7 +94,7 @@ function AccessWorkspace(props: OpenAccessProps) {
                   className={'connector-card' + (c.enabled ? '' : ' disabled-card')}
                 >
                   <div className="connector-main">
-                    <PlatformIcon provider={c.enabled ? 'mcp' : 'mcp-disabled'} />
+                    <PlatformIcon size={42} provider={c.enabled ? 'mcp' : 'mcp-disabled'} />
                     <div className="connector-info">
                       <div className="connector-row-1">
                         <span className="connector-name">{c.name}</span>
@@ -142,7 +142,10 @@ function AccessWorkspace(props: OpenAccessProps) {
         </div>
       </div>
       {overlay === 'client' && (
-        <SlideOverDrawer
+        <Drawer
+          mask
+          footer={null}
+          size="md"
           testId="c9-client-drawer"
           title={msg('预登记 MCP 客户端')}
           subtitle={msg('加入白名单后，客户端方可按最小权限申请短时令牌。')}
@@ -168,7 +171,7 @@ function AccessWorkspace(props: OpenAccessProps) {
               }, msg('客户端已登记'))
             }
           />
-        </SlideOverDrawer>
+        </Drawer>
       )}
       {client && (
         <ConfirmDialog

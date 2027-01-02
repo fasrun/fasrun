@@ -347,7 +347,6 @@
     color: var(--fasrun-color-warning);
   }
   .fr-dialog.ods-dialog {
-    --fasrun-dialog-wide-width: 900px;
     height: min(730px, calc(100dvh - 48px));
   }
   .ods-dialog > .fr-overlay-content {
@@ -589,9 +588,6 @@
     border-color: color-mix(in srgb, currentColor 35%, transparent);
     font-size: 13px;
     line-height: 1.5;
-  }
-  .fr-dialog.ods-secret {
-    --fasrun-dialog-medium-width: 460px;
   }
   .ods-copy {
     gap: 0;
@@ -963,20 +959,17 @@
     font-size: 14px;
     font-weight: 400;
   }
-  .edit-team-lead > [data-user-avatar] {
+  .edit-team-lead > .member-field-face {
     position: absolute;
     z-index: 1;
     inset: 50% auto auto 10px;
     transform: translateY(-50%);
     pointer-events: none;
   }
-  .edit-team-lead:has(> [data-user-avatar]) input {
+  .edit-team-lead:has(> .member-field-face) input {
     padding-left: 34px;
   }
 
-  .fr-dialog.org-mail-dialog {
-    --fasrun-dialog-wide-width: 1040px;
-  }
   .org-mail-dialog * {
     box-sizing: border-box;
   }
@@ -1633,12 +1626,6 @@
     }
   }
 
-  .fr-dialog.om-invite {
-    --fasrun-dialog-medium-width: 650px;
-  }
-  .fr-dialog.om-receipts {
-    --fasrun-dialog-medium-width: 500px;
-  }
   :is(.om-invite, .om-receipts) .fr-overlay-content strong {
     font: var(--fasrun-type-label);
   }

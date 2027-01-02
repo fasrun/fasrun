@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { it, expect, vi, afterEach } from 'vitest';
 import {
   Dialog,
+  Drawer,
+  Progress,
   ConfirmDialog,
   Input,
   InputNumber,
@@ -369,4 +371,31 @@ it.each([
   );
   for (const label of labels) expect(el.textContent).toContain(label);
   expect(el.querySelector('[role=alert] button')?.textContent).toBe('重试');
+});
+
+it('keeps the root theme on html and renders plugin drawers outside containment', () => {
+  const html = document.documentElement;
+  const previous = [html.dataset.theme, html.style.colorScheme];
+  const node = mount(
+    <FasrunConfigProvider theme="dark">
+      <FasrunConfigProvider theme="light">
+        <span>Light sample</span>
+      </FasrunConfigProvider>
+      <PluginBoundary pluginId="sample" pluginName="Sample">
+        <Drawer title="Details" mask layout="panel" size="lg" fullscreen footer={null} actions={<Button>Save</Button>}>
+          <Progress value={3} max={5} aria-label="Tasks" />
+        </Drawer>
+      </PluginBoundary>
+    </FasrunConfigProvider>,
+  );
+  expect([html.dataset.theme, html.style.colorScheme]).toEqual(['dark', 'dark']);
+  const drawer = node.querySelector('[role="dialog"]')!;
+  expect(drawer.closest('[data-fasrun-plugin-boundary]')).toBeNull();
+  expect(drawer.hasAttribute('data-fullscreen')).toBe(true);
+  expect(drawer.textContent).toContain('Save');
+  expect(drawer.querySelector('footer')).toBeNull();
+  const meter = drawer.querySelector('progress')!;
+  expect([meter.value, meter.max, meter.getAttribute('aria-label')]).toEqual([3, 5, 'Tasks']);
+  cleanup.pop()!();
+  expect([html.dataset.theme, html.style.colorScheme]).toEqual(previous);
 });

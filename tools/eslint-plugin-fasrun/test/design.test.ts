@@ -1,5 +1,6 @@
 import tseslint from 'typescript-eslint';
-import { Linter } from 'eslint';
+import { resolve } from 'node:path';
+import { ESLint, Linter } from 'eslint';
 import { it, expect } from 'vitest';
 import plugin from '../src/index.js';
 
@@ -34,7 +35,7 @@ it('blocks JSX style tags but not identifiers or attributes', () => {
   expect(lint('<style>{css}</style>')).toEqual(['fasrun/no-inline-style-tag']);
   expect(lint('<Style style={{width:1}}/>')).toEqual([]);
 });
-it.each(['button', 'input', 'select', 'textarea', 'table'])('rejects raw %s in a new file', (name) => {
+it.each(['button', 'input', 'select', 'textarea', 'table', 'progress'])('rejects raw %s in a new file', (name) => {
   expect(lint('<' + name + '/>')).toEqual(['fasrun/no-raw-html-control']);
 });
 it('exempts only demonstrably hidden file pickers', () => {
@@ -121,7 +122,7 @@ it.each([
 it.each(['React.createElement', '(0, runtime.jsx)', 'createElement', 'jsx', 'jsxs', '_jsx', 'React["createElement"]'])(
   'checks factory %s',
   (factory) => {
-    for (const tag of ['button', 'input', 'select', 'textarea', 'table', 'dialog', 'style']) {
+    for (const tag of ['button', 'input', 'select', 'textarea', 'table', 'progress', 'dialog', 'style']) {
       expect(lint(factory + '("' + tag + '",{})')).toEqual([
         tag === 'style' ? 'fasrun/no-inline-style-tag' : 'fasrun/no-raw-html-control',
       ]);
@@ -156,3 +157,18 @@ it('resolves computed UI imports and rejects unknown subpaths', () => {
     expect(lint(code)).toEqual(['fasrun/no-deep-ui-import']);
   expect(lint('import("@fasrun/ui/"+"patterns")')).toEqual([]);
 });
+
+it('enforces the business overlay and avatar contract through the root ESLint config', async () => {
+  const cwd = resolve(import.meta.dirname, '../../..');
+  const eslint = new ESLint({ cwd });
+  const [report] = await eslint.lintText(
+    `import {Modal as Legacy, SlideOverDrawer, UserAvatar, Avatar} from '@fasrun/ui';
+  import './bad.css'; import './good.module.css';
+  export const example=<><div role="dialog"/><div role={'alertdialog'}/><Avatar.Member name="A"/></>;`,
+    { filePath: 'plugins/identity/identity-web/src/ScopeSwitcher.tsx' },
+  );
+  const ids = report?.messages.map((m) => m.ruleId) ?? [];
+  expect(ids.filter((id) => id === 'no-restricted-imports')).toHaveLength(3);
+  expect(ids.filter((id) => id === 'no-restricted-syntax')).toHaveLength(2);
+  expect(ids.filter((id) => id === 'fasrun/no-deep-ui-import')).toHaveLength(1);
+}, 30000);
