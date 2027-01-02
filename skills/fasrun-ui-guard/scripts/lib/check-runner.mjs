@@ -172,8 +172,8 @@ function commands(tier, paths) {
       '@fasrun/eslint-*',
       'test',
     ];
-    run['Visual Regression'] = ['pnpm', 'test:visual-regression'];
   } else run['Unit Test'] = ['pnpm', '--filter', '@fasrun/ui', 'test'];
+  run['Visual Regression'] = ['pnpm', 'test:visual-regression'];
   return run;
 }
 

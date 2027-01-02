@@ -158,6 +158,12 @@ it.each(['packages/ui/src/token-source.ts', 'skills/fasrun-ui-guard/scripts/audi
     expect(data.checks.some((c) => c.status === 'NOT_RUN')).toBe(false);
   },
 );
+it('requires Visual Regression in the D2 plan even when the toolchain is unavailable', () => {
+  const { run } = fixture();
+  const data = run(2, '--tier', 'd2');
+  expect(data.effectiveTier).toBe('d2');
+  expect(data.checks).toContainEqual({ name: 'Visual Regression', required: true, status: 'BLOCKED' });
+});
 it('#24 compares identical evidence and reports a repaired baseline as RESOLVED', () => {
   const { write, run } = fixture(bad);
   write(page, bad + '/*unchanged issue*/');

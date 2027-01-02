@@ -6,7 +6,7 @@
 // TC-PLATFORM-055 — R-platform-018.S2: workspace packages use the new names.
 // TC-PLATFORM-056 — R-platform-018.S3: README and CONTRIBUTING follow the brand rules.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -16,7 +16,9 @@ import { validateRepoConfig } from './repo-config.js';
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), 'utf8');
 const trackedFiles = () =>
-  execFileSync('git', ['ls-files'], { cwd: REPO_ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  execFileSync('git', ['ls-files', '-z'], { cwd: REPO_ROOT, encoding: 'utf8' })
+    .split('\0')
+    .filter((path) => path && lstatSync(join(REPO_ROOT, path)).isFile());
 
 const ENTITY_SENTENCE =
   '帆驭 (Fasrun) 是一套 Spec 驱动的面向软件交付团队的 AI Agent 控制平面与运行时基础设施。它通过 Fasfile 将企业治理公理与安全约束（Guardrails）代码化，为自主 Agent 提供确定性执行保障。';
