@@ -151,6 +151,9 @@ function Face({
   const interactive = !!onClick;
   const Root = interactive ? 'button' : 'span';
   const hidden = member && (member.decorative || !label);
+  // Sidebar buttons already include the full accessible name. Paint their
+  // decorative initials separately from the button's text label.
+  const decorativeInitials = member?.decorative && member.size === 'sidebar' && !isIcon && !showPhoto && !placeholder;
   const face = (
     <Root
       {...(interactive ? { type: 'button' as const, onClick } : { role: hidden ? undefined : 'img' })}
@@ -163,17 +166,20 @@ function Face({
       data-bordered={bordered || undefined}
       data-shadow={(shadow && !isIcon && !member) || undefined}
       className={['fr-avatar', className].filter(Boolean).join(' ')}
-      style={{
-        width: diameter,
-        height: diameter,
-        borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
-        fontSize,
-        boxShadow: member ? 'var(--fasrun-shadow-xs)' : undefined,
-        color: resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
-        backgroundColor:
-          placeholder || showPhoto ? 'transparent' : resolvedColor ? swatch(resolvedColor) : 'var(--fr-avatar-muted)',
-        ...style,
-      }}
+      data-shape={shape}
+      data-initials={decorativeInitials ? text : undefined}
+      data-member={member ? true : undefined}
+      style={
+        {
+          width: diameter,
+          height: diameter,
+          '--fr-avatar-font': fontSize + 'px',
+          '--fr-avatar-ink': resolvedColor ? swatch(resolvedColor, 'on-fill') : 'var(--fasrun-color-text-secondary)',
+          '--fr-avatar-fill':
+            placeholder || showPhoto ? 'transparent' : resolvedColor ? swatch(resolvedColor) : 'var(--fr-avatar-muted)',
+          ...style,
+        } as CSSProperties
+      }
     >
       {placeholder ? null : showPhoto ? (
         <img
@@ -199,11 +205,15 @@ function Face({
         ) : (
           icon
         )
-      ) : (
+      ) : decorativeInitials ? null : (
         text
       )}
       {subscript && (
-        <span className="fr-avatar-dot" aria-hidden="true" style={{ backgroundColor: swatch(subscript) }} />
+        <span
+          className="fr-avatar-dot"
+          aria-hidden="true"
+          style={{ '--fr-dot-fill': swatch(subscript) } as CSSProperties}
+        />
       )}
     </Root>
   );
@@ -259,11 +269,9 @@ function Group({
             className="fr-avatar-rest"
             tabIndex={0}
             data-bordered={bordered || undefined}
-            style={{
-              width: typeof size === 'number' ? size : avatarSizes[size],
-              fontSize: size === 'default' ? 'var(--fasrun-font-size-lg)' : undefined,
-              borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
-            }}
+            data-shape={shape}
+            data-size={size}
+            style={{ width: typeof size === 'number' ? size : avatarSizes[size] }}
           >
             {'+' + more}
           </span>,

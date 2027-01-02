@@ -11,10 +11,7 @@ export const DATE_PICKER_CSS = `
   font-variant-numeric:tabular-nums;
 }
 .fr-date-picker[data-range=true]{width:280px}
-.fr-date-picker[data-open=true],.fr-date-picker.field-frame:focus-within{
-  border-color:var(--fasrun-border-focus)!important;
-  box-shadow:var(--fasrun-focus-ring)!important;
-}
+
 .fr-date-picker:has(>input:disabled){opacity:var(--fasrun-opacity-disabled);cursor:not-allowed}
 .fr-date-picker.field-frame>input {
   flex:1; min-width:0; width:0; height:100%; border:0; border-radius:0;
@@ -60,8 +57,8 @@ export const DATE_PICKER_CSS = `
 .fr-date-grid button:disabled span{color:inherit;box-shadow:none;background:none}
 .fr-date-live{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
 .fr-date-picker.field-frame:not(:has(input:disabled)):hover{border-color:var(--fasrun-border-hover)}
-.fr-date-picker.field-frame:is([data-invalid=true],:has(input[aria-invalid=true])){border-color:var(--fasrun-color-danger)!important}
-.fr-date-picker[data-invalid=true]:focus-within{box-shadow:var(--fasrun-focus-ring-danger)!important}
+
+
 .fr-date-picker.field-frame:has(input:disabled){background:var(--fasrun-bg-subtle);opacity:var(--fasrun-opacity-disabled)}
 .fr-date-picker .fr-date-clear{visibility:hidden;color:var(--date-muted)}
 .fr-date-picker:is(:hover,:focus-within,[data-open=true]) .fr-date-clear{visibility:visible}
@@ -86,4 +83,13 @@ export const DATE_PICKER_CSS = `
 .fr-date-clock .fr-time-columns button{display:block;width:100%;height:var(--fasrun-control-height-md)}
 @media(max-width:710px){.fr-date-body:has(.fr-date-presets){flex-wrap:wrap}.fr-date-presets{flex:0 0 100%;flex-direction:row}.fr-date-presets button{white-space:nowrap}}
 @media(max-width:460px){.fr-date-body:has(.fr-date-clock){flex-direction:column}.fr-date-clock .fr-time-columns>span{max-height:110px}.fr-date-clock .fr-date-heading{height:30px}}
+`;
+
+export const DATE_GUARDS = `
+.fr-date-picker[data-open=true],.fr-date-picker.field-frame:focus-within{
+  border-color:var(--fasrun-border-focus);
+  box-shadow:var(--fasrun-focus-ring);
+}
+.fr-date-picker.field-frame:is([data-invalid=true],:has(input[aria-invalid=true])){border-color:var(--fasrun-color-danger)}
+.fr-date-picker[data-invalid=true]:focus-within{box-shadow:var(--fasrun-focus-ring-danger)}
 `;

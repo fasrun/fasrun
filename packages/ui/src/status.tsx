@@ -1,6 +1,6 @@
 // Two-layer status badges: 16 Work Statuses + 6 Execution Statuses (SF-7 T001, D-1, 1.3 状态 & 3.6 界面).
 import { FASRUN_TONE_META } from './variants.js';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   Ban,
   CheckCircle2,
@@ -340,8 +340,8 @@ export function ExecutionSpinner({
   );
 }
 
-function renderStatusIcon(iconName: string, color: string): ReactNode {
-  const props = { size: 14, style: { color }, 'aria-hidden': true as const };
+function renderStatusIcon(iconName: string): ReactNode {
+  const props = { size: 14, 'aria-hidden': true as const };
   switch (iconName) {
     case 'inbox':
       return <Inbox {...props} />;
@@ -352,7 +352,7 @@ function renderStatusIcon(iconName: string, color: string): ReactNode {
     case 'git-pull-request':
       return <GitPullRequest {...props} />;
     case 'loader-2':
-      return <ExecutionSpinner size={14} color={color} />;
+      return <ExecutionSpinner size={14} />;
     case 'shield-check':
       return <ShieldCheck {...props} />;
     case 'eye':
@@ -396,19 +396,12 @@ export function WorkStatusBadge({ status, showPrimaryAction = false }: WorkStatu
       data-fasrun-status={status}
       data-fasrun-tone={meta.tone}
       data-fasrun-icon={meta.iconName}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
-        padding: '2px 10px',
-        borderRadius: 'var(--fasrun-radius-full)',
-        fontSize: '12px',
-        fontWeight: 600,
-        color: colors.fg,
-        backgroundColor: colors.bg,
-      }}
+      className="fr-run-status"
+      style={
+        { '--fr-status-ink': colors.fg, '--fr-status-bg': colors.bg, '--fr-status-icon': colors.icon } as CSSProperties
+      }
     >
-      {renderStatusIcon(meta.iconName, colors.icon)}
+      {renderStatusIcon(meta.iconName)}
       <span>{meta.label}</span>
       {showPrimaryAction && meta.primaryActionLabel ? (
         <span data-fasrun-primary-action={meta.primaryActionLabel}>· {meta.primaryActionLabel}</span>
@@ -432,19 +425,12 @@ export function ExecutionStatusBadge({ status, showPrimaryAction = false }: Exec
       data-fasrun-tone={meta.tone}
       data-fasrun-icon={meta.iconName}
       data-fasrun-allow-retry={String(meta.allowRetry)}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
-        padding: '2px 10px',
-        borderRadius: 'var(--fasrun-radius-full)',
-        fontSize: '12px',
-        fontWeight: 600,
-        color: colors.fg,
-        backgroundColor: colors.bg,
-      }}
+      className="fr-run-status"
+      style={
+        { '--fr-status-ink': colors.fg, '--fr-status-bg': colors.bg, '--fr-status-icon': colors.icon } as CSSProperties
+      }
     >
-      {renderStatusIcon(meta.iconName, colors.icon)}
+      {renderStatusIcon(meta.iconName)}
       <span>{meta.label}</span>
       {showPrimaryAction && meta.primaryActionLabel ? (
         <span data-fasrun-primary-action={meta.primaryActionLabel}>· {meta.primaryActionLabel}</span>

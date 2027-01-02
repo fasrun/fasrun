@@ -30,7 +30,7 @@
   :global(.hb-end) {
     margin-left: auto;
   }
-  .page button {
+  .page button[data-embedded] {
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -47,8 +47,8 @@
     background: var(--fasrun-color-surface);
     color: inherit;
   }
-  .page button:hover,
-  .page button[aria-pressed='true'] {
+  .page button[data-embedded]:hover,
+  .page button[data-embedded][aria-pressed='true'] {
     background: var(--fasrun-color-primary-bg);
     color: var(--fasrun-color-primary-text);
     border-color: var(--fasrun-color-info-border, var(--fasrun-color-primary));
@@ -411,6 +411,14 @@
     font-weight: 600;
     background: color-mix(in srgb, var(--lane-color) 11%, var(--fasrun-color-surface));
     color: var(--lane-color);
+  }
+  :global(.hb-lane)[data-tone='warning'] :global(.hb-tag) {
+    color: var(--fasrun-color-warning-text);
+    background: var(--fasrun-color-warning-bg);
+  }
+  :global(.hb-lane)[data-tone='danger'] :global(.hb-tag) {
+    color: var(--fasrun-color-danger-text);
+    background: var(--fasrun-color-danger-bg);
   }
   :global(.hb-lane)[data-tone='review'] :global(.hb-tag) {
     background: color-mix(in srgb, var(--fasrun-color-discovery-text) 10%, var(--fasrun-color-surface));

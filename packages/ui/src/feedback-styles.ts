@@ -12,6 +12,7 @@ export const FEEDBACK_CSS = `
 }
 .fr-meter:is([data-status=success],[data-color=green]){color:var(--fasrun-color-success)}
 .fr-meter[data-status=failed]{color:var(--fasrun-color-danger)}
+.fr-meter[data-shape][data-custom-stroke]{color:var(--fr-stroke)}
 .fr-meter-rail,.fr-meter-rail>span{display:block;height:6px;border-radius:999px}
 .fr-meter-rail{flex:1;background:var(--rail)}
 .fr-meter-rail>span{background:currentColor;height:100%}

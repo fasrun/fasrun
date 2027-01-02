@@ -50,3 +50,12 @@
 - 静态配置写入 `configSchema`，由 `/admin/plugins` 抽屉管理。密钥必须声明 `type: "secret"`，仅通过 `secretRef` 使用。
 - 所有出站域名必须在 `permissions.outboundDomains` 声明，前端外链、资源与 API 来源还须在 `externalOrigins` 声明完整 HTTPS 来源，如 `["https://assets.example.org"]`。禁止把密钥放在 URL 中。
 - 提交前运行 `fasrun plugin test`，确认 `dist/contract-test-report.json` 全项通过。纯后端项目的 `uiOrderChecks` 为 `not_applicable`。
+
+## UI 接入与发布检查
+
+官方与第三方前端插件共同遵循 [Fasrun 设计系统与官方/第三方插件 UI 接入契约](./design-system-and-plugin-ui-contract.md)。发布前逐项核对。
+
+- [ ] 使用公开入口与共享组件，第三方插件由宿主通过 `PluginBoundary` 渲染。
+- [ ] CSS Modules 进入 `fasrun.page` 层，构建结果保留静态导入与对应文件。
+- [ ] `pnpm check:design-tokens`、`pnpm lint:styles` 和 `pnpm lint` 均通过，无新增豁免。
+- [ ] 构建后运行 `pnpm test` 和 `pnpm test:visual-regression`，核对插件实际路由的明暗主题、键盘操作和焦点状态。

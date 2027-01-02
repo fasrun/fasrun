@@ -78,11 +78,8 @@ export function Skeleton({
     >
       {avatar && (
         <i
-          style={
-            typeof avatar === 'object'
-              ? { width: avatar.size, borderRadius: avatar.shape === 'square' ? 'var(--fasrun-radius)' : undefined }
-              : undefined
-          }
+          data-shape={typeof avatar === 'object' ? avatar.shape : undefined}
+          style={typeof avatar === 'object' ? { width: avatar.size } : undefined}
         />
       )}
       {title && <span style={typeof title === 'object' ? { width: title.width } : undefined} />}
@@ -154,7 +151,7 @@ export function Percent({
       className={['fr-percent', className].filter(Boolean).join(' ')}
       data-effect={effect}
       title={!total ? emptyText : undefined}
-      style={{ height, background: total ? undefined : swatch(emptyColor), ...style }}
+      style={{ height, '--fr-empty-fill': total ? undefined : swatch(emptyColor), ...style } as CSSProperties}
     >
       {parts.map((d) => {
         const label = d.name + ' ' + d.count + ' (' + Number(((100 * d.count) / total).toFixed(2)) + '%)';
@@ -164,7 +161,7 @@ export function Percent({
             role="img"
             aria-label={label}
             title={tooltip ? label : undefined}
-            style={{ flex: d.count, background: swatch(d.color) }}
+            style={{ flex: d.count, '--fr-part-fill': swatch(d.color) } as CSSProperties}
           />
         );
       })}
@@ -179,7 +176,9 @@ export interface TimelineItemProps extends Base {
 function EventItem({ color = 'blue', label, children, dot, className, style }: TimelineItemProps) {
   return (
     <li className={className} style={style}>
-      <span style={{ color: swatch(color) }}>{dot ?? <i />}</span>
+      <span className="fr-timeline-dot" style={{ '--fr-dot-ink': swatch(color) } as CSSProperties}>
+        {dot ?? <i />}
+      </span>
       <div>
         {label && <small>{label}</small>}
         {children}
@@ -290,7 +289,8 @@ function Text({ children, ellipsis, strong, type, style, className }: TextProps)
       data-ellipsis={ellipsis}
       data-tone={type}
       title={ellipsis && typeof children === 'string' ? children : undefined}
-      style={{ fontWeight: strong ? 600 : undefined, ...style }}
+      data-strong={strong || undefined}
+      style={style}
     >
       {children}
     </span>

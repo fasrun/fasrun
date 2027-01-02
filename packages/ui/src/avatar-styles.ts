@@ -1,4 +1,11 @@
 export const AVATAR_CSS = `
+.fr-avatar,.fr-avatar-rest{border-radius:50%}
+:is(.fr-avatar,.fr-avatar-rest)[data-shape=square]{border-radius:var(--fasrun-radius)}
+.fr-avatar{font-size:var(--fr-avatar-font);color:var(--fr-avatar-ink);background-color:var(--fr-avatar-fill)}
+.fr-avatar[data-initials]::before{content:attr(data-initials)}
+.fr-avatar[data-member]{box-shadow:var(--fasrun-shadow-xs)}
+.fr-avatar-rest[data-size=default]{font-size:var(--fasrun-font-size-lg)}
+.fr-avatar-dot{background-color:var(--fr-dot-fill)}
 
 .fr-avatar,.fr-avatar-rest{position:relative;display:inline-grid;place-items:center;vertical-align:middle;flex:none;box-sizing:border-box;padding:0;border:0;line-height:1;font-weight:400;font-family:inherit;letter-spacing:0;white-space:nowrap;isolation:isolate}
 .fr-avatar img,.fr-avatar::after{border-radius:inherit}
@@ -23,7 +30,7 @@ button.fr-avatar:focus-visible{outline:2px solid var(--fasrun-border-focus);outl
 .fr-avatar-identity :is(strong,small){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .fr-avatar-identity strong{font-size:14px;font-weight:500}
 .fr-avatar-identity small{font-size:12px;color:var(--fasrun-color-text-muted)}
-.fr-avatar-group>*{position:relative;border-radius:50%;box-shadow:0 0 0 1px var(--fasrun-color-surface)!important}
+.fr-avatar-group>*{position:relative;border-radius:50%;box-shadow:0 0 0 1px var(--fasrun-color-surface)}
 .fr-avatar-group>*+*{margin-inline-start:-4px}
 .fr-avatar-overflow{display:inline-flex}
 .fr-avatar-group button,.fr-avatar-overflow>[role=img]{display:inline-grid;place-items:center;box-sizing:border-box;padding:0;border:0;width:24px;height:24px;border-radius:50%;background:var(--fr-avatar-muted);color:var(--fasrun-color-text-primary);font:inherit;font-size:12px;line-height:1}

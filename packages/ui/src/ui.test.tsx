@@ -316,11 +316,12 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     expect(FASRUN_FONT_SANS).toMatch(/^-apple-system, BlinkMacSystemFont, .*PingFang SC/);
     for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) expect(theme).toMatchObject(scale);
     for (const [key, value] of Object.entries(scale)) expect(css).toContain(key + ': ' + value + ';');
-    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-section-title) !important');
-    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-label) !important');
+    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-section-title);');
+    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-label);');
     const { container, unmount } = renderElement(<Button>复制链接</Button>);
     try {
-      expect(container.querySelector('button')?.style.fontWeight).toBe('400');
+      expect(container.querySelector('button')?.style.fontWeight).toBe('');
+      expect(FASRUN_TOKENS_CSS).toMatch(/\.fr-btn:where\([^{}]+\{[^}]*font-weight:400/);
     } finally {
       unmount();
     }
@@ -342,8 +343,10 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
       </Card>,
     );
     try {
-      expect((container.firstElementChild as HTMLElement).style.borderRadius).toContain('--fasrun-radius, 3px');
-      expect(container.querySelector('button')?.style.borderRadius).toContain('--fasrun-radius, 3px');
+      expect(container.firstElementChild?.classList.contains('fr-card')).toBe(true);
+      expect(FASRUN_TOKENS_CSS).toMatch(/\.fr-card\{[^}]*border-radius:var\(--fasrun-radius\)/);
+      expect(container.querySelector('button')?.style.borderRadius).toBe('');
+      expect(FASRUN_TOKENS_CSS).toMatch(/\.fr-btn:where\([^{}]+\{[^}]*border-radius:var\(--fasrun-radius-control\)/);
       expect(FASRUN_TOKENS_CSS).toMatch(/fr-select-list\[role=listbox\][^}]*border-radius:var\(--fasrun-radius\)/);
     } finally {
       unmount();
@@ -363,13 +366,19 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     );
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('[data-user-avatar]'));
-      expect(avatars.slice(0, 3).map((e) => [e.style.width, e.style.fontSize, e.style.borderRadius])).toEqual([
-        ['24px', '8px', '50%'],
-        ['30px', '11px', '50%'],
-        ['32px', '12px', '50%'],
+      expect(
+        avatars
+          .slice(0, 3)
+          .map((e) => [e.style.width, e.style.getPropertyValue('--fr-avatar-font'), e.dataset['shape']]),
+      ).toEqual([
+        ['24px', '8px', 'circle'],
+        ['30px', '11px', 'circle'],
+        ['32px', '12px', 'circle'],
       ]);
       expect(avatars.map((e) => e.textContent)).toEqual(['远洋', '林夏', '初夏', 'AL', '👩‍💻李', '']);
-      expect(avatars[0]!.style.backgroundColor).toBe(avatars[1]!.style.backgroundColor);
+      expect(avatars[0]!.style.getPropertyValue('--fr-avatar-fill')).toBe(
+        avatars[1]!.style.getPropertyValue('--fr-avatar-fill'),
+      );
       expect(avatars[0]!.getAttribute('aria-label')).toBe('陈远洋');
       expect(avatars[1]!.getAttribute('aria-hidden')).toBe('true');
       expect(avatars[5]!.querySelector('svg')).toBeTruthy();
@@ -389,7 +398,12 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     );
     try {
       const avatars = Array.from(container.querySelectorAll<HTMLElement>('.fr-avatar'));
-      expect(avatars.map(({ style }) => [style.backgroundColor, style.color])).toEqual(
+      expect(
+        avatars.map(({ style }) => [
+          style.getPropertyValue('--fr-avatar-fill'),
+          style.getPropertyValue('--fr-avatar-ink'),
+        ]),
+      ).toEqual(
         ['yellow', 'yellow', 'yellow', 'green'].map((color) => [
           'var(--fasrun-palette-' + color + '-fill)',
           'var(--fasrun-palette-' + color + '-on-fill)',
@@ -435,7 +449,15 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
         'var(--fasrun-control-height-sm)',
         'var(--fasrun-control-height-xs)',
       ]);
-      expect(buttons.map((b) => b.style.fontSize)).toEqual(['14px', '12px', '12px']);
+      expect(buttons.map((b) => b.dataset['buttonSize'])).toEqual(['md', 'sm', 'xs']);
+      for (const [size, font] of [
+        ['md', 14],
+        ['sm', 12],
+        ['xs', 12],
+      ] as const)
+        expect(FASRUN_TOKENS_CSS).toContain(
+          '[data-button-size=' + size + ']:not([data-embedded])) {font-size:' + font + 'px',
+        );
       expect(buttons[2]!.style.width).toBe('var(--fasrun-control-height-xs)');
       expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height-lg: 36px');
     } finally {
@@ -705,10 +727,9 @@ it('keeps nested modal actions outside scrolling content and scopes both shared 
     const modal = container.querySelector('.fr-drawer[data-fullscreen] .fr-dialog[data-size=large]');
     expect(modal?.querySelector(':scope > .fr-overlay-content')?.textContent).toBe('Content');
     expect(modal?.querySelector(':scope > footer')?.textContent).toBe('Done');
-    expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-dialog');
-    expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-drawer');
-    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer)');
-    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-dialog)');
+    const overlays = FASRUN_TOKENS_CSS.split('@layer fasrun.overlays {')[1];
+    expect(overlays).toContain('@scope (.fr-dialog) to (.fr-backdrop, .fr-drawer)');
+    expect(overlays).toContain('@scope (.fr-drawer) to (.fr-backdrop, .fr-dialog)');
     expect(FASRUN_TOKENS_CSS).toContain('.fr-dialog-close:enabled:is(:hover, :focus-visible)');
   } finally {
     unmount();
@@ -1560,7 +1581,16 @@ describe('DS-1 design invariants', () => {
             readFileSync(join(import.meta.dirname, 'styles.css'), 'utf8')
               .replaceAll(':hover', ':is(:hover,[data-test-hover])')
               .replaceAll(':active', ':is(:active,[data-test-active])') +
-            '</style><div id="tabs">' +
+            '@layer fasrun.page {#nested .fr-drawer{height:11px} #nested .fr-dialog{max-height:12px} #nested input{border-color:transparent}}' +
+            '</style><div id="nested">' +
+            renderToStaticMarkup(
+              <SlideOverDrawer title="设置" onClose={() => {}}>
+                <Dialog title="校验" onClose={() => {}} footer={<Button>确认</Button>}>
+                  <Input aria-invalid="true" aria-label="名称" />
+                </Dialog>
+              </SlideOverDrawer>,
+            ) +
+            '</div><div id="tabs">' +
             renderToStaticMarkup(tabFixture(() => {})) +
             '</div>' +
             (['compact', 'default', 'comfortable'] as const)
@@ -1577,6 +1607,16 @@ describe('DS-1 design invariants', () => {
             axeFile +
             '"></script>' +
             `<script>
+   const panel=document.querySelector('#nested .fr-drawer');
+   const modal=panel.querySelector('.fr-dialog');
+   const field=modal.querySelector('input');
+   field.focus();
+   const overlay={
+     drawerHeight:panel.offsetHeight, viewport:innerHeight, dialogMaxHeight:getComputedStyle(modal).maxHeight,
+     footerButton:modal.querySelector('footer button').offsetHeight, invalidBorder:getComputedStyle(field).borderColor,
+     focused:getComputedStyle(field).boxShadow!=='none', scrollbar:getComputedStyle(modal).scrollbarWidth
+   };
+   document.getElementById('nested').remove();
    // Measure the solid toast after its opacity entrance animation.
    document.querySelectorAll('.fr-toast').forEach(toast=>toast.getAnimations().forEach(animation=>animation.finish()));
    const headings=Array.from(document.querySelectorAll('.fr-provider-mode.create,.fr-provider-name,.fr-form-heading>span'),el=>getComputedStyle(el).color);
@@ -1600,7 +1640,7 @@ describe('DS-1 design invariants', () => {
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights,accents,dots,headings,toasts}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({overlay,rows,ghosts,failures,checks,tabShadows,heights,accents,dots,headings,toasts}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1622,6 +1662,15 @@ describe('DS-1 design invariants', () => {
         const data = html.match(/MEASURE(%7B.*?)ENDRESULT/)?.[1];
         expect(data, 'browser did not complete axe').toBeTruthy();
         const result = JSON.parse(decodeURIComponent(data!)) as {
+          overlay: {
+            drawerHeight: number;
+            viewport: number;
+            dialogMaxHeight: string;
+            footerButton: number;
+            invalidBorder: string;
+            focused: boolean;
+            scrollbar: string;
+          };
           rows: number[][];
           heights: number[];
           headings: string[];
@@ -1643,6 +1692,14 @@ describe('DS-1 design invariants', () => {
             .map((pair) => parseInt(pair, 16))
             .join(', ') +
           ')';
+        expect(result.overlay).toMatchObject({
+          drawerHeight: result.overlay.viewport,
+          dialogMaxHeight: result.overlay.viewport - 40 + 'px',
+          footerButton: 30,
+          invalidBorder: rgb(FASRUN_LIGHT_TOKENS['--fasrun-color-danger']!),
+          focused: true,
+          scrollbar: 'none',
+        });
         const themes = [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS];
         expect(result.headings).toEqual(
           themes.flatMap((tokens) => Array<string>(3).fill(rgb(tokens['--fasrun-color-primary-text']!))),

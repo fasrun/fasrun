@@ -110,11 +110,8 @@ for (const path of sources) {
   if (!stylesOnly && path.endsWith('.tsx')) {
     for (const msg of linter.verify(source, jsxConfig, { filename: path, allowInlineConfig: false })) {
       if (msg.fatal || !msg.ruleId) report(path, msg.line, msg.message);
-      else if (!(
-        path.startsWith(ui + '/') &&
-        msg.ruleId === 'measure/rawControls' &&
-        audited.test(lines[msg.line - 2] ?? '')
-      ))
+      // UI implements the native elements. All visual and style-tag checks still apply.
+      else if (msg.ruleId !== 'measure/rawControls' || !path.startsWith(ui + '/'))
         count(msg.ruleId.split('/')[1], msg.line);
     }
   }

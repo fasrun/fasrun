@@ -83,9 +83,13 @@ it('uses the generated CSS without injecting inline styles when loaded', () => {
   expect(styles()).toHaveLength(0);
   const css = readFileSync(import.meta.dirname + '/../src/styles.css', 'utf8');
   expect(css).toBe(FASRUN_TOKENS_CSS + '\n');
-  expect(css).toMatch(/^@layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page;/);
-  expect(css).toMatch(/@scope \(\.fr-dialog\)[\s\S]*max-height: calc\(100dvh - 40px\) !important/);
-  expect(css).toMatch(/@scope \(\.fr-drawer\)[\s\S]*height: 100dvh !important/);
+  expect(css).toMatch(
+    /^@layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page, fasrun.overlays;/,
+  );
+  expect(css).toContain('@layer fasrun.overlays {');
+  expect(css).not.toContain('!important');
+  expect(css).toMatch(/@scope \(\.fr-dialog\)[\s\S]*max-height: calc\(100dvh - 40px\)/);
+  expect(css).toMatch(/@scope \(\.fr-drawer\)[\s\S]*height: 100dvh/);
   expect(css.match(/@keyframes fr-skeleton-pulse/g)).toHaveLength(1);
   expect(css).toContain('@media(prefers-reduced-motion:reduce){.fr-pulse-line{animation:none}}');
 });

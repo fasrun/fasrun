@@ -23,7 +23,7 @@ export const ACTION_CSS = `
 :is(button,a).fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]){background:transparent;border-color:transparent}
 :is(button,a).fr-btn[data-fasrun-button-variant=link]{color:var(--ink)}
 :is(button,a).fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]):is(:enabled,a[href]){border-color:transparent}
-:is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]){background:var(--ink);color:var(--fasrun-color-text-inverse);border-color:transparent;font-weight:500!important}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]){background:var(--ink);color:var(--fasrun-color-text-inverse);border-color:transparent;font-weight:500}
 :is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):is(:enabled,a[href]):is(:hover,:focus-visible){background:var(--hover);color:var(--hover-contrast);border-color:transparent}
 :is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):is(:enabled,a[href]):active{background:var(--pressed);color:var(--active-contrast)}
 :is(button,a).fr-btn[data-fasrun-button-variant=danger-outline]:is(:enabled,a[href]):is(:hover,:focus-visible):not(:active){color:var(--fasrun-color-danger-text)}

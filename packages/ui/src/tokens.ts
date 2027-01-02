@@ -1,3 +1,5 @@
+import { LIST_HEADER_CSS } from './list-page-header-styles.js';
+import { SPECIMEN_CSS } from './specimen-styles.js';
 import { PATTERN_CSS } from './patterns/pattern-styles.js';
 import { LAYOUT_CSS } from './layout-styles.js';
 import { PRIMITIVE_CSS } from './primitive-styles.js';
@@ -13,10 +15,10 @@ import { WIDGET_CSS } from './widget-styles.js';
 import { STEPS_CSS } from './steps-styles.js';
 import { AVATAR_CSS } from './avatar-styles.js';
 import { TAG_CSS } from './tag-styles.js';
-import { DATE_PICKER_CSS } from './date-picker-styles.js';
+import { DATE_PICKER_CSS, DATE_GUARDS } from './date-picker-styles.js';
 import { FASRUN_DIALOG_CSS } from './dialog-styles.js';
 import { FASRUN_DRAWER_CSS } from './drawer-styles.js';
-import { FORM_RULES } from './forms.js';
+import { FORM_RULES, FORM_GUARDS } from './forms.js';
 // Programmatic Fasrun design tokens (--fasrun-*) for light/dark themes and Keycloakify/portal reuse (SF-7 T001, D-1, R-platform-019).
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -57,29 +59,17 @@ ${pageTab(':is([aria-selected=true], [aria-pressed=true], [aria-current=page])')
 
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
 export const FASRUN_TOKENS_CSS = [
-  '@layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page;',
+  '@layer fasrun.reset, fasrun.tokens, fasrun.ui, fasrun.patterns, fasrun.shell, fasrun.page, fasrun.overlays;',
   '@layer fasrun.tokens {',
   FASRUN_VARIABLES_CSS,
   '}',
   '@layer fasrun.ui {',
   `:root{--fasrun-ui-styles-loaded:1}
+.fr-tab-bar {display:flex;overflow-x:auto;border-bottom:1px solid var(--fasrun-color-border)}
 .fasrun-tabular-nums {font-variant-numeric: tabular-nums;}
 .fasrun-mono {font-family:var(--fasrun-font-mono);font-variant-numeric: tabular-nums;}`,
   LAYOUT_CSS,
-  `@layer fasrun-overlays {
-    /* Retain scrolling, including keyboard and touch, without a gutter or visible thumb. */
-    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]),
-    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]) * {
-      scrollbar-width: none !important;
-      scrollbar-gutter: auto !important;
-    }
-    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true])::-webkit-scrollbar,
-    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]) *::-webkit-scrollbar {
-      display: none !important;
-      width: 0 !important;
-      height: 0 !important;
-    }
-  }`,
+
   `:where([data-fasrun-theme-root], .fr-backdrop) {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -105,8 +95,7 @@ export const FASRUN_TOKENS_CSS = [
   @keyframes fr-skeleton-pulse{50%{opacity:var(--fasrun-opacity-disabled)}}
   @media(prefers-reduced-motion:reduce){.fr-config-skeleton .fr-sk-heading,.fr-config-skeleton .fr-sk-row>span{animation:none}}
   `,
-  FASRUN_DIALOG_CSS,
-  FASRUN_DRAWER_CSS,
+  SPECIMEN_CSS,
   GUIDANCE_CSS,
   AVATAR_CSS,
   STEPS_CSS,
@@ -149,7 +138,7 @@ span.fr-select-search:has(>input:disabled){background:var(--fasrun-bg-subtle);bo
 span.fr-select-search>input:disabled{cursor:not-allowed}
 span.fr-select-search>input::placeholder{color:var(--fr-input-hint);opacity:1}
 span.fr-select-search>input:disabled::placeholder{opacity:var(--fasrun-opacity-disabled)}
-span.fr-select-search:has(>input[aria-invalid=true]),button.fr-select[aria-invalid=true]{border-color:var(--fasrun-color-danger) !important}
+
 span.fr-select-search>svg.fr-execution-spinner,button.fr-select[role=combobox]>svg.fr-execution-spinner{color:var(--fasrun-color-primary)}
 span.fr-select-search:not(:has(>svg))>input[role=combobox]{padding-right:10px}
 span.fr-select-search:has(.fr-select-clear)>input[role=combobox]{padding-right:54px}
@@ -181,7 +170,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-banner-copy,.fr-banner-actions{display:flex;align-items:center;gap:9px;min-width:0}
 .fr-banner-copy>svg,.fr-banner-copy>strong{flex:none}
 .fr-banner-copy>strong{font-weight:600}
-.fr-banner-copy>span{opacity:.92;overflow-wrap:anywhere}
+.fr-banner-copy>span{overflow-wrap:anywhere}
 .fr-banner-actions{flex:none;gap:8px}
 .fr-banner-actions button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font:inherit;color:inherit;white-space:nowrap}
 .fr-banner-actions button:not(.fr-banner-close){padding:3px 10px;font-size:12px;line-height:17px;font-weight:500;border-radius:var(--fasrun-radius,3px);border:1px solid var(--fasrun-border-strong);background:var(--fasrun-bg-surface)}
@@ -193,7 +182,6 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 
 .fr-toasts{position:fixed;top:calc(var(--fasrun-topbar-h) + 16px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);width:max-content;max-width:100%;max-height:calc(100dvh - var(--fasrun-topbar-h) - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));overflow:auto;padding:0 16px 20px;box-sizing:border-box;display:grid;justify-items:center;gap:8px;z-index:var(--fasrun-z-toast);pointer-events:none}
 .fr-toast{pointer-events:auto;overflow-wrap:anywhere}
-.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:var(--fasrun-radius,3px);overflow:hidden}
 .fr-toast{--toast:var(--fasrun-color-primary);box-sizing:border-box;display:flex;align-items:flex-start;gap:10px;padding:10px 12px;max-width:min(540px,calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left)));color:var(--fasrun-color-text-inverse);background:var(--toast);border-radius:var(--fasrun-radius);box-shadow:0 8px 20px color-mix(in srgb,var(--toast) 24%,transparent);font-size:14px;line-height:20px}
 .fr-toast[data-tone=success]{--toast:var(--fasrun-palette-green-fill)}
 .fr-toast[data-tone=error]{--toast:var(--fasrun-color-danger)}
@@ -220,9 +208,6 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 @keyframes fr-spin{to{transform:rotate(360deg)}}
 @keyframes fr-deplete{to{transform:scaleX(0)}}
 @keyframes fr-in{from{opacity:0;transform:translateY(-6px)}}
-.fr-backdrop{position:fixed;inset:0;z-index:var(--fasrun-z-modal);display:grid;place-items:center}
-.fr-backdrop[data-drawer=true]{z-index:var(--fasrun-z-drawer);justify-items:end}
-.fr-drawer,.fr-dialog{display:flex;flex-direction:column;font-size:14px;outline:none}
 .fr-provider-heading{display:flex;gap:12px;align-items:flex-start;line-height:1.5}
 .fr-provider-heading>div,.fr-drawer-heading:has(.fr-provider-heading){min-width:0}
 .fr-provider-badges{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:3px}
@@ -231,13 +216,41 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-provider-mode.edit{background:var(--fasrun-color-warning-bg);color:var(--fasrun-color-warning-text)}
 .fr-provider-name{font-size:var(--fasrun-font-size-2xs);border:1px solid var(--fasrun-color-primary-weak-hover);background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-primary-text)}
 .fr-provider-heading h2{font:var(--fasrun-type-section-title);margin:0;overflow-wrap:anywhere;max-height:3.9em;overflow:auto}
-.fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
 .fr-dialog :where(input:not([data-fr-input], .fr-input input)){background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-control)}
 `,
   PRIMITIVE_CSS,
   '}',
   '@layer fasrun.patterns {',
+  LIST_HEADER_CSS,
   PATTERN_CSS,
+  '}',
+  '@layer fasrun.overlays {',
+  `
+.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:var(--fasrun-radius,3px);overflow:hidden}
+.fr-backdrop{position:fixed;inset:0;z-index:var(--fasrun-z-modal);display:grid;place-items:center}
+.fr-backdrop[data-drawer=true]{z-index:var(--fasrun-z-drawer);justify-items:end}
+.fr-drawer,.fr-dialog{display:flex;flex-direction:column;font-size:14px;outline:none}
+.fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
+`,
+  FASRUN_DIALOG_CSS,
+  FASRUN_DRAWER_CSS,
+  FORM_GUARDS,
+  DATE_GUARDS,
+  `
+    /* Retain scrolling, including keyboard and touch, without a gutter or visible thumb. */
+    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]),
+    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]) * {
+      scrollbar-width: none;
+      scrollbar-gutter: auto;
+    }
+    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true])::-webkit-scrollbar,
+    :is(.fr-drawer,.fr-dialog,[role=dialog][aria-modal=true]) *::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+span.fr-select-search:has(>input[aria-invalid=true]),button.fr-select[aria-invalid=true]{border-color:var(--fasrun-color-danger)}
+`,
   '}',
 ]
   .join('\n\n')

@@ -732,7 +732,6 @@
     background: var(--fasrun-border-default);
   }
   .costs {
-    --subtle: color-mix(in srgb, var(--fasrun-color-text-muted) 76%, var(--fasrun-bg-surface));
     --wash: color-mix(in srgb, var(--fasrun-bg-subtle) 55%, var(--fasrun-bg-surface));
   }
   .costs :global(.ip-overview) > section {
@@ -931,7 +930,7 @@
   .costs :global(.ip-totals) small:last-child,
   .costs :global(.ip-executor) small,
   .costs :global(.ip-plot) small {
-    color: var(--subtle);
+    color: var(--fasrun-color-text-muted);
     font-size: var(--fasrun-font-size-2xs);
   }
   .costs :global(.ip-plot) {
@@ -966,7 +965,7 @@
     position: absolute;
     right: calc(100% + 8px);
     top: -9px;
-    color: var(--subtle);
+    color: var(--fasrun-color-text-muted);
     white-space: nowrap;
     font-size: var(--fasrun-font-size-2xs);
   }

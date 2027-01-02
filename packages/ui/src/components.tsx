@@ -201,7 +201,7 @@ export function Card({
   return (
     <section
       className={['fr-card', className].filter(Boolean).join(' ')}
-      style={{ borderRadius: 'var(--fasrun-radius, 3px)', ...style }}
+      style={style}
       data-bordered={bordered}
       data-hover={hoverable ? hoverShadowLevel : undefined}
       data-testid={testId}
@@ -237,16 +237,7 @@ export interface TabBarProps {
 
 export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
   return (
-    <div
-      data-fasrun-page-tabs=""
-      role="tablist"
-      aria-label={label}
-      style={{
-        display: 'flex',
-        overflowX: 'auto',
-        borderBottom: '1px solid var(--fasrun-color-border)',
-      }}
-    >
+    <div data-fasrun-page-tabs="" role="tablist" aria-label={label} className="fr-tab-bar">
       {tabs.map((tab) => {
         const selected = tab.key === activeKey;
         return (
@@ -275,11 +266,7 @@ export interface TabularNumberProps {
 
 export function TabularNumber({ value, label }: TabularNumberProps) {
   return (
-    <span
-      className="fasrun-tabular-nums"
-      aria-label={label}
-      style={{ fontFamily: 'var(--fasrun-font-mono)', fontVariantNumeric: 'tabular-nums' }}
-    >
+    <span className="fasrun-tabular-nums fasrun-mono" aria-label={label}>
       {value}
     </span>
   );
@@ -299,10 +286,9 @@ export function CostDisplay({ callMode, costCents, quotaLabel }: CostDisplayProp
   });
   return (
     <span
-      className="fasrun-tabular-nums"
+      className="fasrun-tabular-nums fasrun-mono"
       data-fasrun-call-mode={formatted.callMode}
       data-fasrun-shows-money={String(formatted.showsMoney)}
-      style={{ fontFamily: 'var(--fasrun-font-mono)', fontVariantNumeric: 'tabular-nums' }}
     >
       {formatted.displayText}
     </span>

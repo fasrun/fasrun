@@ -218,7 +218,6 @@ function ColumnTable<T>({
 function TableFrame({ children, ...props }: ComponentProps<'table'>) {
   return (
     <>
-      {/* fasrun-ds-exempt: DataTable 负责原生表格语义与键盘交互 */}
       <table {...props} data-fr-table="true">
         {children}
       </table>

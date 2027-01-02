@@ -52,7 +52,8 @@ export function Progress({
       className={['fr-meter', className].filter(Boolean).join(' ')}
       role="progressbar"
       aria-label={label ?? (locale === 'en' ? 'Progress' : '进度')}
-      style={{ color: strokeColor, ...style }}
+      data-custom-stroke={!!strokeColor || undefined}
+      style={{ '--fr-stroke': strokeColor, ...style } as React.CSSProperties}
       data-position={progressPosition}
       aria-valuemin={0}
       aria-valuemax={100}

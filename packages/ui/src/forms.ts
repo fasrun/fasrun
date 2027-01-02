@@ -17,22 +17,25 @@ const BUTTON_SIZES = {
 export type ButtonSize = keyof typeof BUTTON_SIZES;
 
 export function buttonMetrics(size: ButtonSize, iconOnly = false) {
-  const scale = BUTTON_SIZES[size];
   const height = size === 'md' ? 'var(--fasrun-control-height)' : 'var(--fasrun-control-height-' + size + ')';
-  return {
-    boxSizing: 'border-box' as const,
-    height,
-    ...(iconOnly ? { width: height } : {}),
-    padding: iconOnly ? 0 : '0 ' + scale.padding + 'px',
-    gap: iconOnly ? 0 : scale.gap,
-    borderRadius: 'var(--fasrun-radius, 3px)',
-    fontFamily: 'inherit',
-    fontSize: scale.fontSize,
-    fontWeight: 400,
-    lineHeight: 1.2,
-    whiteSpace: 'nowrap' as const,
-  };
+  return { height, ...(iconOnly ? { width: height } : {}) };
 }
+
+const buttonStyles = Object.entries(BUTTON_SIZES)
+  .map(
+    ([size, scale]) =>
+      '.fr-btn:where([data-button-size=' +
+      size +
+      ']:not([data-embedded])) {' +
+      'font-size:' +
+      scale.fontSize +
+      'px;padding:0 ' +
+      scale.padding +
+      'px;gap:' +
+      scale.gap +
+      'px;}',
+  )
+  .join('\n');
 
 const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
   const m = FORM_SIZES[size];
@@ -54,6 +57,12 @@ button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
 
 export const FORM_RULES = `
+.fr-btn:where(:not([data-embedded])) {
+  box-sizing:border-box; border-radius:var(--fasrun-radius-control); white-space:nowrap;
+  font-family:inherit; font-weight:400; line-height:1.2;
+}
+${buttonStyles}
+.fr-btn[data-icon-only]:not([data-embedded]) {padding:0;gap:0}
 .fr-native-select{font:var(--fasrun-type-body-sm);min-height:var(--fasrun-control-height);padding-inline:var(--fasrun-space-2);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-control);border-radius:var(--fasrun-radius-control)}
 .fr-native-select:focus-visible{box-shadow:var(--fasrun-focus-ring)}
 
@@ -68,7 +77,7 @@ ${sizes.join('\n')}
   --fasrun-button-gap: ${FORM_SIZES.md.gap}px;
 }
 [data-fasrun-form] {
-  --fasrun-control-radius: ${buttonMetrics('md').borderRadius};
+  --fasrun-control-radius: var(--fasrun-radius, 3px);
   --fasrun-field-gap: 6px;
   --fasrun-form-gap: 16px;
 }
@@ -160,48 +169,6 @@ form[data-fasrun-form=settings] h3 { font: var(--fasrun-type-card-title); }
   height: 16px;
   margin: 0;
   accent-color: var(--fasrun-color-accent);
-}
-[data-fasrun-form=settings] button[data-fasrun-button-variant]:not([data-icon-only]) {
-  min-width: 60px;
-  padding: 0 15px !important;
-  font: var(--fasrun-type-body) !important;
-}
-/* Focus is independent of the optional form sizing scope. Page-specific border
-   shorthands (including drawer grids) must not reset the active control. */
-/* A compound control owns its focus indicator on the frame. Keep the
-   inner text input free of browser and page rings, even in forced colors. */
-.field-frame input:focus {
-  outline: none !important;
-  box-shadow: none !important;
-}
-.field-input::placeholder,
-.field-search > input::placeholder,
-.field-search > svg {
-  color: var(--fasrun-color-placeholder);
-  opacity: 1;
-}
-.field-search > svg { pointer-events: none; }
-.field-search > :is(.kbd, kbd) { color: var(--fasrun-color-text-muted); }
-.field-search.field-frame:focus-within { background: var(--fasrun-bg-surface); }
-${focusTargets} {
-  outline: none !important;
-  border-color: var(--fasrun-border-focus) !important;
-  box-shadow: var(--fasrun-focus-ring) !important;
-}
-/* Preserve validation color without losing the frame's focus halo. */
-.field-frame:focus-within:has([aria-invalid=true]), input[data-fr-input][aria-invalid=true]:focus, .field-input[aria-invalid=true]:focus, .fr-select[aria-invalid=true]:focus {
- box-shadow:var(--fasrun-focus-ring-danger) !important;
-  border-color: var(--fasrun-color-danger) !important;
-}
-@media (forced-colors: none) {
-  /* Keep a visible edge on borderless keyboard targets without changing layout. */
-  [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select, .fr-btn) {
-    outline: 1px solid var(--fasrun-color-primary) !important;
-    outline-offset: -1px;
-  }
-}
-@media (forced-colors: active) {
-  ${focusTargets} { outline: 2px solid Highlight !important; }
 }
 [data-fasrun-form] .field-input.has-suffix { padding-right: 48px; }
 [data-fasrun-form] textarea.field-input { height: auto; min-height: var(--fasrun-control-height); padding-block: 10px; }
@@ -356,7 +323,7 @@ select.field-select:enabled:hover,
 .field-frame:hover:has(> input:enabled:read-write) {
   border-color: var(--fasrun-border-hover);
 }
-.fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger) !important; }
+
 .fr-number-steps {
   flex: none;
   display: grid;
@@ -381,9 +348,57 @@ select.field-select:enabled:hover,
 .fr-number-steps button:disabled { color: var(--fr-input-hint); cursor: not-allowed; }
 .fr-number-steps button:disabled svg { opacity:var(--fasrun-opacity-disabled); }
 .fr-number-input:has(input:disabled) { --fr-input-border: var(--fasrun-border-default); }
+
+`;
+
+export const FORM_GUARDS = `
+[data-fasrun-form=settings] button[data-fasrun-button-variant]:not([data-icon-only]) {
+  min-width: 60px;
+  padding: 0 15px;
+  font: var(--fasrun-type-body);
+}
+/* Focus is independent of the optional form sizing scope. Page-specific border
+   shorthands (including drawer grids) must not reset the active control. */
+/* A compound control owns its focus indicator on the frame. Keep the
+   inner text input free of browser and page rings, even in forced colors. */
+.field-frame input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.field-input::placeholder,
+.field-search > input::placeholder,
+.field-search > svg {
+  color: var(--fasrun-color-placeholder);
+  opacity: 1;
+}
+.field-search > svg { pointer-events: none; }
+.field-search > :is(.kbd, kbd) { color: var(--fasrun-color-text-muted); }
+.field-search.field-frame:focus-within { background: var(--fasrun-bg-surface); }
+:where(${focusTargets}) {
+  outline: none;
+  border-color: var(--fasrun-border-focus);
+  box-shadow: var(--fasrun-focus-ring);
+}
+/* Preserve validation color without losing the frame's focus halo. */
+.field-frame:focus-within:has([aria-invalid=true]), input[data-fr-input][aria-invalid=true]:focus, .field-input[aria-invalid=true]:focus, .fr-select[aria-invalid=true]:focus {
+ box-shadow:var(--fasrun-focus-ring-danger);
+  border-color: var(--fasrun-color-danger);
+}
+@media (forced-colors: none) {
+  /* Keep a visible edge on borderless keyboard targets without changing layout. */
+  [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select, .fr-btn) {
+    outline: 1px solid var(--fasrun-color-primary);
+    outline-offset: -1px;
+  }
+}
+@media (forced-colors: active) {
+  :where(${focusTargets}) { outline: 2px solid Highlight; }
+}
+
+.fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger); }
 input[data-fr-input=default][aria-invalid=true],
-.field-frame:has(> input[aria-invalid=true]) { border-color: var(--fasrun-color-danger) !important; }
+.field-frame:has(> input[aria-invalid=true]) { border-color: var(--fasrun-color-danger); }
 `;
 
 // The installation wizard consumes the standalone forms entry without a theme provider.
-export const FASRUN_FORM_CSS = FASRUN_VARIABLES_CSS + '\n' + FORM_RULES;
+export const FASRUN_FORM_CSS = FASRUN_VARIABLES_CSS + '\n' + FORM_RULES + FORM_GUARDS;

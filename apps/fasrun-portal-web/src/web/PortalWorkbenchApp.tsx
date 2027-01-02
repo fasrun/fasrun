@@ -3233,7 +3233,7 @@ function Workspace({
           type="button"
           className="nav-item sidebar-search"
           data-testid="sidebar-search-trigger"
-          aria-label={msg('搜索')}
+          aria-label={mini ? msg('搜索') : msg('搜索') + ' ⌘K'}
           aria-keyshortcuts="Meta+K Control+K"
           data-shell-tip={mini ? msg('全局搜索与命令 ⌘K') : undefined}
           onClick={openSearch}

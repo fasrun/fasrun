@@ -32,7 +32,7 @@ import { Input } from './Input.js';
 import { Tag, TAG_COLORS } from './Tag.js';
 import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
 import { AVATAR_COLORS, Avatar, UserAvatar } from './UserAvatar.js';
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Button, Card, CostDisplay, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
 import { EXECUTION_STATUS_CODES, ExecutionStatusBadge, WORK_STATUS_CODES, WorkStatusBadge } from './status.js';
@@ -125,9 +125,11 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               <Button
                 variant="secondary"
                 aria-label="切换主题模式"
+                aria-labelledby="ds-theme-label ds-theme-toggle"
+                id="ds-theme-toggle"
                 onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
               >
-                当前主题：{theme === 'light' ? '浅色' : '深色'}
+                <span id="ds-theme-label">当前主题：{theme === 'light' ? '浅色' : '深色'}</span>
               </Button>
             </div>
           }
@@ -312,25 +314,7 @@ const semanticColors = [
   ['info', '信息'],
   ['discovery', '探索 / AI'],
 ] as const;
-const specimenStyles = `
-.ds-sample-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fasrun-space-2)}
-.ds-sample-heading code,.ds-variant code{font:400 var(--fasrun-font-size-sm)/var(--fasrun-line-height-sm) var(--fasrun-font-mono);color:var(--fasrun-color-text-secondary);overflow-wrap:anywhere}
-.ds-variant{display:grid;min-width:120px}
-.ds-row,.ds-scale,.ds-ramp,.ds-tones{display:grid;gap:12px;align-items:center;margin-top:16px}
-.ds-row{grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
-.ds-row :is(.fr-select,.fr-date-picker){width:100%}
-.ds-scale{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
-.ds-ramp{grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:6px}
-.ds-ramp i,.ds-chips i{display:block;box-shadow:inset 0 0 0 1px var(--fasrun-border-subtle);height:32px;border-radius:var(--fasrun-radius)}
-.ds-tones{overflow-x:auto;font-size:var(--fasrun-font-size-sm);border-top:1px solid var(--fasrun-border-default);padding-top:14px}
-.ds-chips{display:grid;grid-template-columns:repeat(7,minmax(74px,1fr));gap:6px;margin-block:6px}
-.ds-scale span,.ds-tones small,.ds-ramp small,.ds-row>strong{font:var(--fasrun-font-size-xs)/var(--fasrun-line-height-xs) var(--fasrun-font-mono);color:var(--fasrun-color-text-secondary)}
-.ds-ramp small,.ds-tones small{display:block}
-.ds-scale span{padding:10px;text-align:center;background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default)}
-.ds-scale+.ds-scale{margin-top:20px}
-.ds-scale:last-child{margin-bottom:12px}
-@media(max-width:740px){.ds-row{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-row>strong{grid-column:1/-1}}
-`;
+
 function AlignmentRow({ size }: { size: 'md' | 'lg' }) {
   const [date, setDate] = useState('');
   const [query, setQuery] = useState('');
@@ -369,7 +353,6 @@ function AlignmentRow({ size }: { size: 'md' | 'lg' }) {
 function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) {
   return (
     <>
-      <style>{specimenStyles}</style>
       <SpecimenCard
         names={['Input', 'Select', 'DatePicker', 'Button']}
         title="同行控件对齐验证区"
@@ -386,7 +369,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-ramp">
           {[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => (
             <div key={n}>
-              <i style={{ background: 'var(--fasrun-primitive-brand-' + n + ')' }} />
+              <i style={{ '--fr-sample-swatch': 'var(--fasrun-primitive-brand-' + n + ')' } as CSSProperties} />
               {n}
               <small>{tokens['--fasrun-primitive-brand-' + n]}</small>
             </div>
@@ -406,7 +389,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
             'color-text-muted': '辅助文本',
           }).map(([key, label]) => (
             <div key={key}>
-              <i style={{ background: 'var(--fasrun-' + key + ')' }} />
+              <i style={{ '--fr-sample-swatch': 'var(--fasrun-' + key + ')' } as CSSProperties} />
               {label}
               <small>{tokens['--fasrun-' + key]}</small>
             </div>
@@ -415,7 +398,9 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         <div className="ds-tones">
           {semanticColors.map(([name, label]) => (
             <div key={name}>
-              <strong style={{ color: 'var(--fasrun-color-' + name + '-text)' }}>{label}</strong>
+              <strong style={{ '--fr-sample-ink': 'var(--fasrun-color-' + name + '-text)' } as CSSProperties}>
+                {label}
+              </strong>
               <div className="ds-chips">
                 {Object.entries({
                   '': '默认',
@@ -429,7 +414,7 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
                   const token = '--fasrun-color-' + name + suffix;
                   return (
                     <div key={suffix} title={token}>
-                      <i style={{ background: 'var(' + token + ')' }} />
+                      <i style={{ '--fr-sample-swatch': 'var(' + token + ')' } as CSSProperties} />
                       {role}
                       <small>{tokens[token]}</small>
                     </div>
@@ -450,14 +435,14 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
         </div>
         <div className="ds-scale">
           {['', '-xs', '-sm', '-md', '-lg', '-full'].map((key) => (
-            <span key={key} style={{ borderRadius: 'var(--fasrun-radius' + key + ')' }}>
+            <span key={key} style={{ '--fr-sample-radius': 'var(--fasrun-radius' + key + ')' } as CSSProperties}>
               {key.slice(1) || '默认'} · {tokens['--fasrun-radius' + key]}
             </span>
           ))}
         </div>
         <div className="ds-scale">
           {['xs', 'sm', 'md', 'lg', 'overflow'].map((key) => (
-            <span key={key} style={{ boxShadow: 'var(--fasrun-shadow-' + key + ')' }}>
+            <span key={key} style={{ '--fr-sample-shadow': 'var(--fasrun-shadow-' + key + ')' } as CSSProperties}>
               shadow-{key}
             </span>
           ))}
@@ -809,7 +794,11 @@ function PatternSamples() {
                 <Stack gap="2">
                   {['page-title', 'section-title', 'card-title', 'body', 'body-sm', 'label', 'caption', 'metric'].map(
                     (role) => (
-                      <span key={role} style={{ font: 'var(--fasrun-type-' + role + ')' }}>
+                      <span
+                        key={role}
+                        className="ds-type"
+                        style={{ '--fr-sample-type': 'var(--fasrun-type-' + role + ')' } as CSSProperties}
+                      >
                         {role} · 迭代任务 123
                       </span>
                     ),

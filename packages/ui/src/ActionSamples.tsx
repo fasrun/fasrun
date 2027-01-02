@@ -82,7 +82,7 @@ function CalendarSamples() {
             value={dates.deadline ?? ''}
             onValueChange={(deadline) => set({ ...dates, deadline })}
           />
-          <div id="date-help" style={{ color: dates.deadline ? 'inherit' : 'var(--fasrun-color-danger)' }}>
+          <div id="date-help" className={dates.deadline ? undefined : 'ds-date-invalid'}>
             {dates.deadline ? '按本地日期计算' : '请选择截止日期'}
           </div>
         </div>
@@ -155,10 +155,7 @@ export function ActionSamples() {
             );
           })}
           {[false, true].map((inverse) => (
-            <div
-              key={String(inverse)}
-              style={{ ...line, padding: 12, background: inverse ? 'var(--fasrun-color-primary)' : undefined }}
-            >
+            <div key={String(inverse)} className={inverse ? 'ds-inverse' : undefined} style={{ ...line, padding: 12 }}>
               <Link inverse={inverse} href="/specimen">
                 组件样张
               </Link>
