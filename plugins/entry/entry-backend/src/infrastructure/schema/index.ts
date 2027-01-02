@@ -1,5 +1,5 @@
 // Entry schema exports (tech plan 2.1).
-export { assistantConversation, assistantMessage } from './assistant.js';
+export { assistantConversation, assistantMessage, sessionParticipant, assistantPendingAction } from './assistant.js';
 export { entrySchema } from './schema.js';
 export { searchDocument, userSearchHistory } from './search.js';
 export {

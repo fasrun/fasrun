@@ -8,6 +8,7 @@ export interface AssistantModelRequest {
   provider: string;
   model: string;
   message: string;
+  history?: readonly { role: 'user' | 'assistant'; content: string; authorLabel?: string }[];
   context: string;
   toolSpecs: Awaited<ReturnType<AssistantToolBus['listToolSpecs']>>;
   results: { index: number; name: string; args: Record<string, unknown>; content: string }[];
@@ -23,7 +24,7 @@ export async function callAssistantModel(
   bus: AssistantToolBus,
   audit: AuditService,
   scope: ToolScope,
-  input: Pick<AssistantModelRequest, 'provider' | 'model' | 'message' | 'context'>,
+  input: Pick<AssistantModelRequest, 'provider' | 'model' | 'message' | 'context' | 'history'>,
   sources: AssistantSourceLink[],
 ) {
   const { orgId, actorId, requestId, teamId, personaId } = scope;

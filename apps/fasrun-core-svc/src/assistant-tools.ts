@@ -16,6 +16,7 @@ const requiresReview = (permission: string) =>
   ['policy.propose', 'policy.confirm', 'plugin.security_review', 'plugin.approve'].includes(permission);
 
 export function hostAssistantTools(opts: {
+  collaboration?: AssistantTools;
   runtimeConfig?: RuntimeConfig;
   resolveVariables?: RuntimeVariableResolver;
   installations: (org: string) => Promise<readonly PluginInstallationRecord[]>;
@@ -32,9 +33,10 @@ export function hostAssistantTools(opts: {
       resolveVariables: opts.resolveVariables,
       repository: opts.repository,
     });
-  return async ({ orgId, actorId, actorDisplay, requestId, teamId }) => {
+  return async (scope) => {
+    const { orgId, actorId, actorDisplay, requestId, teamId } = scope;
     if (orgId === PLATFORM_ORG_ID) return [];
-    const tools: AssistantTool[] = [];
+    const tools: AssistantTool[] = [...((await opts.collaboration?.(scope)) ?? [])];
     for (const installation of await opts.installations(orgId)) {
       if (
         installation.orgId !== orgId ||
@@ -106,6 +108,12 @@ export function hostAssistantTools(opts: {
       if (
         t.requiresHumanConfirmation ||
         ![
+          'orchestration.get_work',
+          'orchestration.get_task_status',
+          'orchestration.read_data_ref',
+          'spec.get_spec_layer',
+          'knowledge.query_code_map',
+          'spec.query_archived_designs',
           'entry.list_todos',
           'entry.list_notifications',
           'entry.search',

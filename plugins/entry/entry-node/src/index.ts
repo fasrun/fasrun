@@ -111,7 +111,9 @@ export interface ResolveTodoInput {
   readonly channel: TodoResolutionChannel;
   readonly selectedOptionId?: string;
   readonly answerText?: string;
-  readonly decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer';
+  readonly decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer' | 'add_context_rerun' | 'route_back';
+  readonly additionalContext?: string | undefined;
+  readonly targetNodeId?: string | undefined;
   readonly requestId: string;
 }
 
@@ -281,7 +283,8 @@ export const todoNotificationServiceRef = createServiceRef<TodoNotificationServi
 /** Org-scoped real-time SSE event stream hub (SF-7 T004, D-4). */
 export interface EntryEventStreamHub {
   publish(orgId: string, type: EntrySseEventType, payload: Readonly<Record<string, unknown>>): EntrySseEvent;
-  subscribe(orgId: string, listener: (event: EntrySseEvent) => void): () => void;
+  subscribe(orgId: string, listener: (event: EntrySseEvent) => void, afterSeq?: number): () => void;
+  lastSeq?(org: string): number;
   getSubscriberCount(orgId?: string): number;
 }
 
@@ -373,6 +376,7 @@ export interface ContextAssistantService {
     readonly messages: readonly AssistantMessageRecord[];
   }>;
   sendMessage(input: {
+    readonly session?: { workId: string; mentions: string[]; replyToMessageId?: string; sharedTurnId?: string };
     readonly orgId: string;
     readonly actorId: string;
     readonly actorDisplay: string;
@@ -380,6 +384,7 @@ export interface ContextAssistantService {
     readonly requestId: string;
   }): Promise<SendAssistantMessageResult>;
   confirmAction(input: {
+    readonly interactiveMember?: boolean;
     readonly orgId: string;
     readonly actorId: string;
     readonly actorDisplay: string;

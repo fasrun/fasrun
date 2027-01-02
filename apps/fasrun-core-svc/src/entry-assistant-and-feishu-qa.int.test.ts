@@ -1759,6 +1759,45 @@ it('routes durable workflow approvals through assigned todos and enforces employ
   const valid = await call('POST', answer, form, 'orgadmin');
   expect(valid.statusCode, valid.body).toBe(200);
   expect((await call('GET', root + '/runs/' + runId)).json()).toMatchObject({ status: 'resolved' });
+  for (const decision of ['route_back', 'add_context_rerun']) {
+    const rerun = (await call('POST', root + '/runs', { definitionId })).json<{ id: string }>();
+    const gate = (
+      await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: orgAdmin.id, teamId, workId: rerun.id })
+    )[0]!;
+    const resolve = '/api/entry/v1/todos/' + gate.id + '/resolve';
+    const invalid = await call(
+      'POST',
+      resolve,
+      {
+        decision,
+        formData: form.formData,
+        ...(decision === 'route_back' ? { targetNodeId: 'elsewhere' } : { additionalContext: ' ' }),
+      },
+      'orgadmin',
+    );
+    expect(invalid.statusCode, invalid.body).toBe(422);
+    const valid = await call(
+      'POST',
+      resolve,
+      {
+        decision,
+        formData: form.formData,
+        additionalContext: '补充测试',
+        ...(decision === 'route_back' ? { targetNodeId: 'approval' } : {}),
+      },
+      'orgadmin',
+    );
+    expect(valid.statusCode, valid.body).toBe(200);
+  }
+  const rejectedId = (await call('POST', root + '/runs', { definitionId })).json<{ id: string }>().id;
+  const rejection = (
+    await host.todoNotificationService.listTodos({ orgId: orgA.id, teamId, memberId: orgAdmin.id, workId: rejectedId })
+  )[0]!;
+  const rejectUrl = '/api/entry/v1/todos/' + rejection.id + '/resolve';
+  const reject = { decision: 'reject', selectedOptionId: 'reject' };
+  expect((await call('POST', rejectUrl, reject, 'orgadmin')).statusCode).toBe(400);
+  expect((await call('POST', rejectUrl, { ...reject, confirmedRisk: true }, 'orgadmin')).statusCode).toBe(200);
+  expect((await call('GET', root + '/runs/' + rejectedId)).json()).toMatchObject({ status: 'aborted' });
   const abortId = (await call('POST', root + '/runs', { definitionId })).json<{ id: string }>().id;
   const pending = (
     await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: orgAdmin.id, teamId })
@@ -1981,4 +2020,126 @@ it('ranks team-bound chapters ahead of prefix matches and isolates injected know
     for (const doc of docs) expect(sources.some((s) => s.entityId === doc.id)).toBe(true);
   }
   expect(result.body).not.toContain(injected.id);
+});
+
+it('CH-1 shares one active work session while isolating private replies, actions and tenants', async () => {
+  const { host, work, orgB, appPool } = await setupAssistantStack();
+  const server = host.backend.server;
+  const headers = { authorization: 'Bearer tok-lead' };
+  const open = (user: string) =>
+    server.inject({
+      method: 'GET',
+      url: '/api/entry/v1/works/' + work.id + '/session',
+      headers: { authorization: 'Bearer tok-' + user },
+    });
+  const [owner, peer] = await Promise.all([open('lead'), open('member')]);
+  expect(owner.statusCode, owner.body).toBe(200);
+  expect(peer.statusCode, peer.body).toBe(200);
+  const id = owner.json<{ session: { id: string } }>().session.id;
+  expect(peer.json()).toMatchObject({ session: { id, scopeKind: 'work_session' } });
+  const url = '/api/entry/v1/sessions/' + id;
+  const employee = await server.inject({
+    method: 'POST',
+    url: '/api/entry/v1/assistant/employees',
+    headers: { authorization: 'Bearer tok-orgadmin' },
+    payload: { slug: 'collaborator', name: '协作助手' },
+  });
+  expect(employee.statusCode, employee.body).toBe(200);
+  const shared = '请分别检查规格和执行结果';
+  const group = await server.inject({
+    method: 'POST',
+    url: url + '/messages',
+    headers,
+    payload: { message: shared, mentions: ['@spec_reviewer', '@employee:collaborator'] },
+  });
+  expect(group.statusCode, group.body).toBe(200);
+  expect(group.json()).toMatchObject({
+    assistantMessages: [{ authorPersonaId: 'spec_reviewer' }, { authorEmployeeId: employee.json<{ id: string }>().id }],
+  });
+  expect(
+    (await open('member')).json<{ messages: { content: string }[] }>().messages.filter((m) => m.content === shared),
+  ).toHaveLength(1);
+  const message = await server.inject({
+    method: 'POST',
+    url: url + '/messages',
+    headers,
+    payload: { message: '查看成本', tool: { name: 'mcp:orchestration.get_work', args: { workId: work.id } } },
+  });
+  expect(message.statusCode, message.body).toBe(200);
+  const data = message.json<SendAssistantMessageResult>();
+  expect(data.assistantMessage.visibility).toBe('private_only');
+  const view = (await open('member')).json<{ messages: { id: string }[] }>();
+  expect(view.messages.map((m) => m.id)).toContain(data.userMessage.id);
+  expect(view.messages.map((m) => m.id)).not.toContain(data.assistantMessage.id);
+  expect(
+    (
+      await server.inject({
+        method: 'POST',
+        url: url + '/read',
+        headers: { authorization: 'Bearer tok-member' },
+        payload: { lastReadMessageId: data.assistantMessage.id },
+      })
+    ).statusCode,
+  ).toBe(404);
+  const cardResponse = await server.inject({
+    method: 'POST',
+    url: url + '/messages',
+    headers,
+    payload: { message: '暂停工作' },
+  });
+  const card = cardResponse.json<SendAssistantMessageResult>().pendingActionCard!;
+  expect(card?.id, cardResponse.body).toMatch(/^apa_/);
+  const reject = () =>
+    server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/assistant/actions/' + card.id + '/confirm',
+      headers,
+      payload: { confirmationToken: card.confirmationToken, decision: 'reject' },
+    });
+  expect((await Promise.all([reject(), reject()])).map((r) => r.statusCode).sort()).toEqual([200, 409]);
+  const inbox = await server.inject({ method: 'GET', url: '/api/entry/v1/inbox?workId=' + work.id, headers });
+  expect(inbox.statusCode, inbox.body).toBe(200);
+  const live = await server.listen({ host: '127.0.0.1', port: 0 });
+  const hub = host.entryEventStreamHub;
+  const marker = hub.publish(work.orgId, 'session.message_created', {
+    workId: work.id,
+    teamId: work.teamId,
+    messageId: 'old',
+  });
+  for (const payload of [
+    { workId: work.id, visibility: 'private_only', recipientMemberId: 'someone', messageId: 'private' },
+    { workId: 'wrk_other', messageId: 'unrelated' },
+    { workId: work.id, messageId: 'visible' },
+  ])
+    hub.publish(work.orgId, 'session.message_created', { ...payload, teamId: work.teamId });
+  const stream = await fetch(live + '/api/entry/v1/events/stream?workId=' + work.id, {
+    headers: { ...headers, 'Last-Event-ID': String(marker.seq) },
+    signal: AbortSignal.timeout(5000),
+  });
+  expect(stream.status).toBe(200);
+  const reader = stream.body!.getReader();
+  let text = '';
+  try {
+    while (!text.includes('visible')) {
+      const { done, value } = (await reader.read()) as { done: boolean; value?: Uint8Array };
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  expect(text).toContain('visible');
+  expect(text).not.toMatch(/private|unrelated|"old"/);
+  const client = await appPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('fasrun.org_id',$1,true)", [orgB.id]);
+    for (const table of ['session_participant', 'assistant_pending_action', 'assistant_message'])
+      expect((await client.query('select id from entry.' + table + ' where conversation_id=$1', [id])).rows).toEqual(
+        [],
+      );
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });

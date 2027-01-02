@@ -1,4 +1,5 @@
 // PostgreSQL Drizzle repository for context-aware assistant conversations and messages under mandatory org RLS (SF-8 T009, D-9, R-entry-008).
+import { createHash } from 'node:crypto';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type {
@@ -10,8 +11,8 @@ import type {
   AssistantSourceLink,
   AssistantSurface,
 } from '@fasrun/plugin-entry-common';
-import { and, asc, desc, eq, gt, lte, sql } from 'drizzle-orm';
-import { assistantConversation, assistantMessage } from './schema/assistant.js';
+import { and, asc, desc, eq, gt, lte, sql, or } from 'drizzle-orm';
+import { assistantConversation, assistantMessage, assistantPendingAction as action } from './schema/assistant.js';
 
 export interface AssistantRepository {
   createConversation(input: {
@@ -30,6 +31,19 @@ export interface AssistantRepository {
     now: Date,
   ): Promise<readonly AssistantConversationRecord[]>;
   insertMessage(input: {
+    readonly authorKind?: string | undefined;
+    readonly authorMemberId?: string | undefined;
+    readonly authorPersonaId?: string | undefined;
+    readonly authorEmployeeId?: string | undefined;
+    readonly messageKind?: string | undefined;
+    readonly visibility?: 'session' | 'private_only';
+    readonly toolCalls?: unknown[] | undefined;
+    readonly mentions?: unknown[] | undefined;
+    readonly attachments?: unknown[] | undefined;
+    readonly linkedTodoId?: string | undefined;
+    readonly linkedGateId?: string | undefined;
+    readonly linkedStepRunId?: string | undefined;
+    readonly replyToMessageId?: string | undefined;
     readonly orgId: string;
     readonly conversationId: string;
     readonly ownerMemberId: string;
@@ -45,9 +59,10 @@ export interface AssistantRepository {
     readonly estimatedCostUsd: number;
     readonly createdBy: string;
   }): Promise<AssistantMessageRecord>;
+  recentChat?(orgId: string, conversationId: string, memberId: string): Promise<readonly AssistantMessageRecord[]>;
   listMessagesByConversation(orgId: string, conversationId: string): Promise<readonly AssistantMessageRecord[]>;
   findMessageByActionCardId(orgId: string, actionId: string): Promise<AssistantMessageRecord | undefined>;
-  claimAction?(orgId: string, actionId: string, token: string): Promise<boolean>;
+  claimAction?(orgId: string, actionId: string, token: string, actorId: string): Promise<boolean>;
   updateMessageActionCard(
     orgId: string,
     messageId: string,
@@ -56,11 +71,16 @@ export interface AssistantRepository {
   purgeExpiredConversations(orgId: string, now: Date): Promise<number>;
 }
 
-function toConversationRecord(row: typeof assistantConversation.$inferSelect): AssistantConversationRecord {
+export function toConversationRecord(row: typeof assistantConversation.$inferSelect): AssistantConversationRecord {
   return {
     id: row.id,
     orgId: row.orgId,
     ownerMemberId: row.ownerMemberId,
+    scopeKind: row.scopeKind,
+    status: row.status,
+    teamId: row.teamId ?? undefined,
+    workId: row.workId ?? undefined,
+    pinnedGateId: row.pinnedGateId ?? undefined,
     surface: row.surface as AssistantSurface,
     title: row.title,
     contextRef: row.contextRef,
@@ -72,12 +92,25 @@ function toConversationRecord(row: typeof assistantConversation.$inferSelect): A
   };
 }
 
-function toMessageRecord(row: typeof assistantMessage.$inferSelect): AssistantMessageRecord {
+export function toMessageRecord(row: typeof assistantMessage.$inferSelect): AssistantMessageRecord {
   return {
     id: row.id,
     orgId: row.orgId,
     conversationId: row.conversationId,
     ownerMemberId: row.ownerMemberId,
+    authorKind: row.authorKind ?? undefined,
+    authorMemberId: row.authorMemberId ?? undefined,
+    authorPersonaId: row.authorPersonaId ?? undefined,
+    authorEmployeeId: row.authorEmployeeId ?? undefined,
+    messageKind: row.messageKind ?? undefined,
+    toolCalls: row.toolCalls ?? undefined,
+    mentions: row.mentions ?? undefined,
+    attachments: row.attachments ?? undefined,
+    linkedTodoId: row.linkedTodoId ?? undefined,
+    linkedGateId: row.linkedGateId ?? undefined,
+    linkedStepRunId: row.linkedStepRunId ?? undefined,
+    replyToMessageId: row.replyToMessageId ?? undefined,
+    visibility: row.visibility === 'session' ? 'session' : 'private_only',
     role: row.role as AssistantMessageRole,
     content: row.content,
     sources: row.sources ?? [],
@@ -142,6 +175,7 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
           .where(
             and(
               eq(assistantConversation.orgId, orgId),
+              eq(assistantConversation.scopeKind, 'personal'),
               eq(assistantConversation.ownerMemberId, ownerMemberId),
               gt(assistantConversation.retentionExpiresAt, now),
             ),
@@ -163,6 +197,19 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
             orgId: input.orgId,
             conversationId: input.conversationId,
             ownerMemberId: input.ownerMemberId,
+            authorKind: input.authorKind,
+            authorMemberId: input.authorMemberId,
+            authorPersonaId: input.authorPersonaId,
+            authorEmployeeId: input.authorEmployeeId,
+            messageKind: input.messageKind,
+            visibility: input.visibility,
+            toolCalls: input.toolCalls,
+            mentions: input.mentions,
+            attachments: input.attachments,
+            linkedTodoId: input.linkedTodoId,
+            linkedGateId: input.linkedGateId,
+            linkedStepRunId: input.linkedStepRunId,
+            replyToMessageId: input.replyToMessageId,
             role: input.role,
             content: input.content,
             sources: [...input.sources],
@@ -176,14 +223,61 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
             createdBy: input.createdBy,
           })
           .returning();
-        await tx
+        const [conversation] = await tx
           .update(assistantConversation)
           .set({ updatedAt: new Date(), version: sql`${assistantConversation.version} + 1` })
-          .where(and(eq(assistantConversation.orgId, input.orgId), eq(assistantConversation.id, input.conversationId)));
+          .where(and(eq(assistantConversation.orgId, input.orgId), eq(assistantConversation.id, input.conversationId)))
+          .returning();
+        const card = input.pendingActionCard;
+        if (card?.id.startsWith('apa_'))
+          await tx.insert(action).values({
+            id: card.id,
+            orgId: input.orgId,
+            conversationId: input.conversationId,
+            messageId: inserted!.id,
+            workId: conversation?.workId ?? conversation?.contextRef.workId,
+            teamId: conversation?.teamId ?? conversation?.contextRef.teamId,
+            initiatedByMemberId: input.ownerMemberId,
+            confirmerPolicy: card.toolName === 'entry.resolve_todo' ? 'eligible_gate_approver' : 'initiator_only',
+            kind: card.kind,
+            source: card.source ?? 'builtin',
+            toolName: card.toolName,
+            toolVersion: typeof card.parameters['version'] === 'string' ? card.parameters['version'] : '1',
+            personaId: card.personaId,
+            employeeId: card.employeeId,
+            targetObject: card.targetObject,
+            parameters: card.parameters,
+            confirmationTokenHash: createHash('sha256').update(card.confirmationToken).digest('hex'),
+            requiresSecondApprover: card.requiresSecondApprover,
+            expiresAt: new Date(Date.now() + 900000),
+            createdBy: input.createdBy,
+          });
         return toMessageRecord(inserted!);
       });
     },
 
+    async recentChat(orgId, conversationId, memberId) {
+      const m = assistantMessage;
+      return db.withOrg(orgId, async (tx) =>
+        (
+          await tx
+            .select()
+            .from(m)
+            .where(
+              and(
+                eq(m.orgId, orgId),
+                eq(m.conversationId, conversationId),
+                eq(m.messageKind, 'chat'),
+                or(eq(m.visibility, 'session'), eq(m.ownerMemberId, memberId)),
+              ),
+            )
+            .orderBy(desc(m.createdAt), desc(m.id))
+            .limit(24)
+        )
+          .reverse()
+          .map(toMessageRecord),
+      );
+    },
     async listMessagesByConversation(orgId, conversationId): Promise<readonly AssistantMessageRecord[]> {
       return db.withOrg(orgId, async (tx) => {
         const rows = await tx
@@ -197,6 +291,26 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
 
     async findMessageByActionCardId(orgId, actionId): Promise<AssistantMessageRecord | undefined> {
       return db.withOrg(orgId, async (tx) => {
+        if (actionId.startsWith('apa_')) {
+          const [row] = await tx
+            .select({ message: assistantMessage, action })
+            .from(action)
+            .innerJoin(assistantMessage, eq(action.messageId, assistantMessage.id))
+            .where(and(eq(action.orgId, orgId), eq(action.id, actionId)));
+          if (!row || row.message.pendingActionCard?.id !== actionId) return;
+          const card = row.message.pendingActionCard;
+          return {
+            ...toMessageRecord(row.message),
+            ownerMemberId: row.action.initiatedByMemberId,
+            pendingActionCard: {
+              ...card,
+              parameters: row.action.parameters,
+              targetObject: row.action.targetObject,
+              toolName: row.action.toolName,
+              requiresSecondApprover: row.action.requiresSecondApprover,
+            },
+          };
+        }
         const rows = await tx
           .select()
           .from(assistantMessage)
@@ -208,8 +322,43 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
       });
     },
 
-    async claimAction(orgId, actionId, token) {
+    async claimAction(orgId, actionId, token, actorId) {
       return db.withOrg(orgId, async (tx) => {
+        if (actionId.startsWith('apa_')) {
+          const [claimed] = await tx
+            .update(action)
+            .set({
+              status: 'claimed',
+              resolvedByMemberId: actorId,
+              version: sql`${action.version}+1`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(action.orgId, orgId),
+                eq(action.id, actionId),
+                eq(action.status, 'pending'),
+                gt(action.expiresAt, new Date()),
+                // Private cards always require their owner. Gate actions additionally recheck
+                // current assignment and separation of duties in the host before this CAS.
+                or(
+                  eq(action.confirmerPolicy, 'initiator_only'),
+                  and(eq(action.confirmerPolicy, 'eligible_gate_approver'), eq(action.toolName, 'entry.resolve_todo')),
+                ),
+                eq(action.initiatedByMemberId, actorId),
+                eq(action.confirmationTokenHash, createHash('sha256').update(token).digest('hex')),
+              ),
+            )
+            .returning();
+          if (!claimed) return false;
+          await tx
+            .update(assistantMessage)
+            .set({
+              pendingActionCard: sql`jsonb_set(${assistantMessage.pendingActionCard},'{status}','"rejected"'::jsonb)`,
+            })
+            .where(eq(assistantMessage.id, claimed.messageId));
+          return true;
+        }
         const t = assistantMessage;
         // Fail closed on an interrupted execution: a consumed card cannot be submitted again.
         const rows = await tx
@@ -231,6 +380,25 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
     },
     async updateMessageActionCard(orgId, messageId, card): Promise<AssistantMessageRecord | undefined> {
       return db.withOrg(orgId, async (tx) => {
+        if (card.id.startsWith('apa_'))
+          await tx
+            .update(action)
+            .set({
+              status: card.status,
+              proposalId: card.proposalId,
+              auditActorDisplay: card.auditActorDisplay,
+              result: { status: card.status, executedAt: card.executedAt },
+              updatedAt: new Date(),
+              version: sql`${action.version}+1`,
+            })
+            .where(
+              and(
+                eq(action.orgId, orgId),
+                eq(action.id, card.id),
+                eq(action.messageId, messageId),
+                eq(action.status, 'claimed'),
+              ),
+            );
         const [updated] = await tx
           .update(assistantMessage)
           .set({
@@ -248,7 +416,13 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
       return db.withOrg(orgId, async (tx) => {
         const deleted = await tx
           .delete(assistantConversation)
-          .where(and(eq(assistantConversation.orgId, orgId), lte(assistantConversation.retentionExpiresAt, now)))
+          .where(
+            and(
+              eq(assistantConversation.orgId, orgId),
+              eq(assistantConversation.scopeKind, 'personal'),
+              lte(assistantConversation.retentionExpiresAt, now),
+            ),
+          )
           .returning({ id: assistantConversation.id });
         return deleted.length;
       });

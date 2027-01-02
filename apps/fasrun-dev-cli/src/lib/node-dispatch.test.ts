@@ -141,6 +141,7 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
           expect(ctx.prompt).toContain('严禁 git commit --amend、git rebase 或 git reset');
           dir = ctx.tmpDir;
           log('token=should-never-appear');
+          if (ctx.runId === 'run_takeover') writeFileSync(join(ctx.worktreeDir, 'unfinished.ts'), 'pending');
           const answer = await ask('approval', '继续执行？');
           writeFileSync(join(ctx.worktreeDir, 'delivery.txt'), 'delivery');
           git(ctx.worktreeDir, 'add', 'delivery.txt');
@@ -171,6 +172,26 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
     await handler.receive({ ...input, kind: 'cancel', runId: 'run_2' });
     await next;
     expect(out.at(-1)?.payload.status).toBe('cancelled');
+    const taking = handler.receive({
+      ...input,
+      runId: 'run_takeover',
+      payload: { ...input.payload, attemptNumber: 4 },
+    });
+    await vi.waitFor(() => expect(out.at(-1)?.kind).toBe('question'), { timeout: 5000 });
+    await handler.receive({
+      ...input,
+      kind: 'takeover',
+      runId: 'run_takeover',
+      payload: { actorId: 'member', reason: '人工接管' },
+    });
+    await taking;
+    expect(out.at(-1)?.payload).toMatchObject({
+      status: 'taken_over',
+      changedFiles: ['unfinished.ts'],
+      branchName: expect.any(String) as unknown,
+    });
+    expect(JSON.stringify(out.at(-1))).not.toContain(root);
+    expect(existsSync(dir)).toBe(false);
     for (const [patch, reason] of [
       [{ modelScopedApiKey: '' }, '短时凭据'],
       [{ baseBranch: 'missing' }, '目标分支不存在'],

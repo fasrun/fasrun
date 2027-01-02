@@ -35,6 +35,8 @@ export interface RegisterEntryTodoNotificationRoutesOptions {
   readonly prefix?: string;
   readonly todoNotificationService: TodoNotificationService;
   readonly eventHub: EntryEventStreamHub;
+  readonly interactiveMember?: (request: FastifyRequest) => Promise<boolean>;
+  canViewWork?: (req: FastifyRequest, id: string) => Promise<boolean>;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly memberNames?: (orgId: string, ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   readonly resolveActorName?: (orgId: string, memberId: string) => Promise<string | undefined>;
@@ -286,7 +288,9 @@ export function registerEntryTodoNotificationRoutes(
         answerText?: string;
         freeTextAnswer?: string;
         adoptedRecommendation?: boolean;
-        decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer';
+        decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer' | 'route_back' | 'add_context_rerun';
+        additionalContext?: string;
+        targetNodeId?: string;
         confirmedRisk?: boolean;
       };
       const actorId = principal.memberId ?? principal.principalId;
@@ -307,17 +311,22 @@ export function registerEntryTodoNotificationRoutes(
       const recommendation = card.recommendedOptionId ?? card.options.find((o) => o.recommended)?.id;
       const selected =
         body.selectedOptionId ?? (effectiveDecision === 'adopt_recommendation' ? recommendation : undefined);
+      const rework = effectiveDecision === 'route_back' || effectiveDecision === 'add_context_rerun';
       const choice = card.options.find((o) => o.id === selected);
       if (
         (body.selectedOptionId !== undefined && !choice) ||
         ((effectiveDecision === 'approve' || effectiveDecision === 'reject') && !choice) ||
-        (!choice && (!card.allowFreeTextAnswer || !note)) ||
+        (rework && selected !== undefined) ||
+        (!rework && !choice && (!card.allowFreeTextAnswer || !note)) ||
         (effectiveAnswerText !== undefined && typeof effectiveAnswerText !== 'string') ||
-        (note && !card.allowFreeTextAnswer && !choice?.requireNote) ||
+        (!rework && note && !card.allowFreeTextAnswer && !choice?.requireNote) ||
         (choice?.requireNote && !note) ||
         (choice?.danger && body.confirmedRisk !== true) ||
         (effectiveDecision === 'adopt_recommendation' && (!choice || choice.id !== recommendation)) ||
-        (effectiveDecision && !['approve', 'reject', 'adopt_recommendation', 'answer'].includes(effectiveDecision)) ||
+        (effectiveDecision &&
+          !['approve', 'reject', 'adopt_recommendation', 'answer', 'add_context_rerun', 'route_back'].includes(
+            effectiveDecision,
+          )) ||
         (body.channel && !['workbench', 'feishu', 'github', 'cli', 'mcp'].includes(body.channel)) ||
         (choice &&
           ['approve', 'reject'].includes(choice.value) &&
@@ -340,14 +349,18 @@ export function registerEntryTodoNotificationRoutes(
             !principal.serviceScope &&
             !/^(agt_|ai_review)/i.test(principal.principalId) &&
             !/^(agt_|ai_review)/i.test(actorId) &&
-            (!principal.credentialKind || principal.credentialKind === 'oidc') &&
-            !principal.scopes &&
+            (options.interactiveMember
+              ? await options.interactiveMember(request)
+              : (!principal.credentialKind || principal.credentialKind === 'oidc') && !principal.scopes) &&
             (body.channel ?? 'workbench') === 'workbench',
           orgId: principal.orgId,
           todoId: params.id,
           actorId,
           actorName: resolvedName,
           channel: body.channel ?? 'workbench',
+          ...(body.confirmedRisk === true ? { confirmedRisk: true } : {}),
+          ...(body.additionalContext ? { additionalContext: body.additionalContext } : {}),
+          ...(body.targetNodeId ? { targetNodeId: body.targetNodeId } : {}),
           ...(choice ? { selectedOptionId: choice.id } : {}),
           ...(note ? { answerText: note } : {}),
           ...(effectiveDecision ? { decision: effectiveDecision } : {}),
@@ -655,6 +668,10 @@ export function registerEntryTodoNotificationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const actor = principal.memberId ?? principal.principalId;
       const scope = options.teamScope?.(request);
+      const { workId } = request.query as { workId?: string };
+      if (workId !== undefined && (!workId || !(await options.canViewWork?.(request, workId))))
+        return reply.status(403).send({ status: 403 });
+      const since = Number(request.headers['last-event-id']);
       reply.hijack();
       const raw = reply.raw;
       raw.writeHead(200, {
@@ -666,33 +683,48 @@ export function registerEntryTodoNotificationRoutes(
 
       const ping = setInterval(() => raw.write(': ping\n\n'), 25000);
       let queue = Promise.resolve();
-      const unsubscribe = options.eventHub.subscribe(principal.orgId, (event) => {
-        if (raw.writableEnded || raw.destroyed) return;
-        const { teamId, assigneeMemberIds, recipientMemberId, escalatedToMemberIds } = event.payload;
-        if (event.type.startsWith('notification.')) {
-          if (recipientMemberId !== actor || (scope && teamId && teamId !== scope)) return;
-        } else {
-          if (typeof teamId !== 'string' || !teamId || (scope && scope !== teamId)) return;
-          if (
-            event.type.startsWith('todo.') &&
-            (!Array.isArray(assigneeMemberIds) || !assigneeMemberIds.includes(actor)) &&
-            (!Array.isArray(escalatedToMemberIds) || !escalatedToMemberIds.includes(actor))
-          )
-            return;
-        }
-        queue = queue
-          .then(async () => {
-            if (typeof teamId === 'string') {
-              const teams = await options.visibleTeams?.(request);
-              if (teams && !teams.includes(teamId)) return;
-            }
-            if (!raw.destroyed && !raw.writableEnded)
-              raw.write(`id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-          })
-          .catch(() => {
-            raw.destroy();
-          });
-      });
+      const unsubscribe = options.eventHub.subscribe(
+        principal.orgId,
+        (event) => {
+          if (raw.writableEnded || raw.destroyed) return;
+          const { teamId, assigneeMemberIds, recipientMemberId, escalatedToMemberIds } = event.payload;
+          if (workId && event.payload['workId'] !== workId) return;
+          if (event.payload['visibility'] === 'private_only' && recipientMemberId !== actor) return;
+          if (event.type.startsWith('notification.')) {
+            if (recipientMemberId !== actor || (scope && teamId && teamId !== scope)) return;
+          } else {
+            if (typeof teamId !== 'string' || !teamId || (scope && scope !== teamId)) return;
+            if (
+              (event.type.startsWith('todo.') || event.type.startsWith('inbox.')) &&
+              (!Array.isArray(assigneeMemberIds) || !assigneeMemberIds.includes(actor)) &&
+              (!Array.isArray(escalatedToMemberIds) || !escalatedToMemberIds.includes(actor))
+            )
+              return;
+          }
+          queue = queue
+            .then(async () => {
+              if (typeof teamId === 'string') {
+                const teams = await options.visibleTeams?.(request);
+                if (teams && !teams.includes(teamId)) return;
+              }
+              const ref = event.payload['workId'];
+              // Inbox events use the recipient ACL above. Only Work subscriptions and Work data require work.view.
+              if (
+                (workId || /^(session|execution|work)\./.test(event.type)) &&
+                typeof ref === 'string' &&
+                options.canViewWork &&
+                !(await options.canViewWork(request, ref))
+              )
+                return;
+              if (!raw.destroyed && !raw.writableEnded)
+                raw.write(`id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+            })
+            .catch(() => {
+              raw.destroy();
+            });
+        },
+        Number.isSafeInteger(since) && since >= 0 ? since : undefined,
+      );
 
       raw.on('close', () => {
         clearInterval(ping);

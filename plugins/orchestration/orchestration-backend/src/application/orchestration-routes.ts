@@ -82,6 +82,7 @@ const EditWorkDetails = z
   .strict();
 
 export interface RegisterOrchestrationRoutesOptions extends ManagementScope {
+  control?: (req: FastifyRequest, id: string, action: 'takeover' | 'handback', note: string) => Promise<unknown>;
   canWriteWorks?: (
     request: FastifyRequest,
     ids: readonly string[],
@@ -182,6 +183,37 @@ export function registerOrchestrationRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  const control = options.control;
+  if (control)
+    for (const action of ['takeover', 'handback'] as const)
+      server.post(
+        prefix + '/works/:id/' + action,
+        {
+          config: {
+            fasrunAuth: {
+              permission: 'work.intervene',
+              risk: { readOnly: false, destructive: false, idempotent: false },
+              summary: action === 'takeover' ? '人工接管执行' : '交还执行',
+            },
+          },
+        },
+        async (req, reply) => {
+          const parsed = z
+            .strictObject({ note: z.string().max(2000).optional(), reason: z.string().max(2000).optional() })
+            .safeParse(req.body ?? {});
+          if (!parsed.success) return reply.status(422).send({ status: 422 });
+          try {
+            return await control(
+              req,
+              (req.params as { id: string }).id,
+              action,
+              parsed.data.note ?? parsed.data.reason ?? '',
+            );
+          } catch (err) {
+            return sendOrchestrationError(reply, err);
+          }
+        },
+      );
   const loadOptions = options.workCreateOptions;
   if (loadOptions)
     server.get(

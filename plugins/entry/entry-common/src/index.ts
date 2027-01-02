@@ -45,6 +45,7 @@ export {
   formatAssistantActorDisplay,
   MIN_ASSISTANT_RETENTION_DAYS,
   SendAssistantMessageInputSchema,
+  SessionMessageSchema,
   wrapUntrustedAssistantContext,
   type AssistantActionCardKind,
   type AssistantActionCardStatus,

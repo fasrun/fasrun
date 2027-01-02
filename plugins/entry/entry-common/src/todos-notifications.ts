@@ -61,6 +61,8 @@ export interface TodoDecisionOption {
 }
 
 export interface TodoDecisionCard {
+  readonly supportsContextRerun?: boolean;
+  readonly reworkTargets?: readonly { id: string; stepId: string; label: string; phase?: string }[];
   readonly approvalFormSchema?: readonly {
     key: string;
     label: string;
@@ -248,7 +250,13 @@ export type EntrySseEventType =
   | 'notification.created'
   | 'notification.updated'
   | 'execution.log'
-  | 'execution.status';
+  | 'execution.status'
+  | 'session.message_created'
+  | 'session.action_updated'
+  | 'session.participant_updated'
+  | 'inbox.item_updated'
+  | 'work.gate_created'
+  | 'execution.updated';
 
 export interface EntrySseEvent {
   readonly seq: number;

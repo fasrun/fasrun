@@ -309,7 +309,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       if (route.endsWith('/check-runs')) {
         if (solo) {
           const check_runs =
-            'typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
+            'design-system-gates visual-regression typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
               .split(' ')
               .map((name) => ({ name, status: 'completed', conclusion: 'success' }));
           send({ check_runs, total_count: check_runs.length });
@@ -397,7 +397,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     }
     if (path === base + '/commits/' + commitSha + '/check-runs') {
       const check_runs =
-        'typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
+        'design-system-gates visual-regression typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
           .split(' ')
           .map((name) => ({
             name,
@@ -1386,6 +1386,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       works + '/' + todos[0]!.workId + '?context=1',
     );
     expect(timing.intakeMs).toBeGreaterThanOrEqual(0);
+    const timeline = await request<{ messages: { messageKind: string; linkedTodoId: string }[] }>(
+      'entry/v1/works/' + todos[0]!.workId + '/session',
+    );
+    expect(timeline.messages.filter((m) => m.linkedTodoId === todos[0]!.id).map((m) => m.messageKind)).toEqual([
+      'gate_card',
+      'gate_decision',
+    ]);
     expect(timing.intakeConfirmationMs).toBeGreaterThanOrEqual(0);
     expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).toContainEqual(
       expect.objectContaining({ kind: 'spec_review', workId: todos[0]!.workId }),
@@ -2060,6 +2067,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         },
         declaration: enrolledDeclaration,
         onFrameReceived(frame) {
+          if (frame.kind === 'takeover') {
+            client.sendFrame({
+              kind: 'status',
+              runId: frame.runId!,
+              payload: {
+                status: 'taken_over',
+                branchName: 'work/attempt',
+                headCommitSha: commitSha,
+                changedFiles: ['a.ts'],
+                diffStat: 'a.ts | 1 +',
+              },
+            });
+            return;
+          }
           if (frame.kind === 'steer') {
             const message = frame.payload as { messageId: string; actorId: string; text: string };
             steered.push(message.text);
@@ -2171,7 +2192,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         );
         expect(steered).toEqual(['补齐验证']);
         await request(works + '/' + direct + '/pause', {});
-        await request(steer, { text: '停止后禁止注入' }, memberId, 409);
+        expect(await request(steer, { text: '暂停期间排队' })).toMatchObject({ status: 'deferred' });
+        expect((await context(direct)).runs[0]).toMatchObject({
+          instructions: [{ status: 'applied' }, { status: 'deferred' }],
+        });
         expect(steered).toHaveLength(1);
         await vi.waitFor(() => expect(frames).toContain('cancel'));
         expect((await context(direct)).availableActions).toContain('resume');
@@ -2750,9 +2774,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           resolvedModel: 'gemini-4-neon-medium',
           reasoningEffort: null,
         });
+        await request(works + '/' + agy + '/takeover', { reason: '人工修改' });
+        await vi.waitFor(async () => expect((await context(agy)).runs[0]?.status).toBe('taken_over'), {
+          timeout: 5000,
+        });
+        await request(works + '/' + agy + '/handback', { note: '已修改，请继续' });
+        await vi.waitFor(async () => expect((await context(agy)).runs[0]?.status).toBe('running'), { timeout: 5000 });
         await request(works + '/' + agy + '/cancel', {});
         await request(strategyPath, { defaultEnvTemplateId: null });
-        expect(issued).toBe(7);
+        expect(issued).toBe(8);
         expect(revoked.size).toBe(issued);
         expect(receivedKeys).toEqual(new Set([...revoked].map((id) => 'fixture-' + id)));
         expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(

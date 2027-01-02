@@ -105,7 +105,7 @@ export interface WorkflowRepository {
   runs(org: string): Promise<Run[]>;
   run(org: string, id: string): Promise<Run | undefined>;
   create(run: Run): Promise<void>;
-  command(org: string, id: string, command: Run['commandState']): Promise<void>;
+  command(org: string, id: string, command: Run['commandState'], expectedWaitId?: string): Promise<void>;
   append(run: Run, node: WorkflowNodeExecution): Promise<void>;
   nodes(org: string, id: string): Promise<WorkflowNodeExecution[]>;
   settle(run: Run, waits: Wait[], state: Session): Promise<void>;
@@ -157,8 +157,10 @@ export function createMemoryWorkflowRepository(): WorkflowRepository {
       nodes.set(run.id, []);
       return Promise.resolve();
     },
-    command(org, id, command) {
+    command(org, id, command, expectedWaitId) {
       const run = get(org, id);
+      if (expectedWaitId && ![...waits.values()].some((w) => w.run === run && w.state && w.wait.id === expectedWaitId))
+        throw conflict();
       if (run.commandState === command) return Promise.resolve();
       if (!['running', 'waiting'].includes(run.status)) throw conflict();
       run.commandState = command;

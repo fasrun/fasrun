@@ -43,6 +43,8 @@ export {
   type RegisterEntryDocsRoutesOptions,
   type RegisterEntryTodoNotificationRoutesOptions,
 } from './application/entry-routes.js';
+export { createSessionStore } from './infrastructure/sessions.js';
+export { registerCollaborationRoutes } from './application/collaboration.js';
 export { createEntryEventStreamHub } from './application/event-stream-hub.js';
 export {
   mountUnifiedResourceRoutes,

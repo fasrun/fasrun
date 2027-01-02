@@ -263,13 +263,24 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
   const runner = createNodeExecutionRunner();
   const jobs = new Map<
     string,
-    { abort: AbortController; inbox?: ExecutionInbox; answer?: (text: string) => void; done: Promise<void> }
+    {
+      takeover?: (actorId: string, reason: string) => Promise<void>;
+      abort: AbortController;
+      inbox?: ExecutionInbox;
+      answer?: (text: string) => void;
+      done: Promise<void>;
+    }
   >();
   const root = options.root ?? join(homedir(), '.fasrun');
   async function receive(frame: NodeStreamFrame) {
     const { runId, payload: p } = frame;
     if (!validPart(runId)) return;
     const active = jobs.get(runId);
+    if (frame.kind === 'takeover') {
+      if (active && typeof p['actorId'] === 'string' && p['actorId'])
+        await active.takeover?.(p['actorId'], redactNodeText(p['reason'], 500));
+      return;
+    }
     if (frame.kind === 'cancel') {
       active?.abort.abort();
       return;
@@ -317,7 +328,9 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         payload: { ...(envValues.length ? (scrub(data) as Record<string, unknown>) : data), ...ids },
       });
     const abort = new AbortController();
+    let requestedTakeover: [string, string] | undefined;
     const job: {
+      takeover?: (actorId: string, reason: string) => Promise<void>;
       abort: AbortController;
       inbox?: ExecutionInbox;
       answer?: (text: string) => void;
@@ -325,6 +338,10 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
     } = {
       abort,
       done: Promise.resolve(),
+      takeover(actor, reason) {
+        requestedTakeover ??= [actor, reason];
+        return Promise.resolve();
+      },
     };
     const inbox = new ExecutionInbox((receipt) => emit('telemetry', { receipt }));
     if (p['stageRole'] !== 'ai_review') job.inbox = inbox;
@@ -961,7 +978,58 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         },
         { once: true },
       );
+      job.takeover = async (actorId, reason) => {
+        await handle.takeover({ actorId, reason });
+      };
+      if (requestedTakeover) await job.takeover(...requestedTakeover);
       const result = await handle.result;
+      if (result.status === 'taken_over' && result.takeover) {
+        const { branchName, headCommitSha, worktreeDir } = result.takeover;
+        // A retained worktree still references the dispatch repository's Git directory.
+        temporaryRepo = undefined;
+        const inspect = async (...args: string[]) => {
+          try {
+            const { stdout } = await git(
+              'git',
+              ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args],
+              {
+                cwd: worktreeDir,
+                timeout: 3000,
+                maxBuffer: 262144,
+                env: {
+                  PATH: process.env.PATH,
+                  GIT_CONFIG_GLOBAL: '/dev/null',
+                  GIT_CONFIG_NOSYSTEM: '1',
+                  GIT_TERMINAL_PROMPT: '0',
+                },
+              },
+            );
+            return stdout;
+          } catch {
+            return '';
+          }
+        };
+        const diff = ['diff', '--no-ext-diff', '--no-textconv'];
+        const base = result.baseCommitSha || 'HEAD';
+        const [tracked, untracked, stat] = await Promise.all([
+          inspect(...diff, '--name-only', '-z', base, '--'),
+          inspect('ls-files', '--others', '--exclude-standard', '-z'),
+          inspect(...diff, '--shortstat', base, '--'),
+        ]);
+        const changedFiles = (tracked + untracked)
+          .split('\0')
+          .filter((file) => file && !/^(?:\/|[A-Za-z]:)|[\\\r\n]/.test(file) && !file.split('/').includes('..'))
+          .slice(0, 100)
+          .map((file) => clean(file));
+        emit('status', {
+          status: 'taken_over',
+          branchName,
+          headCommitSha,
+          diffStat: clean(stat.trim() || `${String(changedFiles.length)} changed files`),
+          changedFiles,
+        });
+        return;
+      }
       emit('telemetry', { activeElapsedMs: result.activeElapsedMs, tokens, actualModel });
       const failureSummary =
         ((result.failureKind === 'hook_failed' || result.failureKind === 'timeout') && clean(result.failureDetail)) ||

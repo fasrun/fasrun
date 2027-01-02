@@ -141,6 +141,13 @@
       "when": 1798816000000,
       "tag": "0019_notification_template_override",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798902400000,
+      "tag": "0020_work_collaboration_sessions",
+      "breakpoints": true
     }
   ]
 }

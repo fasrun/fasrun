@@ -379,3 +379,17 @@ it('uses the scoped team capacity, independent of the member queue, and masks cr
     await app.close();
   }
 });
+
+it('CH-1 replays only newer events from the requested organization in a bounded window', () => {
+  const hub = createEntryEventStreamHub();
+  const first = hub.publish('a', 'session.message_created', { workId: 'one' });
+  hub.publish('b', 'session.message_created', { workId: 'two' });
+  hub.publish('a', 'inbox.item_updated', { workId: 'one' });
+  const seen: string[] = [];
+  hub.subscribe('a', (e) => seen.push(e.type), first.seq)();
+  expect(seen).toEqual(['inbox.item_updated']);
+  for (let i = 0; i < 300; i++) hub.publish('a', 'execution.updated', {});
+  let count = 0;
+  hub.subscribe('a', () => count++, 0)();
+  expect(count).toBe(256);
+});

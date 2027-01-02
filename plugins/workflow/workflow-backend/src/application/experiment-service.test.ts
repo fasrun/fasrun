@@ -393,7 +393,7 @@ it('preserves the best in keep-all mode and compensates reviewer failure, reject
   expect(await svc.repository.get(ctx.orgId, run.id)).toMatchObject({ status: 'running', pendingOperation: null });
   const reviewer = { ...ctx, actorId: 'mem_2' };
   const gates = new Set<string>();
-  for (const decision of ['reject', 'approve'] as const) {
+  for (const decision of ['reject', 'add_context_rerun', 'approve'] as const) {
     await svc.promoteToHumanReview(ctx, run.id, 'verify');
     expect(promoteBestAttemptToReview).toHaveBeenLastCalledWith(
       expect.objectContaining({ bestAttempt: first.attempt, note: 'verify' }),
@@ -404,7 +404,10 @@ it('preserves the best in keep-all mode and compensates reviewer failure, reject
     gates.add(op.gateId);
     await expect(svc.resolveHumanReview(ctx, run.id, op.gateId, decision)).rejects.toThrow();
     const result = await svc.resolveHumanReview(reviewer, run.id, op.gateId, decision, 'retry');
-    expect(result.status).toBe(decision === 'reject' ? 'paused' : 'completed');
+    expect(result.status).toBe(
+      decision === 'add_context_rerun' ? 'running' : decision === 'reject' ? 'paused' : 'completed',
+    );
+    if (decision === 'add_context_rerun') expect(result.activeBranches[0]?.guidance).toBe('retry');
     await expect(svc.resolveHumanReview(reviewer, run.id, op.gateId, decision)).rejects.toThrow();
     if (decision === 'reject') {
       expect(result.stopReason).toContain('retry');

@@ -16,6 +16,7 @@ export interface RegisterEntryAssistantRoutesOptions {
   readonly employee?: CreateContextAssistantServiceOptions['employee'];
   readonly personas?: ReturnType<typeof registerAssistantPersonas>;
   readonly selectedTeam?: (request: FastifyRequest) => string | null | undefined;
+  readonly interactiveMember?: (request: FastifyRequest) => Promise<boolean>;
   readonly actionInTeam?: (orgId: string, teamId: string, actionId: string) => Promise<boolean>;
   readonly assistantGateway?: (
     orgId: string,
@@ -29,7 +30,7 @@ export interface RegisterEntryAssistantRoutesOptions {
   readonly resolveActorName?: (orgId: string, memberId: string) => Promise<string | undefined>;
 }
 
-function sendAssistantError(reply: FastifyReply, error: unknown): FastifyReply {
+export function sendAssistantError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ZodError) {
     return reply
       .status(422)
@@ -245,6 +246,14 @@ export function registerEntryAssistantRoutes(
           actorId,
           actorDisplay,
           actionId: params.id,
+          interactiveMember:
+            principal.kind === 'member' &&
+            !!principal.memberId &&
+            !principal.agentIdentityId &&
+            !principal.serviceScope &&
+            (options.interactiveMember
+              ? await options.interactiveMember(request)
+              : (!principal.credentialKind || principal.credentialKind === 'oidc') && !principal.scopes),
           payload,
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
         });

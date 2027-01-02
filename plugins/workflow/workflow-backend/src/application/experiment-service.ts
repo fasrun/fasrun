@@ -520,17 +520,26 @@ export function createExperimentService(opts: Options) {
     ctx: ExperimentActor,
     id: string,
     gateId: string,
-    decision: 'approve' | 'reject',
+    decision: 'approve' | 'reject' | 'add_context_rerun',
     reason?: string,
   ) {
     human(ctx);
-    const message = clean(reason ?? null);
+    const rework = decision === 'add_context_rerun';
+    const limits = rework ? await ceiling(ctx.orgId, (await repo.get(ctx.orgId, id)).teamId) : undefined;
+    const message = clean(rework ? GuidanceSchema.parse({ guidance: reason }).guidance : (reason ?? null));
     const run = await repo.mutate(ctx.orgId, id, ctx.actorId, (run) => {
       const pending = run.pendingOperation;
       if (run.status !== 'waiting_human_merge' || pending?.kind !== 'review' || pending.gateId !== gateId)
         throw conflict();
       if (pending.requestedBy === ctx.actorId) throw forbidden();
       run.pendingOperation = null;
+      if (limits) {
+        recheck(run, limits);
+        for (const branch of run.activeBranches) branch.guidance = message;
+        transition(run, 'running');
+        run.stopReason = null;
+        return Promise.resolve({ result: run });
+      }
       transition(run, decision === 'approve' ? 'completed' : 'paused');
       run.stopReason =
         decision === 'approve' ? 'review_approved' : 'review_rejected' + (message ? ' · ' + message : '');

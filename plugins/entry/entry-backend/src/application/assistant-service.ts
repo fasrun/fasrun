@@ -3,9 +3,9 @@ import { callAssistantModel, type AssistantModelProvider } from './assistant-mod
 import type { CustomAssistantEmployee } from '@fasrun/plugin-entry-common';
 import { createAssistantToolBus, type AssistantTools } from './assistant-tool-bus.js';
 import type { registerAssistantPersonas } from './assistant-personas.js';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId, redactSecretString } from '@fasrun/contracts-core';
 import {
   type AssistantPersonaId,
   ConfirmAssistantActionInputSchema,
@@ -28,7 +28,7 @@ import {
   type FeishuQaResponse,
   type SendAssistantMessageResult,
 } from '@fasrun/plugin-entry-common';
-import type { ContextAssistantService } from '@fasrun/plugin-entry-node';
+import type { EntryEventStreamHub, ContextAssistantService } from '@fasrun/plugin-entry-node';
 import type { AssistantRepository } from '../infrastructure/assistant-repository.js';
 
 export interface AssistantReadableItem {
@@ -106,6 +106,8 @@ export interface AssistantActionExecutionResult {
 }
 
 export interface CreateContextAssistantServiceOptions {
+  assertWorkAccess?: (org: string, member: string, team: string, work: string) => Promise<void>;
+  eventHub?: EntryEventStreamHub;
   readonly tools?: AssistantTools;
   readonly modelProvider?: AssistantModelProvider;
   readonly employee?: (org: string, team: string, id: string) => Promise<CustomAssistantEmployee>;
@@ -164,10 +166,8 @@ const DEFAULT_MODEL = 'anthropic/claude-sonnet-4';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function safeTokenEqual(expected: string, actual: string): boolean {
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(actual, 'utf8');
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(expected), digest(actual));
 }
 
 /**
@@ -440,7 +440,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           problemCode: 'entry.assistant_conversation_not_found',
         });
       }
-      if (conversation.ownerMemberId !== input.ownerMemberId) {
+      if (conversation.scopeKind === 'work_session' || conversation.ownerMemberId !== input.ownerMemberId) {
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Assistant conversations are strictly isolated per member', {
           problemCode: 'entry.assistant_conversation_forbidden',
           conversationId: input.conversationId,
@@ -476,9 +476,11 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         payload.contextRef.teamId = scopedTeam;
       }
       const teamId = scopedTeam ?? input.orgId;
-      const personaId = payload.personaId ?? 'general';
+      const personaId = input.session && payload.employeeId ? 'general' : (payload.personaId ?? 'general');
       const employee = await employeeFor(input.orgId, teamId, payload.employeeId);
-      if (employee && personaId !== 'general') throw new FasrunError(ErrorCodes.FORBIDDEN, '不允许组合多个助手身份');
+      // Work mentions are dispatched independently. Never merge two roles' grants.
+      if (!input.session && employee && personaId !== 'general')
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '不允许组合多个助手身份');
       if (employee?.instructions)
         untrustedBlocks.push({
           source: 'employee',
@@ -489,6 +491,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
 
       const scope = {
         orgId: input.orgId,
+        workId: input.session?.workId,
         actorId: input.actorId,
         actorDisplay: input.actorDisplay,
         teamId,
@@ -541,7 +544,14 @@ export function createContextAssistantService(options: CreateContextAssistantSer
             problemCode: 'entry.assistant_conversation_not_found',
           });
         }
-        if (existing.ownerMemberId !== input.actorId) {
+        if (
+          input.session
+            ? existing.scopeKind !== 'work_session' ||
+              existing.status !== 'active' ||
+              existing.workId !== input.session.workId ||
+              existing.teamId !== teamId
+            : existing.scopeKind === 'work_session' || existing.ownerMemberId !== input.actorId
+        ) {
           throw new FasrunError(
             ErrorCodes.FORBIDDEN,
             'Cannot append messages to another member’s assistant conversation',
@@ -587,34 +597,99 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         );
       }
 
+      const previous = payload.conversationId
+        ? (
+            await (!input.session?.replyToMessageId && options.repository.recentChat
+              ? options.repository.recentChat(input.orgId, conversation.id, input.actorId)
+              : options.repository.listMessagesByConversation(input.orgId, conversation.id))
+          ).filter((m) => m.visibility !== 'private_only' || m.ownerMemberId === input.actorId)
+        : [];
+      if (
+        input.session?.replyToMessageId &&
+        !previous.some((m) => m.id === input.session?.replyToMessageId && m.visibility !== 'private_only')
+      )
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '未找到引用消息');
+      const sharedTurnId = input.session?.sharedTurnId;
+      const sharedTurn = sharedTurnId ? previous.find((m) => m.id === sharedTurnId) : undefined;
+      if (sharedTurnId) {
+        if (
+          !sharedTurn ||
+          sharedTurn.role !== 'user' ||
+          sharedTurn.ownerMemberId !== input.actorId ||
+          sharedTurn.content !== redactSecretString(payload.message)
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '共享发言已失效');
+        // Do not feed a sibling role's response back as history of this turn.
+        previous.splice(previous.indexOf(sharedTurn));
+      }
+      const history: { role: 'user' | 'assistant'; content: string; authorLabel?: string }[] = [];
+      let remaining = 8000;
+      for (const m of previous.reverse()) {
+        if (history.length >= 12 || remaining < 128) break;
+        if (
+          m.untrustedContextBlocked ||
+          m.pendingActionCard ||
+          (m.messageKind && m.messageKind !== 'chat') ||
+          detectUntrustedInjectionAttempt(m.content)
+        )
+          continue;
+        const text = redactSecretString(m.content).slice(0, Math.min(1600, remaining - 100));
+        const external = m.ownerMemberId !== input.actorId || m.role !== 'user' || m.toolCalls?.length;
+        const content = external ? wrapUntrustedAssistantContext(text, 'history') : text;
+        if (content.length > remaining) break;
+        history.unshift({
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content,
+          authorLabel: m.authorMemberId ?? m.ownerMemberId,
+        });
+        remaining -= content.length;
+      }
+      function broadcast(message: AssistantMessageRecord) {
+        if (input.session)
+          options.eventHub?.publish(input.orgId, 'session.message_created', {
+            teamId,
+            workId: input.session.workId,
+            sessionId: conversation.id,
+            messageId: message.id,
+            visibility: message.visibility,
+            ...(message.visibility === 'private_only' ? { recipientMemberId: input.actorId } : {}),
+          });
+      }
       // 4) Persist user message.
-      const userMessage = await options.repository.insertMessage({
-        orgId: input.orgId,
-        conversationId: conversation.id,
-        ownerMemberId: input.actorId,
-        role: 'user',
-        content: payload.message,
-        // Retain per-turn labels only. Never persist external text with the user's instructions.
-        sources: [
-          ...[payload.contextRef.workId, payload.contextRef.repo, payload.contextRef.entityId]
-            .filter((id, index, ids): id is string => !!id && ids.indexOf(id) === index)
-            .map((label) => ({ label, url: payload.contextRef.page, entityType: 'context' })),
-          ...(payload.untrustedContext ?? []).map(({ source }) => ({
-            label: source,
-            url: payload.contextRef.page,
-            entityType: 'untrusted',
-          })),
-        ],
-        pendingActionCard: null,
-        untrustedContextBlocked: false,
-        modelProvider: null,
-        modelId: null,
-        promptTokens: 0,
-        completionTokens: 0,
-        estimatedCostUsd: 0,
-        createdBy: input.actorId,
-      });
+      const userMessage =
+        sharedTurn ??
+        (await options.repository.insertMessage({
+          orgId: input.orgId,
+          conversationId: conversation.id,
+          ownerMemberId: input.actorId,
+          role: 'user',
+          authorKind: 'human',
+          authorMemberId: input.actorId,
+          mentions: input.session?.mentions,
+          replyToMessageId: input.session?.replyToMessageId,
+          content: input.session ? redactSecretString(payload.message) : payload.message,
+          // Retain per-turn labels only. Never persist external text with the user's instructions.
+          sources: [
+            ...[payload.contextRef.workId, payload.contextRef.repo, payload.contextRef.entityId]
+              .filter((id, index, ids): id is string => !!id && ids.indexOf(id) === index)
+              .map((label) => ({ label, url: payload.contextRef.page, entityType: 'context' })),
+            ...(payload.untrustedContext ?? []).map(({ source }) => ({
+              label: source,
+              url: payload.contextRef.page,
+              entityType: 'untrusted',
+            })),
+          ],
+          pendingActionCard: null,
+          untrustedContextBlocked: false,
+          modelProvider: null,
+          modelId: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          estimatedCostUsd: 0,
+          createdBy: input.actorId,
+        }));
 
+      if (!sharedTurn) broadcast(userMessage);
       // 5) Query readable data strictly with the caller's own permissions (ZERO privilege escalation!).
       const rawCandidates =
         payload.tool || payload.message.trim() === '/tools'
@@ -685,7 +760,10 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         replyContent = result.content;
       } else if (
         !untrustedInjectionDetected &&
-        !employee &&
+        (!employee ||
+          (intent.toolName &&
+            employee.allowedToolNames.includes(intent.toolName) &&
+            employee.skillPolicies[intent.toolName] !== 'deny')) &&
         (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal')
       ) {
         await bus.guard(scope, builtin(intent.toolName!));
@@ -738,10 +816,11 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         } else if (!todos && !permDecision.allowed) {
           replyContent = `您当前没有执行「${intent.actionLabel}」所需的权限（\`${intent.requiredPermission}\`）。助手严格遵循您的个人权限边界，不会提升权限或代为执行。`;
         } else {
-          const actionId = newId('act');
+          const actionId = newId('apa');
           const confirmationToken = `cnf_${randomBytes(16).toString('hex')}`;
           pendingActionCard = {
             id: actionId,
+            employeeId: employee?.id,
             personaId,
             source: 'builtin',
             kind: intent.kind,
@@ -798,6 +877,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
               provider: governance.provider,
               model: governance.model,
               message: payload.message,
+              history,
               context: [
                 ...untrustedBlocks.map((b) => b.wrapped),
                 ...authorizedItems
@@ -815,7 +895,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       }
 
       // 7) Compute & record team_api billing (NEVER personal_subscription!).
-      const usage = estimateTokenUsage(payload.message, replyContent);
+      const usage = estimateTokenUsage([...history.map((m) => m.content), payload.message].join('\n'), replyContent);
       const billing: AssistantBillingSummary = {
         callMode: 'team_api',
         teamId,
@@ -847,6 +927,30 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         conversationId: conversation.id,
         ownerMemberId: input.actorId,
         role: 'assistant',
+        authorKind: employee ? 'employee' : personaId === 'general' ? 'main_bot' : 'persona',
+        authorPersonaId: personaId,
+        authorEmployeeId: employee?.id,
+        messageKind: pendingActionCard ? 'action_card' : 'chat',
+        visibility:
+          input.session &&
+          (!!pendingActionCard ||
+            !!payload.tool ||
+            !!options.modelProvider ||
+            authorizedItems.length > 0 ||
+            payload.message.trim() === '/tools' ||
+            !!employee ||
+            personaId !== 'general')
+            ? 'private_only'
+            : 'session',
+        toolCalls: [
+          ...new Set([
+            payload.tool?.name,
+            pendingActionCard?.toolName,
+            ...sources.filter((s) => s.entityType === 'tool').map((s) => s.entityId),
+          ]),
+        ]
+          .filter((name) => name && !name.includes('personal_subscription'))
+          .map((name) => ({ name })),
         content: replyContent,
         sources,
         pendingActionCard,
@@ -859,6 +963,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         createdBy: input.actorId,
       });
 
+      broadcast(assistantMessage);
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         'entry.assistant_message_replied',
@@ -910,6 +1015,17 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       const conversation = await options.repository.getConversationById(input.orgId, message.conversationId);
       if (!conversation || Date.parse(conversation.retentionExpiresAt) <= clock().getTime())
         throw new FasrunError(ErrorCodes.NOT_FOUND, '会话已过期。');
+      if (input.interactiveMember === false) throw new FasrunError(ErrorCodes.FORBIDDEN, '仅交互式成员可确认');
+      if (conversation.scopeKind === 'work_session') {
+        if (
+          !options.assertWorkAccess ||
+          !conversation.teamId ||
+          !conversation.workId ||
+          conversation.status !== 'active'
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '工作会话不可用');
+        await options.assertWorkAccess(input.orgId, input.actorId, conversation.teamId, conversation.workId);
+      }
       let card = message.pendingActionCard;
       if (!safeTokenEqual(card.confirmationToken, payload.confirmationToken)) {
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid confirmation token for assistant action card', {
@@ -925,10 +1041,21 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       }
 
       const actorDisplay = formatAssistantActorDisplay(input.actorDisplay);
+      function notify() {
+        if (conversation?.workId)
+          options.eventHub?.publish(input.orgId, 'session.action_updated', {
+            teamId: conversation.teamId,
+            workId: conversation.workId,
+            sessionId: conversation.id,
+            actionId: input.actionId,
+            visibility: 'private_only',
+            recipientMemberId: input.actorId,
+          });
+      }
       async function claim() {
         if (
           options.repository.claimAction &&
-          !(await options.repository.claimAction(input.orgId, input.actionId, payload.confirmationToken))
+          !(await options.repository.claimAction(input.orgId, input.actionId, payload.confirmationToken, input.actorId))
         )
           throw new FasrunError(ErrorCodes.CONFLICT, '操作卡已处理');
       }
@@ -940,6 +1067,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           auditActorDisplay: actorDisplay,
         };
         await options.repository.updateMessageActionCard(input.orgId, message.id, rejectedCard);
+        notify();
         await options.audit.record(
           { orgId: input.orgId, actorId: input.actorId, actorDisplay, requestId: input.requestId },
           'entry.assistant_action_rejected',
@@ -1033,6 +1161,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         orgId: input.orgId,
         actorId: input.actorId,
         actorDisplay,
+        workId: conversation.workId ?? undefined,
         employee: await employeeFor(input.orgId, team ?? input.orgId, card.employeeId),
         teamId: team ?? input.orgId,
         requestId: input.requestId,
@@ -1042,6 +1171,12 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       if (card.source && (card.source !== 'builtin' || Object.hasOwn(card.parameters, 'version'))) {
         execResult = await bus.confirm(scope, card, payload.confirmationToken, claim);
       } else {
+        if (
+          scope.employee &&
+          (!scope.employee.allowedToolNames.includes(card.toolName) ||
+            scope.employee.skillPolicies[card.toolName] === 'deny')
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '员工未授权');
         await bus.guard(scope, builtin(card.toolName));
         const requiredPermission =
           card.toolName === 'governance.propose_security_policy'
@@ -1113,6 +1248,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         ...(execResult.workbenchUrl ? { workbenchUrl: execResult.workbenchUrl } : {}),
       };
       await options.repository.updateMessageActionCard(input.orgId, message.id, updatedCard);
+      notify();
 
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, actorDisplay, requestId: input.requestId },

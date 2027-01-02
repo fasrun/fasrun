@@ -313,6 +313,18 @@ export const SendAssistantMessageInputSchema = z
     modelId: z.string().min(1).max(120).optional(),
   })
   .strict();
+export const SessionMessageSchema = SendAssistantMessageInputSchema.pick({ message: true, tool: true }).extend({
+  mentions: z
+    .array(
+      z
+        .string()
+        .regex(/^@(member:[a-zA-Z0-9_-]+|employee:[a-z0-9_-]+|[a-z_]+)$/)
+        .max(120),
+    )
+    .max(20)
+    .optional(),
+  replyToMessageId: z.string().max(120).optional(),
+});
 export type SendAssistantMessageInput = z.infer<typeof SendAssistantMessageInputSchema>;
 
 export const AssistantOverridesSchema = z
@@ -363,6 +375,11 @@ export const FeishuQaRequestInputSchema = z
 export type FeishuQaRequestInput = z.infer<typeof FeishuQaRequestInputSchema>;
 
 export interface AssistantConversationRecord {
+  readonly scopeKind?: string | undefined;
+  readonly teamId?: string | undefined;
+  readonly workId?: string | undefined;
+  readonly status?: string | undefined;
+  readonly pinnedGateId?: string | undefined;
   readonly hasPendingAction?: boolean;
   readonly id: string;
   readonly orgId: string;
@@ -378,6 +395,19 @@ export interface AssistantConversationRecord {
 }
 
 export interface AssistantMessageRecord {
+  readonly authorKind?: string | undefined;
+  readonly authorMemberId?: string | undefined;
+  readonly authorPersonaId?: string | undefined;
+  readonly authorEmployeeId?: string | undefined;
+  readonly messageKind?: string | undefined;
+  readonly visibility?: 'session' | 'private_only';
+  readonly toolCalls?: unknown[] | undefined;
+  readonly mentions?: unknown[] | undefined;
+  readonly attachments?: unknown[] | undefined;
+  readonly linkedTodoId?: string | undefined;
+  readonly linkedGateId?: string | undefined;
+  readonly linkedStepRunId?: string | undefined;
+  readonly replyToMessageId?: string | undefined;
   readonly id: string;
   readonly orgId: string;
   readonly conversationId: string;

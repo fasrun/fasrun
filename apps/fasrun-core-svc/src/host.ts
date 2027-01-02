@@ -231,6 +231,8 @@ import {
   loadNotificationTemplate,
   renderOverride,
   registerEntryAssistantRoutes,
+  createSessionStore,
+  registerCollaborationRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
   registerSavedViews,
@@ -1210,6 +1212,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             title: '自动探索 · 独立评审 #' + String(bestAttempt.attemptNo),
             assigneeMemberIds: [reviewer],
             decisionCard: {
+              supportsContextRerun: true,
               blockingReason:
                 '请核验最优检查点 ' +
                 bestAttempt.gitArchiveRef +
@@ -1312,7 +1315,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         gateId: 'workflow-wait:' + run.id + ':' + wait.id,
         decisionCard: {
           blockingReason: '请填写工作流审批表单并提交',
-          options: [{ id: 'approve', label: '提交审批', value: 'approve' }],
+          supportsContextRerun: true,
+          reworkTargets: [{ id: wait.nodeId, stepId: wait.nodeId, label: '返回当前节点' }],
+          options: [
+            { id: 'approve', label: '提交审批', value: 'approve' },
+            { id: 'reject', label: '拒绝并终止', value: 'reject', danger: true },
+          ],
           ...(wait.formSchema ? { approvalFormSchema: wait.formSchema } : {}),
         },
       });
@@ -2080,7 +2088,37 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return { email: member.email, mail: await mailPreference(org, id) };
     },
   });
-  const entryEventStreamHub = createEntryEventStreamHub();
+  const assistantRepo = createEntryAssistantRepository(entryDb);
+  const sessions = createSessionStore(entryDb);
+  const replica = randomUUID();
+  const listener = new pg.Client({
+    connectionString: config.getRequired('DATABASE_URL'),
+    connectionTimeoutMillis: 2000,
+  });
+  const entryEventStreamHub = createEntryEventStreamHub((event) => {
+    const data = JSON.stringify({ replica, event });
+    if (Buffer.byteLength(data) < 7900)
+      void pool
+        .query('SELECT pg_notify($1,$2)', ['fasrun_entry', data])
+        .catch(() => logger.warn('Entry event relay unavailable'));
+  });
+  listener.on('error', () => logger.warn('Entry event listener disconnected'));
+  listener.on('notification', (notification) => {
+    try {
+      const data = JSON.parse(notification.payload ?? '') as {
+        replica: string;
+        event: Parameters<typeof entryEventStreamHub.receive>[0];
+      };
+      if (data.replica !== replica && data.event?.orgId && typeof data.event.type === 'string' && data.event.payload)
+        entryEventStreamHub.receive(data.event);
+    } catch {
+      logger.warn('Invalid entry notification');
+    }
+  });
+  const listening = listener
+    .connect()
+    .then(() => listener.query('LISTEN fasrun_entry'))
+    .catch(() => logger.warn('Entry event relay using process-local delivery'));
   const mailPreference = async (org: string, id: string) =>
     (await personalSettingsService.getPreferences(org, id)).mail;
   async function feishuIntegration(org: string) {
@@ -2382,8 +2420,51 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function notificationsFor(
     repository: ReturnType<typeof createEntryTodoNotificationRepository>,
     afterCommit?: (fn: () => void) => void,
+    timelineScope?: { db: OrgScopedDatabaseService; workId: string; teamId: string; owner: string },
   ): TodoNotificationService {
     return createTodoNotificationService({
+      async timeline(todo, decision) {
+        const { orgId, workId, teamId, gateId } = todo;
+        if (!workId.startsWith('wrk_')) return;
+        // Use the same transaction as gate creation, including newly created work not yet visible to the pool.
+        const work =
+          timelineScope?.workId === workId
+            ? { teamId: timelineScope.teamId, triggerMemberId: timelineScope.owner }
+            : await orchestrationRepository.findWorkById(orgId, workId);
+        if (!work || work.teamId !== teamId) return;
+        const store = timelineScope ? createSessionStore(timelineScope.db) : sessions;
+        const messages = timelineScope ? createEntryAssistantRepository(timelineScope.db) : assistantRepo;
+        const session = await store.open(orgId, workId, teamId, work.triggerMemberId);
+        const actor = todo.resolvedBy ?? todo.createdBy;
+        const message = await messages.insertMessage({
+          orgId,
+          conversationId: session.id,
+          ownerMemberId: actor,
+          authorKind: 'system_event',
+          messageKind: decision ? 'gate_decision' : 'gate_card',
+          linkedGateId: gateId,
+          linkedTodoId: todo.id,
+          role: 'assistant',
+          content: todo.kind + ' · ' + (decision ?? '待处理'),
+          sources: [],
+          pendingActionCard: null,
+          untrustedContextBlocked: false,
+          modelProvider: null,
+          modelId: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          estimatedCostUsd: 0,
+          createdBy: actor,
+        });
+        await store.pin(orgId, session.id, gateId, !!decision);
+        const publish = () => {
+          const payload = { workId, teamId, sessionId: session.id, messageId: message.id, todoId: todo.id };
+          entryEventStreamHub.publish(orgId, 'session.message_created', payload);
+          if (!decision) entryEventStreamHub.publish(orgId, 'work.gate_created', payload);
+        };
+        if (afterCommit) afterCommit(publish);
+        else publish();
+      },
       routing,
       organizationPolicy,
       organizationBudgetApprover: async (orgId, memberId) =>
@@ -2419,12 +2500,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const [, runId, waitId] = todo.gateId.split(':');
         if (!runId || runId !== todo.workId || !waitId || !input.interactiveMember || input.actorKind !== 'member')
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仅允许人工审批');
+        const reject = input.selectedOptionId === 'reject';
+        if (reject && input.confirmedRisk !== true) throw new FasrunError(ErrorCodes.FORBIDDEN, '需要确认终止工作流');
         const prepare = await automation.runner.prepareHumanApproval(
           orgId,
           waitId,
           runId,
           input.formData === undefined ? {} : input.formData,
           actorId,
+          reject
+            ? { decision: 'reject' }
+            : input.decision === 'route_back' || input.decision === 'add_context_rerun'
+              ? { decision: 'rework', note: input.additionalContext ?? '', targetNodeId: input.targetNodeId }
+              : undefined,
         );
         const { result, drive } = await withOrganizationLock(orchestrationDb, orgId, todo.gateId, async (db) => {
           const drive = await prepare(createPostgresWorkflowRepository(db('workflow')));
@@ -2433,6 +2521,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             resolveWorkSeq,
           ).resolveGateTodosAtomically(claim);
           if (!result.won) throw new FasrunError(ErrorCodes.CONFLICT, '待办已由他人处理');
+          if (reject) await db('workflow').withOrg(orgId, (tx) => invalidateWorkflowTodos(tx, orgId, runId));
           return { result, drive };
         });
         try {
@@ -2459,7 +2548,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             { orgId, actorId, requestId, actorKind: 'human' },
             runId,
             todo.gateId,
-            (input.selectedOptionId ?? input.decision) === 'reject' ? 'reject' : 'approve',
+            input.decision === 'add_context_rerun'
+              ? 'add_context_rerun'
+              : (input.selectedOptionId ?? input.decision) === 'reject'
+                ? 'reject'
+                : 'approve',
             input.answerText,
           );
           return result;
@@ -2657,6 +2750,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    interactiveMember: (req) => activeInteractiveMember(req.fasrunPrincipal!),
+    async canViewWork(request, id) {
+      const p = request.fasrunPrincipal!;
+      if (!id.startsWith('wrk_')) return false;
+      if (!(await activeInteractiveMember(p))) return false;
+      try {
+        await sessionWork(p.orgId, p.memberId ?? p.principalId, id, request.fasrunScope?.teamId ?? undefined);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     canResolveTodo,
     async availableChannels(org, member) {
       return { workbench: true, email: await mail.available(org), feishu: !!(await feishuRecipient(org, member)) };
@@ -5639,6 +5744,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         async (org, id) => work.workSeq ?? (await createOrchestrationRepository(db).findWorkById(org, id))?.workSeq,
       ),
       db.afterCommit,
+      { db, workId: work.id, teamId, owner: work.triggerMemberId },
     );
     const { orgId, id: workId, triggerMemberId: actorId } = work;
     const sync = () => {
@@ -5656,6 +5762,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       title,
       assigneeMemberIds: [actorId],
       decisionCard: {
+        supportsContextRerun: true,
         blockingReason: goal || '请确认工作目标与受理信息。',
         options: [
           { id: 'confirm', label: '确认', value: 'confirmed', recommended: true },
@@ -6365,6 +6472,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerOrchestrationRoutes(assembled.server, {
+    async control(req, id, action, note) {
+      const p = req.fasrunPrincipal!;
+      if (!p || !p.memberId || !(await activeInteractiveMember(p)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '需要交互式成员');
+      return lifecycle.control(
+        p.orgId,
+        id,
+        p.memberId,
+        req.id,
+        action,
+        note,
+        async (work) =>
+          !!work.teamId &&
+          (!req.fasrunScope?.teamId || req.fasrunScope.teamId === work.teamId) &&
+          canViewWork(work, await machineScope(req)) &&
+          !!(
+            await wrappedHostAuth?.authorize?.({
+              principal: p,
+              permission: 'work.intervene',
+              scopeType: 'team',
+              scopeId: work.teamId,
+            })
+          )?.allowed,
+      );
+    },
     async canWriteWorks(request, ids, permission) {
       const scope = await machineScope(request);
       const requested = (request.body as { teamId?: unknown } | undefined)?.teamId;
@@ -8350,7 +8482,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function canResolveTodo(orgId: string, todo: TodoItem, actorId: string) {
     return (await currentApprovers(orgId, [todo])).get(todo.id)?.includes(actorId);
   }
-  const assistantRepo = createEntryAssistantRepository(entryDb);
+
   async function canManageAssistant(req: FastifyRequest, team?: string) {
     const p = req.fasrunPrincipal!;
     if (
@@ -8566,11 +8698,219 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const mcpToolRegistry = createMcpToolRegistry();
   const employee = employeeDirectory(entryDb).load;
   const assistantGateways = config.get('ASSISTANT_GATEWAYS');
+  async function sessionWork(orgId: string, memberId: string, id: string, team?: string) {
+    const work = await requireVisibleWork(orgId, id, memberId, team);
+    if (!work?.teamId) throw new FasrunError(ErrorCodes.NOT_FOUND, '工作不存在');
+    if (
+      (team && team !== work.teamId) ||
+      !(
+        await assistantOptions.authorize({
+          orgId,
+          memberId,
+          permission: 'work.view',
+          teamId: work.teamId,
+          resource: { targetObject: id },
+        })
+      ).allowed
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '无权查看工作');
+    await assistantOptions.assertTeamAccess!(orgId, memberId, work.teamId);
+    return { teamId: work.teamId, triggerMemberId: work.triggerMemberId };
+  }
   const assistantOptions: CreateContextAssistantServiceOptions = {
+    eventHub: entryEventStreamHub,
+    assertWorkAccess: async (org, member, team, id) => {
+      await sessionWork(org, member, id, team);
+    },
     employee,
     ...(assistantGateways ? { modelProvider: assistantModel(assistantGateways) } : {}),
     personas,
     tools: hostAssistantTools({
+      collaboration({ orgId, teamId, actorId, actorDisplay, requestId, workId }) {
+        async function checkGate(args: Record<string, unknown>) {
+          const todo =
+            typeof args['todoId'] === 'string'
+              ? await todoNotificationService.getTodo(orgId, args['todoId'].trim())
+              : undefined;
+          if (
+            !todo ||
+            todo.teamId !== teamId ||
+            (workId && todo.workId !== workId) ||
+            !((await canResolveTodo(orgId, todo, actorId)) ?? todo.assigneeMemberIds.includes(actorId))
+          )
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '待办不可访问');
+          const work = await sessionWork(orgId, actorId, todo.workId, teamId);
+          if (todo.status !== 'pending' || (args['decision'] !== 'answer' && actorId === work.triggerMemberId))
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '仅可处理当前有权决策的待办');
+        }
+        const definitions = [
+          ['orchestration.get_work_diff', '读取工作变更摘要', 'work.view', true],
+          ['orchestration.get_execution_logs', '读取执行日志', 'observe.view', true],
+          ['entry.get_todo_detail', '查看我的待办', 'work.view', true],
+          ['entry.resolve_todo', '处理待办', 'work.answer', false],
+          ['orchestration.steer_execution', '向执行器补充指令', 'work.intervene', false],
+        ] as const;
+        return Promise.resolve(
+          definitions.map(([name, title, permission, readOnly]) => ({
+            source: 'builtin',
+            name,
+            title,
+            readOnly,
+            permissions: [permission],
+            categories: [name.startsWith('entry.') ? 'review' : 'work'],
+            version: '1',
+            inputJsonSchema: {
+              type: 'object',
+              properties: name.startsWith('entry.')
+                ? {
+                    todoId: { type: 'string' },
+                    decision: { type: 'string' },
+                    selectedOptionId: { type: 'string' },
+                    additionalContext: { type: 'string' },
+                    targetNodeId: { type: 'string' },
+                    answerText: { type: 'string' },
+                  }
+                : { workId: { type: 'string' }, runId: { type: 'string' }, text: { type: 'string' } },
+            },
+            ...(name === 'entry.resolve_todo' ? { validateConfirmation: checkGate } : {}),
+            async execute(args) {
+              const str = (key: string) => (typeof args[key] === 'string' ? args[key].trim() : '');
+              const todo = name.startsWith('entry.')
+                ? await todoNotificationService.getTodo(orgId, str('todoId'))
+                : undefined;
+              if (
+                name.startsWith('entry.') &&
+                (!todo ||
+                  todo.teamId !== teamId ||
+                  !((await canResolveTodo(orgId, todo, actorId)) ?? todo.assigneeMemberIds.includes(actorId)))
+              )
+                throw new FasrunError(ErrorCodes.FORBIDDEN, '待办不可访问');
+              const id = todo?.workId ?? (str('workId') || workId || '');
+              if (workId && workId !== id) throw new FasrunError(ErrorCodes.FORBIDDEN, '工具目标与当前工作不符');
+              await sessionWork(orgId, actorId, id, teamId);
+              const work = await requireVisibleWork(orgId, id, actorId, teamId);
+              if (todo) {
+                if (readOnly)
+                  return {
+                    id: todo.id,
+                    kind: todo.kind,
+                    title: redactNodeText(todo.title, 300),
+                    status: todo.status,
+                    options: todo.decisionCard.options,
+                  };
+                const decision = str('decision');
+                if (
+                  !['approve', 'reject', 'adopt_recommendation', 'answer', 'add_context_rerun', 'route_back'].includes(
+                    decision,
+                  )
+                )
+                  throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请选择处理方式');
+                const card = todo.decisionCard;
+                const selected =
+                  decision === 'adopt_recommendation' ? card.recommendedOptionId : str('selectedOptionId') || decision;
+                const choice = card.options.find((v) => v.id === selected);
+                if (
+                  choice?.danger ||
+                  decision === 'reject' ||
+                  (decision === 'approve' && choice?.value !== 'approve') ||
+                  (decision === 'adopt_recommendation' && !choice) ||
+                  (decision === 'answer' && (choice || !card.allowFreeTextAnswer || !str('answerText'))) ||
+                  (choice?.requireNote && !str('answerText')) ||
+                  (['approve', 'adopt_recommendation'].includes(decision) && actorId === work.triggerMemberId)
+                )
+                  throw new FasrunError(ErrorCodes.FORBIDDEN, '请在工作台核验风险或交由独立审批人处理');
+                await todoNotificationService.resolveTodo({
+                  orgId,
+                  todoId: todo.id,
+                  actorId,
+                  actorName: actorDisplay,
+                  actorKind: 'member',
+                  interactiveMember: true,
+                  channel: 'workbench',
+                  requestId,
+                  decision: decision as
+                    'approve' | 'adopt_recommendation' | 'answer' | 'route_back' | 'add_context_rerun',
+                  ...(choice ? { selectedOptionId: choice.id } : {}),
+                  ...(str('additionalContext') ? { additionalContext: str('additionalContext') } : {}),
+                  ...(str('targetNodeId') ? { targetNodeId: str('targetNodeId') } : {}),
+                  ...(str('answerText') ? { answerText: redactNodeText(str('answerText'), 2000) } : {}),
+                });
+                return { ok: true };
+              }
+              if (!readOnly) {
+                const text = str('text');
+                if (!text || text.length > 2000) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效指令');
+                await lifecycle.steer(
+                  orgId,
+                  id,
+                  str('runId'),
+                  requestId,
+                  {
+                    messageId: randomUUID(),
+                    actorId,
+                    text: redactNodeText(text, 2000),
+                    sentAt: new Date().toISOString(),
+                  },
+                  async (current) =>
+                    current.teamId === teamId &&
+                    (
+                      await assistantOptions.authorize({
+                        orgId,
+                        teamId,
+                        memberId: actorId,
+                        permission: 'work.intervene',
+                        resource: { targetObject: id },
+                      })
+                    ).allowed,
+                );
+                return { ok: true };
+              }
+              const check = async (text: string) => {
+                if (
+                  !(
+                    await assistantOptions.evaluateSecurityPolicy?.({
+                      orgId,
+                      category: 'content_exclusion',
+                      text,
+                      ...(work.repo ? { repo: work.repo } : {}),
+                    })
+                  )?.allowed
+                )
+                  throw new FasrunError(ErrorCodes.FORBIDDEN, '内容排除策略禁止读取');
+              };
+              if (name === 'orchestration.get_execution_logs') {
+                const logs = await lifecycle.logs(orgId, id, str('runId'), teamId);
+                const text = redactNodeText(
+                  logs.items
+                    .slice(-40)
+                    .map((v) => v.text)
+                    .join('\n'),
+                  4000,
+                );
+                await check(text);
+                return { text };
+              }
+              const steps = await orchestrationRepository.listStepRunsByWork(orgId, id);
+              const delivery = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === 'execute_work')
+                ?.metadata['delivery'] as { diffStat?: string; changedFiles?: string[] } | undefined;
+              const text = redactNodeText(delivery?.diffStat ?? '', 4000);
+              await check([text, ...(delivery?.changedFiles ?? [])].join('\n'));
+              for (const path of delivery?.changedFiles ?? []) {
+                const decision = await securityPolicyService.evaluateCheck({
+                  orgId,
+                  category: 'content_exclusion',
+                  actorId,
+                  requestId,
+                  targetPath: path,
+                  ...(work.repo ? { targetRepo: work.repo } : {}),
+                });
+                if (!decision.allowed) throw new FasrunError(ErrorCodes.FORBIDDEN, '内容排除策略禁止读取');
+              }
+              return { diffStat: text };
+            },
+          })),
+        );
+      },
       runner: automation.runner,
       resolveVariables,
       runtimeConfig,
@@ -9344,7 +9684,67 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   );
 
+  registerCollaborationRoutes(assembled.server, {
+    store: sessions,
+    repo: assistantRepo,
+    hub: entryEventStreamHub,
+    todos: todoNotificationService,
+    assistant: assistantService,
+    teams: async (req) =>
+      (await entryTeams(req)) ?? (await identityDirectoryRepo.listTeams(req.fasrunPrincipal!.orgId)).map((t) => t.id),
+    work: sessionWork,
+    async actor(req) {
+      const p = req.fasrunPrincipal!;
+      if (!p || !(await activeInteractiveMember(p))) throw new FasrunError(ErrorCodes.FORBIDDEN, '需要交互式成员身份');
+      return {
+        org: p.orgId,
+        member: p.memberId ?? p.principalId,
+        display: p.actorDisplay || p.principalId,
+        team: req.fasrunScope?.teamId ?? undefined,
+      };
+    },
+    async employee(org, slug) {
+      return (await employeeDirectory(entryDb).list(org)).find((e) => e.slug === slug)?.id;
+    },
+    async extra(orgId, memberId, teams, orgScope, request) {
+      const rows = [];
+      for (const teamId of teams)
+        if ((await assistantOptions.authorize({ orgId, memberId, permission: 'automation.manage', teamId })).allowed)
+          for (const v of await proactiveService.listObservations(orgId, { teamId }))
+            if (!v.decidedAt && v.teamId === teamId)
+              rows.push({
+                source: 'observation',
+                kind: 'observation',
+                id: v.id,
+                teamId,
+                title: v.title,
+                createdAt: v.createdAt,
+                workId: v.convertedWorkId ?? undefined,
+                urgency: 'normal',
+                mine: true,
+              });
+      const reviewer = await allowedInScope(request, 'policy.confirm', null);
+      if (reviewer || (await allowedInScope(request, 'policy.propose', null)))
+        for (const p of await securityPolicyService.listProposals(orgId))
+          if (
+            p.status === 'proposed' &&
+            (p.scopeType === 'organization' ? orgScope : p.scopeType === 'team' && teams.includes(p.scopeRefId))
+          )
+            rows.push({
+              id: p.id,
+              kind: 'proposal',
+              source: 'proposal',
+              title: p.name,
+              createdAt: p.createdAt,
+              urgency: 'high',
+              ...(p.scopeType === 'team' ? { teamId: p.scopeRefId } : {}),
+              mine: reviewer && p.proposedBy !== memberId,
+            });
+      return rows;
+    },
+  });
   registerEntryAssistantRoutes(assembled.server, {
+    interactiveMember: (req) => activeInteractiveMember(req.fasrunPrincipal!),
     employee,
     prefix: '/api/entry/v1',
     assistantService,
@@ -10616,8 +11016,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         text: redactNodeText(input.text.trim(), 2000),
         sentAt: new Date().toISOString(),
       };
-      await lifecycle.steer(p.orgId, id, runId, request.id, message, (work) => canSteer(request, work));
-      return { messageId: message.messageId, sentAt: message.sentAt, status: 'sent' };
+      const status = await lifecycle.steer(p.orgId, id, runId, request.id, message, (work) => canSteer(request, work));
+      return { messageId: message.messageId, sentAt: message.sentAt, status };
     },
   );
   async function mayReturnAsAdmin(request: FastifyRequest, teamId: string) {
@@ -12306,6 +12706,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    events: entryEventStreamHub,
     resolveVariables,
     externalCheckService,
     warn: (fields) => logger.warn(fields, 'environment.queue_item_wakeup_failed'),
@@ -12904,6 +13305,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     mcpTimelineEvents,
     async stop() {
       await backend.stop();
+      await listening;
+      await listener.end().catch(() => undefined);
       await pool.end();
     },
   };

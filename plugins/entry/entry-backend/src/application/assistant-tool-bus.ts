@@ -13,6 +13,7 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { AssistantAuthzInput } from './assistant-service.js';
 
 export interface ToolScope {
+  workId?: string | undefined;
   employee?: CustomAssistantEmployee | undefined;
   orgId: string;
   teamId: string;
@@ -33,6 +34,7 @@ export interface AssistantTool {
   version: string;
   requiresSecondApprover?: boolean;
   estimatedCostUsd?: number;
+  validateConfirmation?: (args: Record<string, unknown>) => Promise<void>;
   execute: (args: Record<string, unknown>) => Promise<unknown>;
 }
 export type AssistantTools = (scope: ToolScope) => Promise<readonly AssistantTool[]>;
@@ -158,7 +160,7 @@ export function createAssistantToolBus(opts: {
     validateArgs(args);
     if (policy(t, s.employee) === 'ask') {
       const card: AssistantPendingActionCard = {
-        id: newId('act'),
+        id: newId('apa'),
         source: t.source,
         personaId: s.personaId,
         ...(s.employee ? { employeeId: s.employee.id } : {}),
@@ -219,8 +221,10 @@ export function createAssistantToolBus(opts: {
       card.requiresSecondApprover
     )
       denied();
+    const args = card.parameters.args as Record<string, unknown>;
+    await t.validateConfirmation?.(args);
     await claim();
-    await t.execute(card.parameters.args as Record<string, unknown>);
+    await t.execute(args);
     return { executed: true };
   }
   return { guard, invoke, confirm, list, listToolSpecs };

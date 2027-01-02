@@ -1,7 +1,8 @@
 import type { registerNotificationRouting } from './notification-routing.js';
 // Separated todo & notification orchestration service: 3-way atomic sync, reminder & L1/L2 escalation, 5-min coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError, formatWorkKey, parseDisplayCode } from '@fasrun/contracts-core';
+import { detectUntrustedInjectionAttempt } from '@fasrun/plugin-entry-common';
+import { redactSecretString, ErrorCodes, FasrunError, formatWorkKey, parseDisplayCode } from '@fasrun/contracts-core';
 import {
   entryTitle,
   defaultNotificationChannels,
@@ -119,11 +120,19 @@ export interface CreateTodoNotificationServiceOptions {
     input: ResolveTodoInput,
     claim: Parameters<EntryTodoNotificationRepository['resolveGateTodosAtomically']>[0],
   ) => ReturnType<EntryTodoNotificationRepository['resolveGateTodosAtomically']>;
+  readonly timeline?: (todo: TodoItem, decision?: string) => Promise<void>;
   readonly beforeResolve?: (input: ResolveTodoInput, gateId: string) => Promise<void>;
   readonly onTodoResolved?: (
     event: Pick<
       ResolveTodoInput,
-      'orgId' | 'decision' | 'selectedOptionId' | 'answerText' | 'actorId' | 'requestId'
+      | 'orgId'
+      | 'decision'
+      | 'targetNodeId'
+      | 'additionalContext'
+      | 'selectedOptionId'
+      | 'answerText'
+      | 'actorId'
+      | 'requestId'
     > & { todo: TodoItem },
   ) => Promise<void>;
   readonly repository: EntryTodoNotificationRepository;
@@ -152,7 +161,10 @@ const DEFAULT_MAX_OUTBOX_ATTEMPTS = 4;
 
 function eventPublisher(options: Pick<CreateTodoNotificationServiceOptions, 'eventHub' | 'afterCommit'>) {
   function publish(...args: Parameters<EntryEventStreamHub['publish']>) {
-    const send = () => options.eventHub?.publish(...args);
+    const send = () => {
+      options.eventHub?.publish(...args);
+      if (args[1] === 'todo.updated') options.eventHub?.publish(args[0], 'inbox.item_updated', args[2]);
+    };
     if (options.afterCommit) options.afterCommit(send);
     else send();
   }
@@ -541,6 +553,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         assigneeMemberIds: created.assigneeMemberIds,
       });
 
+      await options.timeline?.(created);
       return created;
     },
 
@@ -594,8 +607,32 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       if (!todo || (input.gateId && todo.gateId !== input.gateId))
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Todo not assigned', { problemCode: 'identity.scope_forbidden' });
       const targetGateId = todo.gateId;
+      if (input.decision === 'add_context_rerun' || input.decision === 'route_back') {
+        if (!input.interactiveMember || input.actorKind !== 'member')
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '需要人工决策');
+        const text = input.additionalContext ?? input.answerText ?? '';
+        if (
+          input.selectedOptionId ||
+          typeof text !== 'string' ||
+          text.length > 2000 ||
+          text.includes('\0') ||
+          detectUntrustedInjectionAttempt(text) ||
+          (input.decision === 'add_context_rerun'
+            ? !todo.decisionCard.supportsContextRerun || !text.trim() || !!input.targetNodeId
+            : !todo.decisionCard.reworkTargets?.some((t) => t.id === input.targetNodeId))
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '补充上下文或退回节点无效');
+        input = {
+          ...input,
+          additionalContext: redactSecretString(text.trim()),
+          answerText: redactSecretString(text.trim()),
+        };
+      }
+
       const now = clock();
       const resolutionPayload: Record<string, unknown> = {
+        ...(input.additionalContext ? { additionalContext: input.additionalContext } : {}),
+        ...(input.targetNodeId ? { targetNodeId: input.targetNodeId } : {}),
         ...(input.confirmedRisk ? { confirmedRisk: true } : {}),
         ...(input.decision ? { decision: input.decision } : {}),
         ...(input.selectedOptionId ? { selectedOptionId: input.selectedOptionId } : {}),
@@ -642,6 +679,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
       const primary = outcome.todos[0]!;
       // Only the winning transaction may drive a work gate.
+      await options.timeline?.(primary, input.decision ?? input.selectedOptionId ?? 'answer');
       await options.onTodoResolved?.({ ...input, todo: primary });
       const syncResults = await publishTodoResolution(options, input, outcome.todos, resolutionPayload);
       return { resolvedTodos: outcome.todos, syncResults };

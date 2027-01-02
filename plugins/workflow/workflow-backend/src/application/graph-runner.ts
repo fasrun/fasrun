@@ -315,7 +315,14 @@ export function createGraphRunner(
   }
   // Validate before taking locks. The caller owns the shared todo/checkpoint
   // transaction and may only invoke the returned continuation after commit.
-  async function prepareHumanApproval(org: string, id: string, runId: string, payload: unknown, actorId: string) {
+  async function prepareHumanApproval(
+    org: string,
+    id: string,
+    runId: string,
+    payload: unknown,
+    actorId: string,
+    rework?: { decision: 'reject' } | { decision: 'rework'; note: string; targetNodeId: string | undefined },
+  ) {
     const item = await repository.wait(org, id);
     if (!item || item.run.id !== runId || item.wait.waitKind !== 'human') throw conflict();
     const { run, wait } = item;
@@ -324,6 +331,20 @@ export function createGraphRunner(
     if (wait.timeoutAt <= now()) {
       await repository.fail(org, runId, id);
       throw conflict();
+    }
+    if (rework?.decision === 'reject') {
+      return async (store: WorkflowRepository) => {
+        await store.command(org, runId, 'aborted', id);
+        return () => {
+          publish({ type: 'run_finished', status: 'aborted', orgId: org, runId, at: new Date(now()).toISOString() });
+          controllers.get(runId)?.abort();
+          return Promise.resolve({
+            run: { ...run, status: 'aborted' as const, commandState: 'aborted' as const },
+            waitTokens: [],
+            pool: undefined,
+          });
+        };
+      };
     }
     checkHumanForm(wait, payload);
     let token: string;
@@ -337,7 +358,11 @@ export function createGraphRunner(
     }
     return async (store: WorkflowRepository) => {
       const state = await store.claim(org, wait.tokenDigest, now(), payload);
-      return () => continueClaimed(run, state, { token, payload, actorId });
+      // Only server-validated routing metadata may extend the form after both schema checks.
+      const result = rework
+        ? { ...(payload as object), ...rework, targetNodeId: rework.targetNodeId ?? wait.nodeId }
+        : payload;
+      return () => continueClaimed(run, state, { token, payload: result, actorId });
     };
   }
   async function resumeWait(org: string, token: string, payload: unknown, actorId: string) {

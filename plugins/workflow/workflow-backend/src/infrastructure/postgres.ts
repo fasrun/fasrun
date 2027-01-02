@@ -130,7 +130,7 @@ export function createPostgresWorkflowRepository(
       db.withOrg(row.orgId, async (tx) => {
         await tx.insert(r).values(row);
       }),
-    command: (org, id, commandState) =>
+    command: (org, id, commandState, expectedWaitId) =>
       db.withOrg(org, async (tx) => {
         const [old] = await tx
           .select()
@@ -138,6 +138,14 @@ export function createPostgresWorkflowRepository(
           .where(and(eq(r.orgId, org), eq(r.id, id)))
           .for('update');
         if (!old) throw missing();
+        if (expectedWaitId) {
+          const [pending] = await tx
+            .select({ timeout: w.timeoutAt })
+            .from(w)
+            .where(and(active(org, id), eq(w.id, expectedWaitId), eq(w.waitKind, 'human')))
+            .for('update');
+          if (!pending || (pending.timeout && pending.timeout.getTime() <= Date.now())) throw conflict();
+        }
         if (old.commandState === commandState) return;
         if (!['running', 'waiting'].includes(old.status)) throw conflict();
         if (commandState === 'aborted') await endWaits(tx, org, id);

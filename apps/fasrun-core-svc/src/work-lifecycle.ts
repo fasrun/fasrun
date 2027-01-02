@@ -109,6 +109,13 @@ type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 import type { ExternalCheckService } from '@fasrun/plugin-connect-backend';
 import { qualityGateKey } from './plugin-gate.js';
 type Deps = {
+  events?: {
+    publish(
+      org: string,
+      type: 'execution.updated' | 'execution.log' | 'execution.status',
+      payload: Record<string, unknown>,
+    ): unknown;
+  };
   resolveVariables?: (ctx: {
     orgId: string;
     teamId?: string;
@@ -155,6 +162,7 @@ type Deps = {
   notificationsFor: (
     repo: ReturnType<typeof createEntryTodoNotificationRepository>,
     afterCommit: (fn: () => void) => void,
+    timelineScope: { db: OrgScopedDatabaseService; workId: string; teamId: string; owner: string },
   ) => TodoNotificationService;
   db: OrgScopedDatabaseService;
   audit: AuditService;
@@ -525,7 +533,13 @@ export function createWorkLifecycle(deps: Deps) {
     actorId: string,
     requestId: string,
     event:
-      | { steer: SteerMessage; runId: string; allowed: (work: WorkRecord) => Promise<boolean> }
+      | { control: 'takeover' | 'handback'; note: string; allowed: (work: WorkRecord) => Promise<boolean> }
+      | {
+          steer: SteerMessage;
+          queuedStatus: (value: 'sent' | 'deferred') => void;
+          runId: string;
+          allowed: (work: WorkRecord) => Promise<boolean>;
+        }
       | { advance: string }
       | { continueTask: true; taskId?: string | undefined }
       | { child: GithubSnapshot; taskId: string }
@@ -578,13 +592,18 @@ export function createWorkLifecycle(deps: Deps) {
         db('entry'),
         async (org, id) => (await orch.findWorkById(org, id))?.workSeq,
       );
-      const todos = deps.notificationsFor(entry, (fn) => after.push(fn));
       const work = await orch.findWorkById(orgId, workId);
       if (!work || ('action' in event && event.teamId && work.teamId !== event.teamId)) {
-        if ('steer' in event) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
+        if ('steer' in event || 'control' in event) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
         if ('action' in event) missing();
         return;
       }
+      const todos = deps.notificationsFor(entry, (fn) => after.push(fn), {
+        db: db('entry'),
+        workId,
+        teamId: work.teamId ?? work.projectId,
+        owner: work.triggerMemberId,
+      });
       const runs = await env.listRunsByWork(orgId, workId);
       const steps = await orch.listStepRunsByWork(orgId, workId);
       const codeStep = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === stepKey);
@@ -732,11 +751,21 @@ export function createWorkLifecycle(deps: Deps) {
               ? approvers
               : [reviewer ?? member],
           decisionCard: {
+            supportsContextRerun: !exhausted,
+            ...(!exhausted && kind === 'spec_review'
+              ? {
+                  reworkTargets: [
+                    { id: 'front_draft_spec', stepId: 'front_draft_spec', label: '重新起草规格', phase: 'front' },
+                  ],
+                }
+              : !exhausted && work.phase === 'execution' && ['merge_approval', 'acceptance'].includes(kind)
+                ? { reworkTargets: [{ id: stepKey, stepId: stepKey, label: '返回执行步骤', phase: 'execution' }] }
+                : {}),
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,
             ...(question || exhausted ? {} : { recommendedOptionId: choice }),
             options: question
-              ? []
+              ? [{ id: 'cancel', value: 'cancel', label: '取消工作', danger: true }]
               : [
                   ...(exhausted
                     ? []
@@ -840,7 +869,10 @@ export function createWorkLifecycle(deps: Deps) {
         repository: createSchedulerRepository(db('environment')),
       });
       let humanAnswer = '';
-      const release = async (run: ExecutionRunRecord, finalStatus: 'completed' | 'failed' | 'cancelled') => {
+      const release = async (
+        run: ExecutionRunRecord,
+        finalStatus: 'completed' | 'failed' | 'cancelled' | 'taken_over',
+      ) => {
         await scheduler.completeRunAndRelease({ ...actor, runId: run.id, finalStatus });
         if (active(run)) await revoke(run, finalStatus === 'completed');
         released = true;
@@ -905,33 +937,66 @@ export function createWorkLifecycle(deps: Deps) {
         }
         return false;
       };
+      const announce = (
+        runId: string,
+        kind: 'execution.updated' | 'execution.log' | 'execution.status',
+        data: Record<string, unknown>,
+      ) =>
+        after.push(() => {
+          deps.events?.publish(orgId, kind, { workId, teamId: work.teamId, runId, ...data });
+        });
+      const flush = async (s: StepRunRecord, r: ExecutionRunRecord) => {
+        const history = notes(s.metadata, r.id);
+        const node = r.nodeId,
+          grpc = deps.transport();
+        if (!node || !grpc?.isNodeConnected(node) || !history.some((m) => m.status === 'deferred')) return;
+        if (await stopForChangedScope(s, r)) return;
+        const pending = history.map((m) => {
+          if (m.status !== 'deferred') return m;
+          const { messageId, actorId, text, sentAt } = m;
+          after.push(() =>
+            grpc.sendToNode(node, { kind: 'steer', runId: r.id, payload: { messageId, actorId, text, sentAt } }),
+          );
+          return { ...m, status: 'sent', updatedAt: new Date().toISOString() };
+        });
+        await setStep(s, 'running', { ['steer:' + r.id]: pending });
+      };
+      if (
+        current?.metadata['autoRetryLocked'] &&
+        (('action' in event && event.action !== 'cancel') || 'infra' in event || 'queued' in event || 'steer' in event)
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '请先交还执行');
       if ('steer' in event) {
         if (!(await event.allowed(work))) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
         const r = runs.find((r) => r.id === event.runId && r.teamId === work.teamId);
         if (!r) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
+        const paused = current?.metadata['paused'] === true;
+        const deferred = paused || ['preparing', 'queued', 'waiting_input'].includes(r.status);
         if (
           !current ||
           r.stepRunId !== current.id ||
           r.id !== current.metadata['runId'] ||
-          !r.nodeId ||
-          work.status !== 'executing' ||
           current.stepId === 'ai_review' ||
-          current.status !== 'running' ||
-          r.status !== 'running'
+          (!deferred && (r.status !== 'running' || current.status !== 'running' || work.status !== 'executing'))
         )
-          throw new FasrunError(ErrorCodes.CONFLICT, '当前执行已结束、暂停或处于评审阶段');
-        if (await stopForChangedScope(current, r)) {
+          throw new FasrunError(ErrorCodes.CONFLICT, '当前执行已结束或处于评审阶段');
+        if (!deferred && (await stopForChangedScope(current, r))) {
           invalidated = true;
           return;
         }
-        const grpc = deps.transport();
-        const nodeId = r.nodeId;
-        if (!grpc?.isNodeConnected(nodeId)) throw new FasrunError(ErrorCodes.CONFLICT, '节点已断开');
+        const grpc = deps.transport(),
+          nodeId = r.nodeId;
+        if (!deferred && (!nodeId || !grpc?.isNodeConnected(nodeId)))
+          throw new FasrunError(ErrorCodes.CONFLICT, '节点已断开');
         const history = notes(current.metadata, r.id);
         if (history.length >= 20) throw new FasrunError(ErrorCodes.CONFLICT, '本轮补充指令已达上限');
+        event.queuedStatus(deferred ? 'deferred' : 'sent');
         const message = event.steer;
-        await setStep(current, 'running', {
-          ['steer:' + r.id]: [...history, { ...message, status: 'sent', updatedAt: message.sentAt }],
+        await setStep(current, current.status, {
+          ['steer:' + r.id]: [
+            ...history,
+            { ...message, status: deferred ? 'deferred' : 'sent', updatedAt: message.sentAt },
+          ],
         });
         await deps.audit.record(actor, 'orchestration.execution.steered', {
           workId,
@@ -941,7 +1006,9 @@ export function createWorkLifecycle(deps: Deps) {
           sentAt: message.sentAt,
           textHash: digest(message.text),
         });
-        after.push(() => grpc.sendToNode(nodeId, { kind: 'steer', runId: r.id, payload: message }));
+        announce(r.id, 'execution.updated', { messageId: message.messageId, status: deferred ? 'deferred' : 'sent' });
+        if (!deferred && grpc && nodeId)
+          after.push(() => grpc.sendToNode(nodeId, { kind: 'steer', runId: r.id, payload: message }));
         return;
       }
       // One shared work limit for review returns and CI repairs. Queue retries,
@@ -1366,7 +1433,7 @@ export function createWorkLifecycle(deps: Deps) {
           assignment,
           ['assignment:' + run.id]: assignment,
           steeringScope: stamp,
-          ['steer:' + run.id]: deferred,
+          ['steer:' + run.id]: result.dispatched ? deferred.map((m) => ({ ...m, status: 'sent' })) : deferred,
           override: override ?? (queued ? s.metadata['override'] : null),
           repair: repair ?? null,
           ...(repair ? { repairAttempts: repair.attempt } : {}),
@@ -1908,6 +1975,39 @@ export function createWorkLifecycle(deps: Deps) {
           approvedBy,
           typeof decision === 'string' ? decision : approvedBy === 'platform' ? 'rule' : 'approve',
         );
+      }
+      if ('control' in event) {
+        if (!(await event.allowed(work))) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权接管');
+        if (!current || ended(work) || current.stepId === 'ai_review') return conflict('该工作不可接管');
+        const run = runs.find((r) => r.id === current.metadata['runId'] && r.stepRunId === current.id);
+        if (!run) return conflict('没有可接管的执行');
+        if (event.control === 'takeover') {
+          const node = run.nodeId,
+            grpc = deps.transport();
+          if (
+            !node ||
+            !grpc?.isNodeConnected(node) ||
+            !['running', 'waiting_input'].includes(run.status) ||
+            current.metadata['autoRetryLocked']
+          )
+            return conflict('当前节点无法接管');
+          await setStep(current, current.status, { autoRetryLocked: true, takeoverActor: actorId });
+          after.push(() =>
+            grpc.sendToNode(node, { kind: 'takeover', runId: run.id, payload: { actorId, reason: event.note } }),
+          );
+        } else {
+          if (run.status !== 'taken_over' || !current.metadata['autoRetryLocked']) return conflict('工作尚未接管');
+          humanAnswer = event.note;
+          await setStep(current, 'pending', { autoRetryLocked: false, takeoverActor: null });
+          await dispatch(current, count(current.metadata['chainIndex']));
+        }
+        await deps.audit.record(actor, 'orchestration.execution.' + event.control, {
+          workId,
+          runId: run.id,
+          noteHash: digest(event.note),
+        });
+        announce(run.id, 'execution.updated', { action: event.control });
+        return;
       }
       if ('returnRun' in event) {
         const layers = await specs.listSpecLayersByWork(orgId, workId);
@@ -2878,6 +2978,19 @@ export function createWorkLifecycle(deps: Deps) {
           (payload['parentSpanId'] !== undefined && payload['parentSpanId'] !== rootSpanId)
         )
           return;
+        if (['log', 'status', 'telemetry', 'question'].includes(frame.kind)) {
+          const receipt = SteerReceiptSchema.safeParse(payload['receipt']);
+          announce(
+            run.id,
+            frame.kind === 'log' ? 'execution.log' : frame.kind === 'status' ? 'execution.status' : 'execution.updated',
+            {
+              kind: frame.kind,
+              seq: frame.seq,
+              ...(receipt.success ? { messageId: receipt.data.messageId, status: receipt.data.status } : {}),
+              ...(frame.kind === 'status' ? { status: redactNodeText(payload['status'], 40) } : {}),
+            },
+          );
+        }
         if (frame.kind === 'log') {
           const text = redactNodeText(payload['text'] ?? payload['message']);
           if (!text) return;
@@ -3013,10 +3126,33 @@ export function createWorkLifecycle(deps: Deps) {
           if (run.status === 'preparing') {
             await env.recordRunProgress(orgId, run.id, nodeId, { status: 'running' });
             await state(current, run, nodeId, 'running');
+            await flush(current, run);
           }
           return;
         }
+        if (status === 'taken_over' && current.metadata['autoRetryLocked']) {
+          await release(run, 'taken_over');
+          await stopGates();
+          const branch = typeof payload['branchName'] === 'string' ? payload['branchName'] : '';
+          await setStep(current, 'blocked', {
+            autoRetryLocked: true,
+            takeover: {
+              branchName: /^[\w.-][\w./-]{0,180}$/.test(branch) && !branch.includes('..') ? branch : '',
+              headCommitSha: /^[a-f0-9]{40}$/.test(String(payload['headCommitSha'])) ? payload['headCommitSha'] : null,
+              diffStat: redactNodeText(payload['diffStat'], 2000),
+              changedFiles: Array.isArray(payload['changedFiles'])
+                ? payload['changedFiles']
+                    .filter((v) => typeof v === 'string' && !v.startsWith('/') && !v.includes('..'))
+                    .slice(0, 100)
+                : [],
+            },
+          });
+          await update({ status: 'needs_human' });
+          await deps.audit.record(actor, 'orchestration.execution.taken_over', { workId, runId: run.id });
+          return;
+        }
         if (status !== 'failed' && status !== 'completed' && status !== 'cancelled') return;
+        if (current.metadata['autoRetryLocked']) await setStep(current, current.status, { autoRetryLocked: false });
         const { promptTokens = 0, completionTokens = 0 } = usageSummary ?? {};
         const exitCode = typeof payload['exitCode'] === 'number' ? payload['exitCode'] : status === 'completed' ? 0 : 1;
         const finalStatus = status === 'completed' && exitCode !== 0 ? 'failed' : status;
@@ -3415,6 +3551,16 @@ export function createWorkLifecycle(deps: Deps) {
         return;
       }
       if (isIntake) return startFront(answerText);
+      if (decision === 'add_context_rerun' || decision === 'route_back') {
+        const target = todo.kind === 'spec_review' ? draftStep : current;
+        humanAnswer = redactNodeText(event.todo.additionalContext || answerText || '按评审意见重新执行', 2000);
+        if (!target && work.phase === 'front') return startFront(humanAnswer);
+        if (!target) return conflict('缺少可重新派发的步骤');
+        await stop();
+        if (!(await consumeReplan(target, 'gate_rework'))) return;
+        await setStep(target, 'pending', { reworkContext: humanAnswer, gateId: null });
+        return dispatch(target, 0);
+      }
       if (todo.kind === 'waiting_input') {
         const run = runs.find((r) => r.status === 'waiting_input' && todo.gateId.includes(':' + r.id + ':'));
         if (!current || !run || !run.nodeId) return;
@@ -3433,6 +3579,7 @@ export function createWorkLifecycle(deps: Deps) {
               payload: { answer: humanAnswer, questionId: current.metadata['questionId'] },
             });
           });
+          await flush(current, run);
         } else {
           await release(run, 'cancelled');
           await dispatch(current, count(current.metadata['chainIndex']));
@@ -3570,6 +3717,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (!input.interactiveMember || !id || !waitId || input.actorKind !== 'member')
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作流审批需要人工登录');
         assertHumanApprovalActor({ actorId: input.actorId, actorKind: input.actorKind, reviewKind: 'human_review' });
+        if (input.selectedOptionId === 'reject' && input.decision !== 'approve') return;
         if ((input.selectedOptionId && input.selectedOptionId !== 'approve') || input.decision === 'reject')
           throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请选择提交审批');
         return;
@@ -3581,7 +3729,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (
           !id ||
           !action ||
-          !['reviewed', 'approve', 'reject'].includes(action) ||
+          !['reviewed', 'approve', 'reject', 'add_context_rerun'].includes(action) ||
           (input.decision === 'approve' && action === 'reject') ||
           (input.decision === 'reject' && action !== 'reject')
         )
@@ -3592,6 +3740,11 @@ export function createWorkLifecycle(deps: Deps) {
       const repository = createOrchestrationRepository(deps.db);
       const work = await repository.findWorkById(input.orgId, id);
       if (!work) return;
+      if (input.decision === 'route_back' || input.decision === 'add_context_rerun') {
+        if (!input.interactiveMember || input.actorKind !== 'member' || work.triggerMemberId === input.actorId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '不能自审或代签');
+        return;
+      }
       if (kind === 'spec_review') {
         if (!requiresPrApproval({ kind, gateId }, await repository.listStepRunsByWork(input.orgId, id))) return;
       } else if (work.phase !== 'execution') return;
@@ -3633,7 +3786,35 @@ export function createWorkLifecycle(deps: Deps) {
     async resolved(todo: Resolution) {
       const t = todo.todo;
       if (t.gateId !== 'intake:' + t.workId && !t.gateId.startsWith(t.kind + ':' + t.workId + ':')) return;
+      if (
+        (todo.decision === 'route_back' || todo.decision === 'add_context_rerun') &&
+        ['merge_approval', 'acceptance'].includes(t.kind)
+      ) {
+        const repo = createOrchestrationRepository(deps.db);
+        const work = await repo.findWorkById(todo.orgId, t.workId);
+        const step = (await repo.listStepRunsByWork(todo.orgId, t.workId)).find(
+          (s) => s.cfvId === work?.currentCfvId && s.stepId === stepKey,
+        );
+        if (work?.phase === 'execution' && typeof step?.metadata['runId'] === 'string')
+          return change(todo.orgId, t.workId, todo.actorId, todo.requestId, {
+            returnRun: step.metadata['runId'],
+            reason: todo.additionalContext || '评审退回',
+            admin: true,
+          });
+      }
       await change(todo.orgId, todo.todo.workId, todo.actorId, todo.requestId, { todo });
+    },
+    async control(
+      org: string,
+      work: string,
+      actor: string,
+      request: string,
+      control: 'takeover' | 'handback',
+      note: string,
+      allowed: (work: WorkRecord) => Promise<boolean>,
+    ) {
+      await change(org, work, actor, request, { control, note: redactNodeText(note, 2000), allowed });
+      return { ok: true };
     },
     async steer(
       orgId: string,
@@ -3643,7 +3824,16 @@ export function createWorkLifecycle(deps: Deps) {
       steer: SteerMessage,
       allowed: (work: WorkRecord) => Promise<boolean>,
     ) {
-      await change(orgId, workId, steer.actorId, requestId, { steer, runId, allowed });
+      let status: 'deferred' | 'sent' = 'sent';
+      await change(orgId, workId, steer.actorId, requestId, {
+        steer,
+        runId,
+        allowed,
+        queuedStatus: (value) => {
+          status = value;
+        },
+      });
+      return status;
     },
     async receive(frame: NodeFrameEvent) {
       if (
