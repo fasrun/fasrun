@@ -23,7 +23,7 @@ export const PATTERN_CSS = `
 .fr-filterbar :where(.fr-input,.fr-btn,.fr-select){height:var(--fasrun-control-height)}
 .fr-status-badge{display:inline-flex;align-items:center;gap:var(--fasrun-space-1);padding:0 var(--fasrun-space-2);background:var(--status-bg);color:var(--status-text);border-radius:var(--fasrun-radius-pill);font-size:var(--fasrun-font-size-xs);line-height:var(--fasrun-line-height-xs)}
 .fr-status-badge[data-size=sm]{font:var(--fasrun-type-caption)}
-.fr-status-badge i{display:block;width:var(--fasrun-space-1);aspect-ratio:1;background:currentColor;border-radius:var(--fasrun-radius-pill)}
+.fr-status-badge i{display:block;width:var(--fasrun-space-1);aspect-ratio:1;background:var(--status-icon);border-radius:var(--fasrun-radius-pill)}
 .fr-pulse-line{display:block;height:var(--fasrun-space-3);background:var(--fasrun-bg-active);border-radius:var(--fasrun-radius-control);animation:fr-skeleton-pulse 1.6s ease-in-out infinite}
 .fr-pattern-skeleton,.fr-pattern-skeleton>div{display:grid;gap:var(--fasrun-space-3);align-items:center}
 .fr-pattern-skeleton[data-layout=table]>div{min-height:var(--fasrun-table-row-h)}

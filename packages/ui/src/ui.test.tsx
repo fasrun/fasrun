@@ -72,6 +72,9 @@ import {
   formatDurationChinese,
   resolveThemeMode,
   UiSpecimenPage,
+  StatusBadge,
+  WorkStatusBadge,
+  ExecutionStatusBadge,
   WORK_STATUS_CODES,
   WORK_STATUS_META,
 } from './index.js';
@@ -1484,6 +1487,15 @@ describe('DS-1 design invariants', () => {
                 {TAG_COLORS.map((color) => (
                   <Badge key={color} color={color} count={8} />
                 ))}
+                {WORK_STATUS_CODES.map((code) => (
+                  <WorkStatusBadge key={'work-' + code} status={code} />
+                ))}
+                {EXECUTION_STATUS_CODES.map((code) => (
+                  <ExecutionStatusBadge key={'execution-' + code} status={code} />
+                ))}
+                <StatusBadge tone="warning" dot>
+                  警告
+                </StatusBadge>
                 <Alert tone="warning">请复核变更</Alert>
               </FasrunThemeProvider>
             ))}
@@ -1515,6 +1527,9 @@ describe('DS-1 design invariants', () => {
             axeFile +
             '"></script>' +
             `<script>
+   const accents=Array.from(document.querySelectorAll('[data-fasrun-status-layer][data-fasrun-tone=info]'),badge=>
+     [getComputedStyle(badge).color,getComputedStyle(badge).backgroundColor,getComputedStyle(badge.querySelector('svg')).color]);
+   const dots=Array.from(document.querySelectorAll('.fr-status-badge[data-tone=warning] i'),dot=>getComputedStyle(dot).backgroundColor);
    const heights=Array.from(document.querySelectorAll('.density-sample'),button=>button.getBoundingClientRect().height);
    const tabShadows=['[role=tab][aria-selected=true]','[aria-pressed=true]','.fr-list-tools button'].map(selector=>getComputedStyle(document.querySelector('#tabs '+selector)).boxShadow);
    const rows=Array.from(document.querySelectorAll('[data-control-row]'),row=>
@@ -1531,7 +1546,7 @@ describe('DS-1 design invariants', () => {
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks,tabShadows,heights,accents,dots}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1555,6 +1570,8 @@ describe('DS-1 design invariants', () => {
         const result = JSON.parse(decodeURIComponent(data!)) as {
           rows: number[][];
           heights: number[];
+          accents: string[][];
+          dots: string[];
           tabShadows: string[];
           ghosts: { normal: string[]; focused: string[]; borders: string[] }[];
           failures: string[];
@@ -1570,6 +1587,17 @@ describe('DS-1 design invariants', () => {
             .map((pair) => parseInt(pair, 16))
             .join(', ') +
           ')';
+        const themes = [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS];
+        expect(result.accents).toEqual(
+          themes.flatMap((tokens) =>
+            Array.from({ length: 6 }, () => [
+              rgb(tokens['--fasrun-color-primary-text']!),
+              rgb(tokens['--fasrun-color-primary-bg']!),
+              rgb(tokens['--fasrun-color-primary']!),
+            ]),
+          ),
+        );
+        expect(result.dots).toEqual(themes.map((tokens) => rgb(tokens['--fasrun-color-warning']!)));
         expect(result.heights).toEqual([26, 30, 34]);
         expect(result.tabShadows.map((shadow) => shadow.includes('-3px'))).toEqual([true, true, false]);
         expect(result.ghosts).toEqual(
@@ -1722,13 +1750,22 @@ describe('DS-2 configuration and primitives', () => {
       unmount();
     }
   });
-  it('keeps the danger interaction ramp and inverse text', () => {
+  it('uses white light-theme hover and solid tag text except on amber', () => {
     expect(['', '-hover', '-active'].map((s) => FASRUN_LIGHT_TOKENS['--fasrun-color-danger' + s])).toEqual([
-      '#E03126',
-      '#F04438',
-      '#C62828',
+      '#D9261C',
+      '#DF3127',
+      '#B91C1C',
     ]);
-    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-danger-hover-text']).toBe('#101218');
+    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-primary-hover']).toBe('#3669FF');
+    for (const name of ['primary', 'danger']) {
+      const key = '--fasrun-color-' + name + '-hover-text';
+      expect(FASRUN_LIGHT_TOKENS[key]).toBe('#FFFFFF');
+      expect(FASRUN_DARK_TOKENS[key]).toBe('#101218');
+    }
+    for (const color of TAG_COLORS)
+      expect(FASRUN_LIGHT_TOKENS['--fasrun-palette-' + color + '-on-fill']).toBe(
+        color === 'yellow' ? '#422006' : '#FFFFFF',
+      );
   });
   it.each(['light', 'dark'] as const)('shares config and accessible primitives in %s', async (theme) => {
     function Content() {

@@ -1,4 +1,5 @@
 // Two-layer status badges: 16 Work Statuses + 6 Execution Statuses (SF-7 T001, D-1, 1.3 状态 & 3.6 界面).
+import { FASRUN_TONE_META } from './variants.js';
 import type { ReactNode } from 'react';
 import {
   Ban,
@@ -278,23 +279,45 @@ export const EXECUTION_STATUS_META: Readonly<Record<ExecutionStatusCode, StatusV
   },
 };
 
-const TONE_STYLE: Readonly<Record<StatusSemanticTone, { readonly fg: string; readonly bg: string }>> = {
-  neutral: { fg: 'var(--fasrun-color-neutral)', bg: 'var(--fasrun-color-neutral-bg)' },
-  info: { fg: 'var(--fasrun-color-info-text)', bg: 'var(--fasrun-color-info-bg)' },
-  success: { fg: 'var(--fasrun-color-success-text)', bg: 'var(--fasrun-color-success-bg)' },
-  warning: { fg: 'var(--fasrun-color-warning-text)', bg: 'var(--fasrun-color-warning-bg)' },
-  danger: { fg: 'var(--fasrun-color-danger-text)', bg: 'var(--fasrun-color-danger-bg)' },
-  waiting: { fg: 'var(--fasrun-color-waiting)', bg: 'var(--fasrun-color-waiting-bg)' },
-  needs_human: { fg: 'var(--fasrun-color-needs-human)', bg: 'var(--fasrun-color-needs-human-bg)' },
-  cancelled: { fg: 'var(--fasrun-color-cancelled)', bg: 'var(--fasrun-color-cancelled-bg)' },
+type ToneStyle = { readonly fg: string; readonly bg: string; readonly icon: string };
+function statusTone({ text, bg, base }: { text: string; bg: string; base: string }): ToneStyle {
+  return { fg: text, bg, icon: base };
+}
+const TONE_STYLE: Readonly<Record<StatusSemanticTone, ToneStyle>> = {
+  neutral: {
+    fg: 'var(--fasrun-color-neutral)',
+    bg: 'var(--fasrun-color-neutral-bg)',
+    icon: 'var(--fasrun-color-text-muted)',
+  },
+  info: statusTone(FASRUN_TONE_META.primary),
+  success: statusTone(FASRUN_TONE_META.success),
+  warning: statusTone(FASRUN_TONE_META.warning),
+  danger: statusTone(FASRUN_TONE_META.danger),
+  waiting: {
+    fg: 'var(--fasrun-color-waiting)',
+    bg: 'var(--fasrun-color-waiting-bg)',
+    icon: FASRUN_TONE_META.discovery.base,
+  },
+  needs_human: {
+    fg: 'var(--fasrun-color-needs-human)',
+    bg: 'var(--fasrun-color-needs-human-bg)',
+    icon: 'var(--fasrun-palette-orange-fill)',
+  },
+  cancelled: {
+    fg: 'var(--fasrun-color-cancelled)',
+    bg: 'var(--fasrun-color-cancelled-bg)',
+    icon: 'var(--fasrun-palette-gray-fill)',
+  },
 };
 
 export function ExecutionSpinner({
   size = 13,
+  color,
   inline = false,
   className = '',
 }: {
   size?: number;
+  color?: string;
   inline?: boolean;
   className?: string;
 }) {
@@ -302,6 +325,7 @@ export function ExecutionSpinner({
     <svg
       aria-hidden="true"
       className={('fr-execution-spinner ' + className).trim()}
+      color={color}
       width={size}
       height={size}
       style={{ flex: 'none', verticalAlign: '-0.14em', marginInlineEnd: inline ? 4 : undefined }}
@@ -316,8 +340,8 @@ export function ExecutionSpinner({
   );
 }
 
-function renderStatusIcon(iconName: string): ReactNode {
-  const props = { size: 14, 'aria-hidden': true as const };
+function renderStatusIcon(iconName: string, color: string): ReactNode {
+  const props = { size: 14, style: { color }, 'aria-hidden': true as const };
   switch (iconName) {
     case 'inbox':
       return <Inbox {...props} />;
@@ -328,7 +352,7 @@ function renderStatusIcon(iconName: string): ReactNode {
     case 'git-pull-request':
       return <GitPullRequest {...props} />;
     case 'loader-2':
-      return <ExecutionSpinner size={14} />;
+      return <ExecutionSpinner size={14} color={color} />;
     case 'shield-check':
       return <ShieldCheck {...props} />;
     case 'eye':
@@ -342,7 +366,7 @@ function renderStatusIcon(iconName: string): ReactNode {
     case 'message-circle-question':
       return <MessageCircleQuestion {...props} />;
     case 'needs-human':
-      return <NeedsHumanIcon size={14} />;
+      return <NeedsHumanIcon {...props} />;
     case 'pause-circle':
       return <PauseCircle {...props} />;
     case 'ban':
@@ -384,7 +408,7 @@ export function WorkStatusBadge({ status, showPrimaryAction = false }: WorkStatu
         backgroundColor: colors.bg,
       }}
     >
-      {renderStatusIcon(meta.iconName)}
+      {renderStatusIcon(meta.iconName, colors.icon)}
       <span>{meta.label}</span>
       {showPrimaryAction && meta.primaryActionLabel ? (
         <span data-fasrun-primary-action={meta.primaryActionLabel}>· {meta.primaryActionLabel}</span>
@@ -420,7 +444,7 @@ export function ExecutionStatusBadge({ status, showPrimaryAction = false }: Exec
         backgroundColor: colors.bg,
       }}
     >
-      {renderStatusIcon(meta.iconName)}
+      {renderStatusIcon(meta.iconName, colors.icon)}
       <span>{meta.label}</span>
       {showPrimaryAction && meta.primaryActionLabel ? (
         <span data-fasrun-primary-action={meta.primaryActionLabel}>· {meta.primaryActionLabel}</span>

@@ -103,7 +103,7 @@ export function StatusBadge({ tone, dot, size = 'md', children, tooltipProps }: 
   const badge = (
     <span
       className="fr-status-badge"
-      style={{ '--status-bg': meta.bg, '--status-text': meta.text } as CSSProperties}
+      style={{ '--status-bg': meta.bg, '--status-text': meta.text, '--status-icon': meta.base } as CSSProperties}
       data-tone={tone}
       data-size={size}
     >
